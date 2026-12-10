@@ -17,8 +17,8 @@ function rng(seed) { let a = seed >>> 0; return () => { a = a + 0x6D2B79F5 | 0; 
 
 // ============================================================
 // BALANCE KNOBS — every number the simulator tunes lives here.
-// Design (see BALANCE.md): costs grow exponentially (~1.1x per step) while each zone multiplies
-// exp/gold by roughly the same factor over ~12 levels, so time-between-upgrades stays steady.
+// Design and tuning history: docs/BALANCE.md. Income grows ~3x per zone while training costs grow
+// polynomially, so power keeps pace with monsters and staying in old zones gives diminishing levels.
 // ============================================================
 const BAL = {
   lvl: [20, 6, 2],                            // exp for level L -> L+1 = a + b * L^c

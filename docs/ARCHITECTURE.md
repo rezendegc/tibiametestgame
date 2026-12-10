@@ -1,0 +1,84 @@
+# Architecture
+
+## Files
+
+| File | Role |
+|---|---|
+| `index.html` | DOM: title screen, game screen (canvas, top bar, hotbar, chat, side panel), modal panels. Loads PeerJS 1.5.4 from unpkg. |
+| `style.css` | All styling. |
+| `js/data.js` | Pure data and formulas: constants, `BAL`, classes, generated gear, spells, cost and damage formulas, monsters (`MON_DEFS` → `MONS` via `buildMonsters()`), zones and waves, `rng()`. No DOM. |
+| `js/sprites.js` | Procedural art: `art()` turns 16×16 strings plus a palette into canvases with an auto outline. Player sprites (outfit plus weapon/shield overlays, cached), monster sprites, item icons, zone `THEMES` and tiles, decorations, spell icons. `buildArt()`. |
+| `js/world.js` | Deterministic maps: `buildArena(zone, seed)` per zone, `buildTemple()`, `MAPS`, BFS pathfinding `bfsStep()`. |
+| `js/host.js` | `Host`: the whole authoritative simulation (players, waves, monster AI, combat, loot, spells, lobby actions), save and migration, snapshot/meta encoding. Also `newSave`, `newChar`, `migrateSave`, `shopList`, `unlockedZones`. |
+| `js/net.js` | `Net`: PeerJS host/join, ICE servers (STUN plus Metered TURN), send/broadcast, upload-rate meter. `startHostLoop()` runs a Web Worker timer at 50ms so the host keeps simulating while its tab is in the background. |
+| `js/render.js` | `V`: the client view state. `Client` applies snapshots and meta. `R` is the canvas renderer with interpolated movement, row-sorted objects and creatures, effects, names and bars. |
+| `js/ui.js` | `UI`: input (keys and clicks, sent as intents), side panel, hotbar, chat log, modal panels (Character, Spells, Bag, Shop, Hunts), class picker. |
+| `js/main.js` | `Main`: title screen, host/continue/join, export/import save. |
+| `js/sim.js` and `sim.html` | Balance simulator: the real `Host` run headless with bots (see BALANCE.md). Not part of the bundle. |
+| `tools/build.ps1` | Generates `RookguardHunts.html` (everything inlined). |
+| `tools/serve.ps1` | A tiny static HTTP server for local testing (`-Root <path> -Port 8765`). |
+| `RookguardHunts.html` | **Generated**: the single-file build. Commit it after every change. |
+
+## Runtime model
+
+- **Host.** The host's browser runs `Host.tick(dt)` every 50ms from the worker timer. The host is also a player, with player id `'host'`. Its own intents go straight to `Host.act('host', msg)` through `Net.send`.
+- **Clients.**
+  - A client connects over a PeerJS DataConnection (reliable, JSON) to the peer id `PEER_PREFIX + code` (`rookguard-hunts-XXXXX`).
+  - It sends `{t:'hello', name}` and then only intents.
+  - Its character is keyed by **name** in the host's save, so the same name gets the same character back.
+- **Intents** (handled in `Host.act`):
+  - Movement and combat: `dir` (held direction), `target`, `cast`, `pot`.
+  - Character: `class`, `spend`, `learn`, `upspell`, `equip`, `unequip`.
+  - Shop and lobby: `buy`, `sell`, `sellJunk`, `ready`, `chat`.
+  - Host only: `zone`, `tier`, `retreat`, `abandon`.
+  - Lobby-only actions are rejected during a hunt.
+- **Host → clients:**
+  - **Snapshots** `{t:'s'}` at 10/s (`SNAP_EVERY`) as **deltas**:
+    - `h`: a header (phase, map, zone, wave, wave state, timer and its max, monsters left, tier, countdown), sent only when it changed.
+    - `p`: player rows that changed. Layout: `[id, name, voc, level, x, y, hp, maxHp, mp, maxMp, dir, target, dead, speed, ready, weapon, shield, buffs]`. `buffs` is a string of `h`/`g`/`w`/`p` (haste, guard, ward, poison).
+    - `m`: monster rows that changed. Layout: `[id, type, x, y, hp, maxHp, dir, speed]`.
+    - `gp`/`gm`: ids of players or monsters that are gone.
+    - `fx`: events (damage numbers, projectiles, areas, deaths, logs, banners, speech).
+    - `me`: the receiving player's own cooldowns.
+    - `f: 1` marks a full keyframe, sent on map change, on join, and every 10s.
+  - **Meta** `{t:'m'}`: characters in the room, bag, gold, progress, current run, selected zone and tier, room code, online flag, last save time.
+    - Sent when something changed (`markMeta()`).
+    - Throttled to 0.2s in the lobby and 1s during hunts.
+- **Bandwidth:**
+  - Measured at about 210 bytes per snapshot, or about 2.4 KB/s (≈8.5 MB/h) with 2 players and 15 monsters. Before delta encoding it was 10× more.
+  - The host sidebar shows the live upload rate. The TURN relay quota is 500 MB/month (Metered free tier).
+- **Rendering.**
+  - Clients render positions interpolated toward the tile at creature speed.
+  - Red damage numbers also spawn blood client-side, which saves sending blood events.
+  - Maps are never sent: each peer runs `buildMaps()` with the same seeds.
+
+## Connection details
+
+- `Net.startHost` registers the room code from the save. If the id is taken it retries with a random code; after 12s it falls back to solo/offline.
+- `Net.join` times out after 15s.
+- ICE servers are Google STUN, Metered STUN, and Metered TURN over udp/tcp on ports 80 and 443 plus turns:443. The owner's credentials are in `net.js`.
+- A free alternative that was discussed: Cloudflare Realtime TURN, 1 TB/month free. It needs short-lived credentials minted by a Worker, because the API key must not be public.
+
+## Save format (`localStorage['rookguard_save_v1']`, `v: 2`)
+
+```js
+{ v: 2, code: 'TP8ET', gold, bag: { itemId: count },
+  chars: { [name]: { name, voc, level, exp /*unspent*/, totalExp, skills: {sword,axe,club,dist,shield,ml},
+                     equip: { head, neck, body, weapon, shield, legs, ring, feet }, spells: { id: level }, kills, deaths } },
+  prog: { [zoneId]: { maxTier, clears, best } },   // a key exists only when the zone is unlocked
+  run: null | { zone, tier, wave },                // resume point of an interrupted hunt
+  created, updated }
+```
+
+- `migrateSave()` turns v1 saves (Rookguard only, handmade item ids) into v2 using `MIGRATE_ITEMS`. Unknown items are dropped.
+- The player's name is stored under `rookguard_name`.
+- Export and import write and read this same JSON.
+
+## Headless mode
+
+When `Host.headless = true`:
+- No `fx` events are queued.
+- No snapshots or meta are sent, no localStorage writes happen, and no window listeners are added.
+- `Host.hooks.{start, end, upgrade}` let the simulator observe runs.
+
+`sim.html` defines a stub `Net = {code, online}` and calls `buildMaps()` without `buildArt()`.

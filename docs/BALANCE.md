@@ -1,0 +1,100 @@
+# Balance
+
+All tunable numbers live in `js/data.js`:
+- `BAL`: the curves.
+- `MON_DEFS`: monster stats, relative to their zone's baseline.
+- `WAVE_TPL` and `WAVE_TIME`: wave composition and timers.
+- `GEAR`: item stats per tier.
+- `SPELLS`: power, cost, cooldown and price.
+
+## Goals (from research on incremental and RPG progression)
+
+1. **Always progress available.** After every run, win or lose, each player can buy at least one upgrade. You keep all exp, gold and loot on defeat. *Metric: runs where a player had no affordable upgrade, which should be about 0.*
+2. **Short time between upgrades.** Runs last about 3–6 minutes, and each visit to the temple typically buys 3–15 upgrades per player.
+3. **Flow, no walls.** A new zone usually beats the party once or twice. After one farming run in the previous zone it is cleared. Each zone takes about 15–40 minutes for a party of 4.
+4. **Grinding isn't the answer.**
+   - Income (exp and gold) multiplies by about 3× per zone (`BAL.zone.exp`).
+   - Training costs grow polynomially (`a + b·L²`), so staying in an old zone gives fewer levels per run and pushes the party forward.
+   - Polynomial costs also mean skills and levels **keep pace** with exponential monster growth. Exponential costs created a hard wall at Dragon's Roost (see the history below).
+5. **Endless endgame.** Infinite tiers per zone: monster HP ×(1+0.6t), damage ×(1+0.35t), exp and gold ×(1+0.5t), loot ×(1+0.2t).
+6. **Early danger.** Even solo, wave 1 should be able to kill a fresh character. The owner explicitly complained that wave 1 felt too safe.
+
+Sources: Eric Guan, *Idle Game Design Principles*; Game Developer, *The Math of Idle Games* I–III and *Balancing tips: Idle Idol*; Sam Novak, *Progression curves in game design*; Game Developer, *Power progression in games*; Raiden Studio, *Designing rewarding progression in MMORPGs*; gamedesignskills.com, *Game progression*; howtomakeanrpg.com, *Power progression*.
+
+## The knobs (current values)
+
+| Knob | Value | Meaning |
+|---|---|---|
+| `BAL.lvl` | `[20, 6, 2]` | Exp for level L→L+1 = 20 + 6·L² |
+| `BAL.skill` | `[8, 2.2, 2]` | Melee, distance or shielding at value v: (8 + 2.2·(v−9)²) × class multiplier |
+| `BAL.ml` | `[15, 6, 2]` | Magic level v: (15 + 6·(v+1)²) × class multiplier |
+| `BAL.base` | hp 38, atk 10, exp 4, gold 2 | Zone-0 "1.0" monster (`MON_DEFS` scale it per monster) |
+| `BAL.zone` | hp ×2.3, atk ×1.75, exp ×3.0, gold ×2.6 | Growth per zone; armour = 1 + 2.5·zone |
+| `BAL.partyCount(n)` | 0.25 + 0.1875n | Monster count multiplier (1p: 44%, 2p: 63%, 3p: 81%, 4p: 100%) |
+| `BAL.bossHp(n)` | 0.4 + 0.15n | Boss HP multiplier |
+| `BAL.partyExp(n)` | (4/n)^0.35 | Exp per kill for small parties (1p: ×1.62) |
+| `BAL.gearPrice` | 2.7 | Shop price multiplier per gear tier |
+| `WAVE_TIME` | 40, 42, 45, 45, 48, 50, 52, 55, 58, 120 s | Per-wave clock |
+| Loot | 45% junk, 3.5% potion, 2.2%·relHp·tierLoot gear | Gear tier = zone (12% chance +1); bosses: 2 gear (50% +1), unique 35% + 10%/tier, 3+3 potions |
+| Speed bonus | seconds left × zoneGold × tierGold × 0.6 | When a wave is cleared before its timer |
+| Win bonus | zoneGold × 80 × tierGold | Completion gold |
+
+Derived monster stats (`buildMonsters`):
+- hp = base.hp·2.3^z·rel.
+- Melee hits are 45%–135% of base.atk·1.75^z·rel.
+- exp = base.exp·3^z·relHp·(0.55 + 0.45·relAtk), ×1.15 for monsters with abilities.
+
+## Simulator
+
+Serve the repo (`tools/serve.ps1`) and open `http://localhost:8765/sim.html?players=4&hours=6`. Optionally add `&voc=knight` to make every bot the same class.
+- Six game-hours take a few seconds.
+- Results go to `window.SIM` (`summary`, `runs[]`, `lobbies[]`), and a JSON summary is printed on the page.
+- In a hidden or background tab, use top-level navigation, not iframes, because timers get throttled.
+
+How the bots (`js/sim.js`) play:
+- **In the temple:**
+  - Sell junk, equip any better item from the bag, sell leftover gear.
+  - Stock potions, with up to 30% of gold.
+  - Round-robin: each bot buys its cheapest useful spell, spell level or shop upgrade.
+  - Spend exp greedily by cost ÷ weight (`SKILL_W`).
+  - Push the newest zone at tier 0 (on the last zone, its newest tier). After 2 defeats at a spot, farm one run a step below.
+- **In a hunt:**
+  - Healers are targeted first.
+  - The knight charges; the others kite when hurt.
+  - Heal and use potions at thresholds; taunt; use area spells when 2+ monsters are in range.
+- Bots are decent but not human, so treat the absolute times as approximate. The **shape** of the curve is what matters.
+
+Metrics in `summary`:
+- `firstClearMin`: minute of the first tier-0 clear per zone.
+- `lobbiesWithoutUpgrade` and `maxDryStreak`: per player.
+- `avgRunMin`.
+- Final levels and gear.
+
+Each run also logs `w1`: the lowest HP fraction any player reached during wave 1 (the danger check).
+
+## Current results (2026-12-10)
+
+| Setup | Rookguard | Sewers | Fort | Swamp | Desert | Roost | Notes |
+|---|---|---|---|---|---|---|---|
+| 4 bots, 6h (2 runs) | 12–14 min | 32–70 | 52–92 | 71–104 | 92–132 | 175–212 | Then +1 Roost tier per ~30 min; levels ~150–190 at 6h; 0–1 runs with no upgrade out of ~70 |
+| 1 knight bot, 3h | 57 min | 109 | — | — | — | — | Level 18 at 3h; 2 of 34 runs with no upgrade |
+
+Wave-1 danger on a fresh character:
+- With 4 players, the lowest player reaches about 44% HP; the first run is lost around wave 7.
+- Solo, the knight dropped to 28% and 4% on its first runs.
+
+## Tuning history (why things are the way they are)
+
+1. **Exponential costs** (`45·1.105^L`, skills `·1.085^v`) and a **weak zone 0**.
+   - A level-1 party reached the boss wave on its first run, and every zone fell in about 30 minutes.
+   - Fix: stronger zone-0 base, steeper monster growth.
+2. **Steeper monsters with exponential costs.**
+   - The early game was good, but Dragon's Roost **was never cleared in 6h**.
+   - Damage scales *linearly* with skill while the costs were exponential, so players' power fell behind the monsters' exponential growth.
+   - Fix: switch to **polynomial costs** and soften zone growth to hp 2.3 and atk 1.75.
+3. **Polynomial costs.** Smooth pacing (zones every ~20 min), and an upgrade was available after almost every run. Final structure.
+4. **Wave 1 too easy (owner feedback).** Raised wave 1 from 12 to 16 monsters (4p) and wave 2 to 12+6.
+5. **Solo about 4× slower.** Added `partyExp`.
+6. **The Rat King boss blocked the Sewers for up to 1h.** Reduced him to 2 summons every 11s (was 3 every 9s), hp ×36 (was ×42), atk ×2.2.
+
+Re-run the simulator after any change to costs, monster stats, waves, loot or spells, and update the tables above.
