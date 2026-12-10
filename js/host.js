@@ -812,7 +812,10 @@ const Host = {
     const fams = Object.keys(GEAR);
     for (let i = 0; i < gearRolls; i++) {
       const t = Math.min(GEAR_TIERS - 1, S.zone + (Math.random() < (d.boss ? 0.5 : 0.12) + 0.03 * S.tier ? 1 : 0));
-      const id = fams[Math.floor(Math.random() * fams.length)] + t; add(id); if (t > S.zone) gotRare = true;
+      let id = fams[Math.floor(Math.random() * fams.length)] + t;
+      // rarity roll: rarest first, bosses x3 (RARITY in data.js)
+      for (const R of RARITY.slice().reverse()) if (Math.random() < R.ch * (d.boss ? 3 : 1)) { id += '_' + R.key; if (R.key !== 'u') gotRare = true; break; }
+      add(id); if (t > S.zone) gotRare = true;
     }
     if (d.boss && d.unique && Math.random() < 0.35 + 0.1 * S.tier) { add(d.unique); gotRare = true; }
     if (d.boss) { add('health_potion', 3); add('mana_potion', 3); }
@@ -906,22 +909,24 @@ const Host = {
     P.mp -= cost; P.cds[id] = spellCd(id, lv); P.cds[grp] = SPELL_GROUP_CD[spellGroup(id)];
     const [lo, hi] = spellRange(id, C, lv) || [0, 0];
     const roll = () => ri(lo, hi);
+    // healing your own character is weaker (BAL.healMul) than healing friends: druids out-tanked knights by self-healing
+    const healRoll = Q => Math.round(roll() * (Q === P ? BAL.healMul : 1));
     this.fx({ k: 'say', id: P.id, s: sp.words, c: '#ffa040' });
     const cellsAround = (cx, cy, r) => S.monsters.filter(m => Math.max(Math.abs(m.x - cx), Math.abs(m.y - cy)) <= r);
     switch (sp.kind) {
-      case 'heal': this.healPlayer(P, roll(), true, P); this.fx({ k: 'area', x: P.x, y: P.y, r: 0, c: sp.color }); break;
+      case 'heal': this.healPlayer(P, healRoll(P), true, P); this.fx({ k: 'area', x: P.x, y: P.y, r: 0, c: sp.color }); break;
       case 'healAlly': case 'allyBuff': case 'shieldAlly': case 'hotAlly': {
-        if (sp.kind === 'healAlly') this.healPlayer(A, roll(), id === 'soothe', P);
+        if (sp.kind === 'healAlly') this.healPlayer(A, healRoll(A), id === 'soothe', P);
         else if (sp.kind === 'allyBuff') A.buffs[sp.buff] = S.time + sp.dur + (lv - 1) * (sp.durLv || 0);
-        else if (sp.kind === 'shieldAlly') { A.shield = { amt: roll(), until: S.time + 8 }; this.fx({ k: 'num', x: A.x, y: A.y, v: 'shield ' + A.shield.amt, c: sp.color, up: 1 }); }
-        else A.hot = { per: Math.max(1, Math.round(roll() / 6)), until: S.time + 6.5, by: P.id };
+        else if (sp.kind === 'shieldAlly') { A.shield = { amt: healRoll(A), until: S.time + 8 }; this.fx({ k: 'num', x: A.x, y: A.y, v: 'shield ' + A.shield.amt, c: sp.color, up: 1 }); }
+        else A.hot = { per: Math.max(1, Math.round(healRoll(A) / 6)), until: S.time + 6.5, by: P.id };
         this.fx({ k: 'area', x: A.x, y: A.y, r: 0, c: sp.color });
         if (A !== P) this.fx({ k: 'proj', x1: P.x, y1: P.y, x2: A.x, y2: A.y, c: sp.color, s: 5 });
         break;
       }
       case 'massHeal':
         this.fx({ k: 'area', x: P.x, y: P.y, r: sp.r, c: sp.color });
-        for (const q of this.alivePlayers()) if (cheb(q, P) <= sp.r) this.healPlayer(q, roll(), sp.cure, P);
+        for (const q of this.alivePlayers()) if (cheb(q, P) <= sp.r) this.healPlayer(q, healRoll(q), sp.cure, P);
         break;
       case 'target':
         if (sp.range > 1) this.fx({ k: 'proj', x1: P.x, y1: P.y, x2: M.x, y2: M.y, c: sp.color, s: 7 });
@@ -952,7 +957,8 @@ const Host = {
       }
       case 'taunt':
         this.fx({ k: 'area', x: P.x, y: P.y, r: sp.r, c: sp.color });
-        for (const m of cellsAround(P.x, P.y, sp.r)) {
+        // Battle Cry pulls only ranged monsters, the closest few (more with spell level)
+        for (const m of cellsAround(P.x, P.y, sp.r).filter(m => !sp.rangedOnly || MONS[m.type].ranged).sort((a, b) => cheb(a, P) - cheb(b, P)).slice(0, sp.max ? sp.max + (lv >= 5) + (lv >= 10) : 999)) {
           let top = 0; for (const k in m.threat) top = Math.max(top, m.threat[k]);
           m.threat[P.id] = top * 1.5 + 60 * lv; m.target = P.id;
         }

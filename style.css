@@ -137,3 +137,5 @@ table.rep td.d { color: #ff9060; } table.rep td.t { color: #ff5050; } table.rep 
 .btabs button { padding: 3px 8px; font-size: 12px; }
 .btabs button.on { background: #6a5a20; border-color: #c9a040; color: #fff; }
 .btabs small { color: #aaa; }
+.qm { display: inline-block; width: 13px; height: 13px; line-height: 13px; border-radius: 50%; background: #444; color: #ccc; font-size: 10px; text-align: center; cursor: help; }
+table.tr tr[title] { cursor: help; }

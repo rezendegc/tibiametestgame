@@ -46,7 +46,8 @@ Sources: Eric Guan, *Idle Game Design Principles*; Game Developer, *The Math of 
 | `BAL.teleReact/teleTile` | 0.45 s, 0.34 s | Telegraph windup = react + tile × tiles to escape (−15% by zone 10) |
 | `BAL.mobSkillDmg` | 1.6 | Telegraphed mob skills vs the old instant AoE |
 | `BAL.mechDmg` / `BAL.mechPct` | 1.0 / 0.33 | Boss and quest mechanics: zone atk × `BOSS_MECH.dmg` × mechDmg, plus 33% of the victim's max HP |
-| `BAL.healMul` / `BAL.wardShare` | 0.75 / 0.5 | All heal spells ×0.75; Mana Ward soaks half of each hit |
+| `BAL.healMul` / `BAL.wardShare` | 0.75 / 0.5 | Self-heals only ×0.75 (heals on others full); Mana Ward soaks half of each hit |
+| `RARITY` | u/r/e/l: ch 18/7/2/0.5%, stats ×1.08/1.15/1.25/1.4 | Drop rarity per gear drop, bosses ×3 chance |
 | `SPELL_CD` / `SPELL_GROUP_CD` | 2–40 s / attack 2, heal 1, support 1 | Own cooldown per spell plus a shared group cooldown |
 | `BAL.spellAtkMul` | 1.5 | All attack spells (on top of ×(new cd / old cd)^0.6 for spells whose cooldown went up) |
 | `SPELL_MANA_PCT` | 3–15% | Knight spells cost max(flat cost, % of max mana) |
@@ -155,5 +156,6 @@ Wave-1 danger on a fresh character:
     - Shortening every wave clock made later waves stack in hard zones (losses in waves 2–3 at zone 7); only the early clocks are shorter now.
     - The sim found an endless hunt: one knight vs 6 slimes that kept re-splitting on the boss wave (no clock). Fixed with the split limits and the 180s give-up on the last wave.
     - Result (40h, quests on): all 50 zones at ~2384 min (40h; level ~2400), all 10 quests done. Zone 9 (The Nameless Hunger) is the biggest wall: zone 8 at 497 min, zone 9 at 946. Deaths: knight 326, druid 426, paladin 411, sorcerer 523, so the knight is now the tankiest.
+13. **Self-heal-only nerf, Battle Cry, item rarity.** Heals on others back to full strength; rarity drops added. 40h run: all 50 zones at ~2342 min (level ~2600-2900), zone 9 at 746 min, all 10 quests. Bots end in mostly rare/epic/legendary tier 47-49 gear.
 
 Re-run the simulator after any change to costs, monster stats, waves, loot or spells, and update the tables above.

@@ -72,7 +72,10 @@ All classes also get Mend (self-heal, free) and Swiftness.
 - Spells level up to 20 (`SPELL_MAX`): +15% power per level; cooldown −5% per level until level 10. Levels 11–20 are the long gold sink.
 - **Cooldowns, Tibia-style (owner request):** every spell has its own cooldown (`SPELL_CD`: basic attacks 2s, the strongest AoEs 30–40s) **and** a shared group cooldown (`SPELL_GROUP_CD`): attack 2s, heal 1s, support 1s. So you can't fire two attack spells at once, or heal yourself and a friend in the same moment. Spells whose cooldown went up hit harder per cast, and all attack spells ×`BAL.spellAtkMul` (1.5) to make up for the lost spell chaining.
 - **Knight spell costs** are a share of max mana with the old flat cost as the minimum (`SPELL_MANA_PCT`: Crushing Blow 3% … Executioner's Strike 15%).
-- **Healing** spells are ×`BAL.healMul` (0.75) and Mana Ward soaks only half of each hit (`BAL.wardShare`), because druids were tankier than knights.
+- **Self-healing** is ×`BAL.healMul` (0.75) and Mana Ward soaks only half of each hit (`BAL.wardShare`), because druids were tankier than knights. Heals, shields and heal-over-time cast on **other** players keep full strength (owner: healing friends was fine).
+- **Battle Cry** (knight, level 150): pulls the 3 closest **ranged** monsters within 7 sqm onto the knight (4 at spell level 5, 5 at level 10). 16s cooldown.
+- **Item rarity:** dropped gear can roll Uncommon (18%), Rare (7%), Epic (2%) or Legendary (0.5%), with bosses ×3. Stats ×1.08 / 1.15 / 1.25 / 1.4; armour, defence and wand/rod damage also get +0/1/1/2. Shown with a coloured border and name; never sold in the shop. Ids are `<base>_<u|r|e|l>` (e.g. `robe12_l`), so old saves are unaffected.
+- **Character panel tooltips:** hover any level or skill row to see what it improves for your vocation and its training cost (`skillHelp` in data.js).
 - The hotbar keys 1–9, 0, -, = follow the spells' required level.
 - **Ally targeting.** Right-click a friend on the map (or click their row in the Party panel) to select them as your ally: a green dashed box. Every ally spell (heals, Guardian, Aegis, Empower, Regrowth) and the healing runes go to that ally. With no ally, heals go to the most wounded party member in range (Empower: yourself). Right-click them again to clear.
 

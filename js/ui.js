@@ -251,7 +251,7 @@ const UI = {
   },
   pChar(C, lobby) {
     const st = cstats(C), [a, b] = autoDmgRange(C), w = ITEMS[C.equip.weapon];
-    const row = (label, val, cost, key) => '<tr><td>' + label + '</td><td class="val">' + val + '</td><td class="cost">' + cost.toLocaleString() + ' exp</td><td>' +
+    const row = (label, val, cost, key) => '<tr title="' + esc(skillHelp(C, key)) + '"><td>' + label + ' <span class="qm">?</span></td><td class="val">' + val + '</td><td class="cost">' + cost.toLocaleString() + ' exp</td><td>' +
       '<button ' + (!lobby || C.exp < cost ? 'disabled' : '') + ' data-a="spend" data-v="' + key + '">+1</button>' +
       '<button ' + (!lobby || C.exp < cost ? 'disabled' : '') + ' data-a="spend" data-v="' + key + '" data-n="10">+10</button></td></tr>';
     let h = '<div class="cols"><div><h3>' + esc(C.name) + ' the ' + VOCS[C.voc].name + '</h3>' +
@@ -289,7 +289,7 @@ const UI = {
   },
   itemCell(id, n, act, extra = '') {
     const it = ITEMS[id];
-    return '<div class="cell' + (it.rare ? ' rare' : '') + '" ' + (act ? 'data-a="' + act + '" data-v="' + id + '"' : '') + ' title="' + esc(it.name + ' — ' + itemDesc(it) + ' · sells for ' + it.value + 'g' + extra) + '"><img src="' + ICON[id] + '">' + (n > 1 ? '<em>' + n + '</em>' : '') + '</div>';
+    return '<div class="cell' + (it.rare ? ' rare' : '') + '" ' + (it.rarity ? 'style="border-color:' + RARITY.find(R => R.key === it.rarity).color + '" ' : '') + (act ? 'data-a="' + act + '" data-v="' + id + '"' : '') + ' title="' + esc(it.name + ' — ' + itemDesc(it) + ' · sells for ' + it.value + 'g' + extra) + '"><img src="' + ICON[id] + '">' + (n > 1 ? '<em>' + n + '</em>' : '') + '</div>';
   },
   // bag and sell lists are split into tabs (late game has 100+ different items)
   bagTabs(ids) {
@@ -300,7 +300,7 @@ const UI = {
   pBag(C) {
     const bag = V.meta.bag, ids = Object.keys(bag).sort((a, b) => (ITEMS[a].junk ? 1 : 0) - (ITEMS[b].junk ? 1 : 0) || ITEMS[b].value - ITEMS[a].value);
     let h = '<div class="cols"><div><h3>Your equipment</h3><p class="hint">Click an equipped item to put it back in the shared bag.</p>' +
-      SLOTS.map(s => { const id = C.equip[s]; return '<div class="eqrow">' + (id ? this.itemCell(id, 1, 'unequip').replace('data-v="' + id + '"', 'data-v="' + s + '"') : '<div class="cell"></div>') + '<span><small>' + SLOT_NAMES[s] + '</small><br>' + (id ? ITEMS[id].name + ' <small>' + itemDesc(ITEMS[id]) + '</small>' : '<i class="dim">empty</i>') + '</span></div>'; }).join('') + '</div>';
+      SLOTS.map(s => { const id = C.equip[s]; return '<div class="eqrow">' + (id ? this.itemCell(id, 1, 'unequip').replace('data-v="' + id + '"', 'data-v="' + s + '"') : '<div class="cell"></div>') + '<span><small>' + SLOT_NAMES[s] + '</small><br>' + (id ? '<span style="color:' + (ITEMS[id].rarity ? RARITY.find(R => R.key === ITEMS[id].rarity).color : 'inherit') + '">' + ITEMS[id].name + '</span> <small>' + itemDesc(ITEMS[id]) + '</small>' : '<i class="dim">empty</i>') + '</span></div>'; }).join('') + '</div>';
     h += '<div><h3>Shared party bag</h3><p class="hint">Everyone in the party shares this bag and its gold. Click an item to equip it on yourself. Use potions with Q / E.</p>' + this.bagTabs(ids) + '<div class="grid">' +
       (ids.length ? ids.filter(id => this.inTab(id)).map(id => this.itemCell(id, bag[id], ITEMS[id].slot ? 'equip' : '', ITEMS[id].slot ? ' · click to equip' : '')).join('') : '<i class="dim">empty</i>') + '</div>';
     h += '<h3>Party</h3>' + Object.values(V.meta.chars).filter(c => [...V.ps.values()].some(p => p.n === c.name) && c.voc).map(c =>

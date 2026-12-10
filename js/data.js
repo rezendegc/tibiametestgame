@@ -50,6 +50,23 @@ const tierMul = t => BAL.tier(t);
 const SKILLS = ['sword', 'axe', 'club', 'dist', 'shield', 'ml'];
 const SKILL_NAMES = { sword: 'Sword Fighting', axe: 'Axe Fighting', club: 'Club Fighting', dist: 'Distance Fighting', shield: 'Shielding', ml: 'Magic Level' };
 
+// Tooltip text for the Character panel: what each level / skill point does for this character.
+function skillHelp(C, key) {
+  const v = VOCS[C.voc] || VOCS.knight, m = v.mult[key], cost = m ? ' Training cost for a ' + v.name + ': x' + m + (m === 1 ? ' (cheapest).' : m >= 3 ? ' (very expensive).' : '.') : '';
+  const kn = C.voc === 'knight', mage = C.voc === 'sorcerer' || C.voc === 'druid';
+  switch (key) {
+    case 'level': return 'Each level: +' + v.hpLv + ' HP, +' + v.mpLv + ' mana, faster regeneration and +0.008 movement speed (until level 201). ' +
+      'Adds a little to every attack (+0.4 per level to weapon hits) and every spell (+0.3 per level to spell power). New spells unlock at higher levels. Healing runes lean on level (+0.6 per level).';
+    case 'sword': case 'axe': case 'club': return 'Damage with ' + key + ' weapons only: auto attacks (weapon attack x (skill + 8) / 16) and ' + (kn ? 'your attack spells (+0.8 spell power per point).' : 'melee attack spells.') +
+      ' Does nothing while you wield another weapon type.' + (kn ? ' Your main damage stat: train the one that matches your weapon.' : '') + cost;
+    case 'dist': return 'Damage with bows and spears: auto attacks and ' + (C.voc === 'paladin' ? 'your distance spells (+0.8 spell power per point) and holy spells (+0.4 per point). Your main damage stat.' : 'distance spells.') + cost;
+    case 'shield': return 'Blocks part of every melee hit while you have a shield equipped (block up to shield defense x (skill + 5) / 30). Useless without a shield.' + (kn ? ' Your main defensive stat.' : '') + cost;
+    case 'ml': return 'Magic spells and attack runes (+1.6 power per point), healing spells (+1.6) and healing runes (+1), wand and rod damage (+5% per point) and +0.15 mana regen per second per point. Runes also need a minimum magic level.' +
+      (mage ? ' Your main stat.' : kn ? ' For a knight it only helps runes, Mend and mana regen: rarely worth it beyond rune requirements.' : '') + cost;
+  }
+  return '';
+}
+
 // ===================== Vocations =====================
 const VOCS = {
   knight: {
@@ -158,6 +175,13 @@ for (const fam in GEAR) {
 }
 const gearPrice = (base, t) => Math.round(base * (t <= 10 ? Math.pow(BAL.gearPrice, t) : Math.pow(BAL.gearPrice, 10) * Math.pow(goldRatio(t) / goldRatio(10), 1.04)));
 const ITEMS = {};
+// Item rarity for dropped gear: stats x mul (armour/defence/wand damage also +add), chance per gear drop (bosses x3), sell value x val.
+const RARITY = [
+  { key: 'u', name: 'Uncommon', mul: 1.08, add: 0, ch: 0.18, val: 1.5, color: '#60d060' },
+  { key: 'r', name: 'Rare', mul: 1.15, add: 1, ch: 0.07, val: 2.5, color: '#4090ff' },
+  { key: 'e', name: 'Epic', mul: 1.25, add: 1, ch: 0.02, val: 5, color: '#b060ff' },
+  { key: 'l', name: 'Legendary', mul: 1.4, add: 2, ch: 0.005, val: 10, color: '#ff9020' },
+];
 for (const fam in GEAR) {
   const g = GEAR[fam];
   for (let t = 0; t < GEAR_TIERS; t++) {
@@ -184,9 +208,15 @@ for (const fam in GEAR) {
     else icon = [g.icon, { a: a[0], A: a[1] }];
     it.icon = icon;
     ITEMS[fam + t] = it;
+    // dropped copies can roll a rarity with better stats than the shop version (ids like robe12_l, see RARITY)
+    for (const R of RARITY) {
+      const v = Object.assign({}, it, { name: R.name + ' ' + it.name, rarity: R.key, base: fam + t, price: 0, value: Math.round(it.value * R.val) });
+      for (const k of ['atk', 'arm', 'def', 'hp', 'mp', 'hpR', 'mpR']) if (it[k]) v[k] = Math.round(it[k] * R.mul) + (k === 'arm' || k === 'def' ? R.add : 0);
+      if (it.dmg) v.dmg = it.dmg.map(x => Math.round(x * R.mul) + R.add);
+      ITEMS[fam + t + '_' + R.key] = v;
+    }
   }
-}
-// unique boss drops
+}// unique boss drops
 Object.assign(ITEMS, {
   gorehorn_helm:  { name: "Gorehorn's Helm", slot: 'head', arm: 4, hp: 50, value: 400, rare: true, icon: ['helmet', { a: '#b04030', A: '#601a10' }] },
   vermin_ring:    { name: "Rat King's Ring", slot: 'ring', spd: 0.4, hpR: 4, mpR: 4, value: 1200, rare: true, icon: ['ring', { r: '#a08040', G: '#a0a0a0', g: '#fff' }] },
@@ -262,6 +292,7 @@ function itemCat(it) { return it.junk ? 'loot' : it.rune || it.use || !it.slot ?
 function itemDesc(it) {
   const p = [];
   if (it.rune) { const r = RUNES[it.id]; return r.desc + ' Needs magic level ' + r.ml + (r.lvl > 1 ? ', level ' + r.lvl : '') + (r.vocs ? ', ' + r.vocs.map(v => VOCS[v].name).join('/') : '') + '.'; }
+  if (it.rarity) p.push(RARITY.find(R => R.key === it.rarity).name + ' (better than the shop version)');
   if (it.quest) p.push('quest reward');
   if (it.tier != null) p.push('tier ' + it.tier);
   if (it.atk) p.push('Atk ' + it.atk);
@@ -297,6 +328,7 @@ const SPELLS = {
   annihilate:{ name: 'Annihilation', words: 'Annihilate!', vocs: ['knight'], lvl: 35, mana: 120, cd: 6, price: 30000, kind: 'target', range: 1, pow: 'melee', mul: [3.0, 4.5], phys: true, color: '#ff0040', desc: 'Obliterates a single adjacent target.' },
   guardian:  { name: "Guardian's Oath", words: 'I shall protect you!', vocs: ['knight'], lvl: 25, mana: 80, cd: 18, price: 9000, kind: 'allyBuff', buff: 'guard', range: 4, dur: 5, durLv: 0.5, color: '#d0e0ff', desc: 'Your selected ally (right-click them) takes 40% less damage for 5s (+0.5s per spell level). Without one: the most wounded friend.' },
   groundslam:{ name: 'Earthshatter', words: 'Earthshatter!', vocs: ['knight'], lvl: 60, mana: 150, cd: 7, price: 150000, kind: 'aoeSelf', r: 2, pow: 'melee', mul: [1.7, 2.7], phys: true, slow: 2, color: '#c09060', desc: 'Smashes the ground: hits and slows everything within 2 sqm.' },
+  warcry:    { name: 'Battle Cry', words: 'Come and face me!', vocs: ['knight'], lvl: 150, mana: 200, cd: 16, price: 3000000, kind: 'taunt', r: 7, rangedOnly: true, max: 3, color: '#ffd060', desc: 'Pulls the 3 closest ranged monsters within 7 sqm onto you (4 at spell level 5, 5 at level 10), so they stop shooting your friends.' },
   executioner:{ name: "Executioner's Strike", words: 'Execute!', vocs: ['knight'], lvl: 95, mana: 220, cd: 7, price: 900000, kind: 'target', range: 1, pow: 'melee', mul: [5.0, 7.5], phys: true, color: '#ff2060', desc: 'A finishing blow on one adjacent monster.' },
   // paladin
   holyshot:  { name: 'Holy Shot', words: 'Holy Shot!', vocs: ['paladin'], lvl: 2, mana: 20, cd: 2, price: 150, kind: 'target', range: 6, pow: 'dist', mul: [1.4, 2.2], color: '#fff080', desc: 'Fires a blessed bolt at your target.' },
@@ -347,10 +379,9 @@ for (const id in SPELL_CD) {
   if (s.mul && ATTACK_KINDS.includes(s.kind)) s.mul = s.mul.map(v => +(v * BAL.spellAtkMul).toFixed(2)); // the group cooldown stops spell chaining, so each cast hits harder
   s.cd = SPELL_CD[id];
 }
-// healing is weaker than before (druids out-tanked knights): every heal spell x BAL.healMul
-for (const id in SPELLS) { const s = SPELLS[id]; if (['heal', 'healAlly', 'massHeal', 'hotAlly', 'shieldAlly'].includes(s.kind)) { s.mul = s.mul.map(v => +(v * BAL.healMul).toFixed(2)); if (s.base) s.base = s.base.map(v => Math.round(v * BAL.healMul)); } }
+// self-healing is weaker (x BAL.healMul, applied in Host.cast); healing friends is full strength
 // Knight spells cost a share of max mana (with the old flat cost as the minimum), so they stay a real choice at high level.
-const SPELL_MANA_PCT = { crush: 0.03, whirl: 0.05, challenge: 0.04, berserk: 0.08, ironskin: 0.1, guardian: 0.08, annihilate: 0.1, groundslam: 0.12, executioner: 0.15 };
+const SPELL_MANA_PCT = { crush: 0.03, whirl: 0.05, challenge: 0.04, berserk: 0.08, ironskin: 0.1, guardian: 0.08, annihilate: 0.1, groundslam: 0.12, executioner: 0.15, warcry: 0.1 };
 function spellMana(id, maxMp) { const s = SPELLS[id], p = SPELL_MANA_PCT[id]; return p ? Math.max(s.mana, Math.round(maxMp * p)) : s.mana; }
 const SPELL_GROUP_CD = { attack: 2, heal: 1, support: 1 };
 function spellGroup(id) { const k = SPELLS[id].kind; return ATTACK_KINDS.includes(k) ? 'attack' : ['heal', 'healAlly', 'massHeal', 'hotAlly', 'shieldAlly'].includes(k) ? 'heal' : 'support'; }
