@@ -166,7 +166,7 @@ table.tr tr[title] { cursor: help; }
     <div class="help">
       <b>How it works:</b> the host's browser runs the world and saves it every 10 seconds. Friends join with the room code and keep their
       character as long as they use the same name. Kill monsters for shared exp & loot, survive 10 waves, spend exp in the temple.<br>
-      <b>Controls:</b> WASD / arrows walk · click a monster or Space to target · 1-9 spells · Q / E potions · C character · K spells · B bag · H hunts · R ready · Enter chat
+      <b>Controls:</b> WASD / arrows walk · left/right-click a monster, Tab (closest) or Space (cycle) to target · click a friend to make them your heal target · 1-9 spells · Q / E potions · C character · K spells · B bag · H hunts · R ready · Enter chat
     </div>
   </div>
 </div>
@@ -240,6 +240,8 @@ const BAL = {
   speedBase: 2.6, speedLv: 0.008, speedCapLvl: 200,   // player speed: 2.6 tiles/s at level 1, +0.008 per level, capped at level 201 (4.2)
   monSpeedZone: 0.025, monSpeedCap: 16,       // monsters get +2.5% speed per zone, up to zone 16 (+40%)
   teleReact: 0.45, teleTile: 0.34,            // telegraph windup = (react + tile * tiles to escape) * zone factor (see teleDelay)
+  catchUp: r => Math.min(2, 1 + Math.max(0, 0.9 - r) * 1.33), // exp multiplier from (your level / party top level): 2x far behind, 1.4x at 60%, 1.13x at 80%, none from 90%
+  runeDrop: 0.04, // chance per normal kill to drop 2-5 runes
   mobSkillDmg: 1.6, mechDmg: 1.0, mechPct: 0.33, healMul: 0.75, spellAtkMul: 1.5, wardShare: 0.5,                           // telegraphed mob skills hit harder than the old instant AoE because they can be dodged
 };
 // Windup of a telegraphed attack: just enough to walk `tiles` tiles out of it at level-appropriate speed.
@@ -583,7 +585,7 @@ for (const id in SPELL_CD) {
 // Knight spells cost a share of max mana (with the old flat cost as the minimum), so they stay a real choice at high level.
 const SPELL_MANA_PCT = { crush: 0.03, whirl: 0.05, challenge: 0.04, berserk: 0.08, ironskin: 0.1, guardian: 0.08, annihilate: 0.1, groundslam: 0.12, executioner: 0.15, warcry: 0.1 };
 function spellMana(id, maxMp) { const s = SPELLS[id], p = SPELL_MANA_PCT[id]; return p ? Math.max(s.mana, Math.round(maxMp * p)) : s.mana; }
-const SPELL_GROUP_CD = { attack: 2, heal: 1, support: 1 };
+const SPELL_GROUP_CD = { attack: 2, heal: 2, support: 1 }; // heal 2s: no self-heal + friend heal in the same moment
 function spellGroup(id) { const k = SPELLS[id].kind; return ATTACK_KINDS.includes(k) ? 'attack' : ['heal', 'healAlly', 'massHeal', 'hotAlly', 'shieldAlly'].includes(k) ? 'heal' : 'support'; }
 // Spells level to 20: every level is +15% power; the cooldown shrinks 5% per level up to level 10.
 const SPELL_MAX = 20;
@@ -2474,7 +2476,9 @@ const Host = {
     for (const P of S.players.values()) if (P.target === M.id) P.target = null;
     this.fx({ k: 'die', x: M.x, y: M.y, ty: M.type });
     const exp = Math.round(d.exp * tm.exp * (M.summoned ? 0.3 : 1) * BAL.partyExp(Math.max(1, S.players.size)));
-    for (const P of S.players.values()) { if (!P.char.voc) continue; P.char.exp += exp; P.char.totalExp += exp; }
+    // catch-up: members below the party's top level get up to 2x exp (BAL.catchUp)
+    let topLv = 1; for (const P of S.players.values()) if (P.char.voc) topLv = Math.max(topLv, P.char.level);
+    for (const P of S.players.values()) { if (!P.char.voc) continue; const e = Math.round(exp * BAL.catchUp(P.char.level / topLv)); P.char.exp += e; P.char.totalExp += e; }
     if (killer) killer.char.kills++;
     this.fx({ k: 'num', x: M.x, y: M.y, v: '+' + exp + ' exp', c: '#ffffff', up: 1 });
     if (S.runStats) { S.runStats.exp += exp; S.runStats.kills++; }
@@ -2489,6 +2493,8 @@ const Host = {
     let gotRare = false;
     if (d.junkId && Math.random() < 0.45) add(d.junkId);
     if (Math.random() < 0.035) add(Math.random() < 0.5 ? 'health_potion' : 'mana_potion');
+    // runes: 4% per kill (bosses always), 2-5 of a rune your zone is ready for (BAL.runeDrop)
+    if (Math.random() < (d.boss ? 1 : BAL.runeDrop)) { const pool = Object.keys(RUNES).filter(r => RUNES[r].lvl <= 8 + S.zone * 6); add(pool[Math.floor(Math.random() * pool.length)], ri(2, 5) * (d.boss ? 2 : 1)); }
     const gearRolls = d.boss ? 2 : (Math.random() < 0.022 * d.relHp * tm.loot ? 1 : 0);
     const fams = Object.keys(GEAR);
     for (let i = 0; i < gearRolls; i++) {
@@ -2756,7 +2762,7 @@ const Host = {
       case 'target': P.target = this.mon(m.id) ? m.id : null; break;
       case 'cast': this.cast(P, m.s); break;
       case 'rune': this.useRune(P, m.r, m.x, m.y); break;
-      case 'ally': { const a = S.players.get(m.id); P.ally = a && a !== P ? a.id : null; break; }
+      case 'ally': { const a = S.players.get(m.id); P.ally = a && a !== P ? a.id : null; if (P.ally) this.tell(P, 'Ally: ' + a.name + '. Your support spells and healing runes always go to them.', '#80ff90'); else this.tell(P, 'Ally cleared: support spells go to the most wounded friend.', '#c0c0c0'); break; }
       case 'quest':
         if (pid === 'host' && lobby && QUESTS[m.q] && questOpen(sv, m.q)) { S.selQuest = S.selQuest === m.q ? null : m.q; this.markMeta(); }
         break;
@@ -3356,17 +3362,13 @@ const UI = {
     cv.addEventListener('mousedown', e => {
       if (e.button !== 0) return;
       if (this.aim) { const [x, y] = R.tileAt(e.offsetX, e.offsetY); Net.send({ t: 'rune', r: this.aim, x, y }); this.setAim(null); return; }
-      const m = R.pick(e.offsetX, e.offsetY);
-      Net.send({ t: 'target', id: m ? m.id : null });
+      this.clickMap(e, false);
     });
-    // right-click: cancel rune aiming, otherwise pick (or clear) the ally your support spells and healing runes go to
+    // right-click: cancel rune aiming, otherwise the same as left-click (attack a monster / pick a friend as ally)
     cv.addEventListener('contextmenu', e => {
       e.preventDefault();
       if (this.aim) return this.setAim(null);
-      const p = R.pickPlayer(e.offsetX, e.offsetY);
-      const id = p && p.id !== V.myId && p.id !== V.priv.al ? p.id : null;
-      Net.send({ t: 'ally', id });
-      if (id) this.log('Ally selected: ' + p.n + ' — your support spells and healing runes now go to them. Right-click again to clear.', '#80ff90');
+      this.clickMap(e, true);
     });
     cv.addEventListener('mousemove', e => { this.mouseTile = R.tileAt(e.offsetX, e.offsetY); this.overCanvas = true; });
     cv.addEventListener('mouseleave', () => { this.overCanvas = false; });
@@ -3391,6 +3393,7 @@ const UI = {
     if (k === 'enter') { e.preventDefault(); $('chatIn').focus(); return; }
     if (k === 'escape') { if (this.aim) this.setAim(null); else if (this.tab) this.close(); else Net.send({ t: 'target', id: null }); return; }
     if (k === ' ') { e.preventDefault(); this.cycleTarget(); return; }
+    if (k === 'tab') { e.preventDefault(); this.targetClosest(); return; }
     // Shift+1..9: runes (aimed at the tile under the mouse); 1-9, 0, -, =: spells
     const dig = /^Digit([0-9])$/.exec(e.code);
     if (e.shiftKey && dig) { e.preventDefault(); const id = this.runebar[(+dig[1] + 9) % 10]; if (id) this.useRune(id, true); return; }
@@ -3419,6 +3422,21 @@ const UI = {
     Net.send({ t: 'rune', r: id });
   },
   setAim(id) { this.aim = id; $('cv').style.cursor = id ? 'crosshair' : ''; document.querySelectorAll('.hk.rn').forEach(el => el.classList.toggle('on', el.dataset.v === id)); },
+  // Monster under the mouse: attack it. Friend: make them your ally (support spells and healing runes always go to them).
+  // Yourself: clear the ally. Empty ground: left-click clears the target, right-click does nothing.
+  clickMap(e, right) {
+    const m = R.pick(e.offsetX, e.offsetY);
+    if (m) return Net.send({ t: 'target', id: m.id });
+    const p = R.pickPlayer(e.offsetX, e.offsetY);
+    if (p && p.id !== V.myId) { if (p.id !== V.priv.al) Net.send({ t: 'ally', id: p.id }); return; }
+    if (p && p.id === V.myId && right) { if (V.priv.al != null) Net.send({ t: 'ally', id: null }); return; }
+    if (!right) Net.send({ t: 'target', id: null });
+  },
+  targetClosest() {
+    const P = me(); if (!P) return;
+    const list = [...V.ms.values()].filter(m => m.hp > 0).sort((a, b) => Math.hypot(a.x - P.x, a.y - P.y) - Math.hypot(b.x - P.x, b.y - P.y));
+    if (list.length) Net.send({ t: 'target', id: list[0].id });
+  },
   cycleTarget() {
     const P = me(); if (!P) return;
     const list = [...V.ms.values()].filter(m => m.hp > 0).sort((a, b) => Math.hypot(a.x - P.x, a.y - P.y) - Math.hypot(b.x - P.x, b.y - P.y));
@@ -3484,7 +3502,7 @@ const UI = {
     $('sParty').innerHTML = list.map(p => {
       const r = p.mhp ? p.hp / p.mhp : 0;
       const mine = p.id === V.myId;
-      return '<div class="pm' + (mine ? ' me' : '') + (p.id === V.priv.al ? ' ally' : '') + '"' + (mine ? '' : ' data-a="ally" data-v="' + esc(p.id) + '" title="Click (or right-click them on the map) to make them your ally target"') + '><div class="pn">' + (p.dd ? '☠ ' : '') + esc(p.n) +
+      return '<div class="pm' + (mine ? ' me' : '') + (p.id === V.priv.al ? ' ally' : '') + '"' + (mine ? '' : ' data-a="ally" data-v="' + esc(p.id) + '" title="Click here (or click them on the map) to make them your ally: support spells and healing runes always go to them. Click again here to clear."') + '><div class="pn">' + (p.dd ? '☠ ' : '') + esc(p.n) +
         ' <small>' + (p.v ? VOCS[p.v].name + ' ' + p.l : '…choosing class') + '</small>' + (V.ph === 'lobby' ? (p.r ? '<span class="rdy">READY</span>' : '<span class="nrdy">not ready</span>') : '') + '</div>' +
         '<div class="mini"><i style="width:' + (r * 100) + '%;background:' + R.hpCol(r) + '"></i></div></div>';
     }).join('') + '<div class="hint">' + list.length + '/' + MAX_PLAYERS + ' in room</div>';
@@ -3597,7 +3615,7 @@ const UI = {
     const gold = V.meta.gold;
     const ids = Object.keys(SPELLS).filter(id => spellAllowed(id, C.voc)).sort((a, b) => SPELLS[a].lvl - SPELLS[b].lvl);
     return '<p class="hint">Spells are bought and upgraded with <b>party gold</b> up to level ' + SPELL_MAX + '. Each level: +15% power; −5% cooldown per level up to level 10. ' +
-      'Hotkeys 1-9, 0, -, = follow the order below. <b>Right-click a friend</b> on the map (or click them in the party list) to make them your ally: support spells and healing runes go to them.</p>' +
+      'Hotkeys 1-9, 0, -, = follow the order below. <b>Click a friend</b> on the map (or in the party list) to make them your ally: support spells and healing runes <b>always</b> go to them. Right-click yourself to clear. Without an ally they go to the most wounded friend.</p>' +
       ids.map(id => {
         const s = SPELLS[id], lv = C.spells[id] || 0, rng2 = spellRange(id, C, Math.max(1, lv));
         let btn;

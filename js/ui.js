@@ -34,17 +34,13 @@ const UI = {
     cv.addEventListener('mousedown', e => {
       if (e.button !== 0) return;
       if (this.aim) { const [x, y] = R.tileAt(e.offsetX, e.offsetY); Net.send({ t: 'rune', r: this.aim, x, y }); this.setAim(null); return; }
-      const m = R.pick(e.offsetX, e.offsetY);
-      Net.send({ t: 'target', id: m ? m.id : null });
+      this.clickMap(e, false);
     });
-    // right-click: cancel rune aiming, otherwise pick (or clear) the ally your support spells and healing runes go to
+    // right-click: cancel rune aiming, otherwise the same as left-click (attack a monster / pick a friend as ally)
     cv.addEventListener('contextmenu', e => {
       e.preventDefault();
       if (this.aim) return this.setAim(null);
-      const p = R.pickPlayer(e.offsetX, e.offsetY);
-      const id = p && p.id !== V.myId && p.id !== V.priv.al ? p.id : null;
-      Net.send({ t: 'ally', id });
-      if (id) this.log('Ally selected: ' + p.n + ' — your support spells and healing runes now go to them. Right-click again to clear.', '#80ff90');
+      this.clickMap(e, true);
     });
     cv.addEventListener('mousemove', e => { this.mouseTile = R.tileAt(e.offsetX, e.offsetY); this.overCanvas = true; });
     cv.addEventListener('mouseleave', () => { this.overCanvas = false; });
@@ -69,6 +65,7 @@ const UI = {
     if (k === 'enter') { e.preventDefault(); $('chatIn').focus(); return; }
     if (k === 'escape') { if (this.aim) this.setAim(null); else if (this.tab) this.close(); else Net.send({ t: 'target', id: null }); return; }
     if (k === ' ') { e.preventDefault(); this.cycleTarget(); return; }
+    if (k === 'tab') { e.preventDefault(); this.targetClosest(); return; }
     // Shift+1..9: runes (aimed at the tile under the mouse); 1-9, 0, -, =: spells
     const dig = /^Digit([0-9])$/.exec(e.code);
     if (e.shiftKey && dig) { e.preventDefault(); const id = this.runebar[(+dig[1] + 9) % 10]; if (id) this.useRune(id, true); return; }
@@ -97,6 +94,21 @@ const UI = {
     Net.send({ t: 'rune', r: id });
   },
   setAim(id) { this.aim = id; $('cv').style.cursor = id ? 'crosshair' : ''; document.querySelectorAll('.hk.rn').forEach(el => el.classList.toggle('on', el.dataset.v === id)); },
+  // Monster under the mouse: attack it. Friend: make them your ally (support spells and healing runes always go to them).
+  // Yourself: clear the ally. Empty ground: left-click clears the target, right-click does nothing.
+  clickMap(e, right) {
+    const m = R.pick(e.offsetX, e.offsetY);
+    if (m) return Net.send({ t: 'target', id: m.id });
+    const p = R.pickPlayer(e.offsetX, e.offsetY);
+    if (p && p.id !== V.myId) { if (p.id !== V.priv.al) Net.send({ t: 'ally', id: p.id }); return; }
+    if (p && p.id === V.myId && right) { if (V.priv.al != null) Net.send({ t: 'ally', id: null }); return; }
+    if (!right) Net.send({ t: 'target', id: null });
+  },
+  targetClosest() {
+    const P = me(); if (!P) return;
+    const list = [...V.ms.values()].filter(m => m.hp > 0).sort((a, b) => Math.hypot(a.x - P.x, a.y - P.y) - Math.hypot(b.x - P.x, b.y - P.y));
+    if (list.length) Net.send({ t: 'target', id: list[0].id });
+  },
   cycleTarget() {
     const P = me(); if (!P) return;
     const list = [...V.ms.values()].filter(m => m.hp > 0).sort((a, b) => Math.hypot(a.x - P.x, a.y - P.y) - Math.hypot(b.x - P.x, b.y - P.y));
@@ -162,7 +174,7 @@ const UI = {
     $('sParty').innerHTML = list.map(p => {
       const r = p.mhp ? p.hp / p.mhp : 0;
       const mine = p.id === V.myId;
-      return '<div class="pm' + (mine ? ' me' : '') + (p.id === V.priv.al ? ' ally' : '') + '"' + (mine ? '' : ' data-a="ally" data-v="' + esc(p.id) + '" title="Click (or right-click them on the map) to make them your ally target"') + '><div class="pn">' + (p.dd ? '☠ ' : '') + esc(p.n) +
+      return '<div class="pm' + (mine ? ' me' : '') + (p.id === V.priv.al ? ' ally' : '') + '"' + (mine ? '' : ' data-a="ally" data-v="' + esc(p.id) + '" title="Click here (or click them on the map) to make them your ally: support spells and healing runes always go to them. Click again here to clear."') + '><div class="pn">' + (p.dd ? '☠ ' : '') + esc(p.n) +
         ' <small>' + (p.v ? VOCS[p.v].name + ' ' + p.l : '…choosing class') + '</small>' + (V.ph === 'lobby' ? (p.r ? '<span class="rdy">READY</span>' : '<span class="nrdy">not ready</span>') : '') + '</div>' +
         '<div class="mini"><i style="width:' + (r * 100) + '%;background:' + R.hpCol(r) + '"></i></div></div>';
     }).join('') + '<div class="hint">' + list.length + '/' + MAX_PLAYERS + ' in room</div>';
@@ -275,7 +287,7 @@ const UI = {
     const gold = V.meta.gold;
     const ids = Object.keys(SPELLS).filter(id => spellAllowed(id, C.voc)).sort((a, b) => SPELLS[a].lvl - SPELLS[b].lvl);
     return '<p class="hint">Spells are bought and upgraded with <b>party gold</b> up to level ' + SPELL_MAX + '. Each level: +15% power; −5% cooldown per level up to level 10. ' +
-      'Hotkeys 1-9, 0, -, = follow the order below. <b>Right-click a friend</b> on the map (or click them in the party list) to make them your ally: support spells and healing runes go to them.</p>' +
+      'Hotkeys 1-9, 0, -, = follow the order below. <b>Click a friend</b> on the map (or in the party list) to make them your ally: support spells and healing runes <b>always</b> go to them. Right-click yourself to clear. Without an ally they go to the most wounded friend.</p>' +
       ids.map(id => {
         const s = SPELLS[id], lv = C.spells[id] || 0, rng2 = spellRange(id, C, Math.max(1, lv));
         let btn;

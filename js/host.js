@@ -793,7 +793,9 @@ const Host = {
     for (const P of S.players.values()) if (P.target === M.id) P.target = null;
     this.fx({ k: 'die', x: M.x, y: M.y, ty: M.type });
     const exp = Math.round(d.exp * tm.exp * (M.summoned ? 0.3 : 1) * BAL.partyExp(Math.max(1, S.players.size)));
-    for (const P of S.players.values()) { if (!P.char.voc) continue; P.char.exp += exp; P.char.totalExp += exp; }
+    // catch-up: members below the party's top level get up to 2x exp (BAL.catchUp)
+    let topLv = 1; for (const P of S.players.values()) if (P.char.voc) topLv = Math.max(topLv, P.char.level);
+    for (const P of S.players.values()) { if (!P.char.voc) continue; const e = Math.round(exp * BAL.catchUp(P.char.level / topLv)); P.char.exp += e; P.char.totalExp += e; }
     if (killer) killer.char.kills++;
     this.fx({ k: 'num', x: M.x, y: M.y, v: '+' + exp + ' exp', c: '#ffffff', up: 1 });
     if (S.runStats) { S.runStats.exp += exp; S.runStats.kills++; }
@@ -808,6 +810,8 @@ const Host = {
     let gotRare = false;
     if (d.junkId && Math.random() < 0.45) add(d.junkId);
     if (Math.random() < 0.035) add(Math.random() < 0.5 ? 'health_potion' : 'mana_potion');
+    // runes: 4% per kill (bosses always), 2-5 of a rune your zone is ready for (BAL.runeDrop)
+    if (Math.random() < (d.boss ? 1 : BAL.runeDrop)) { const pool = Object.keys(RUNES).filter(r => RUNES[r].lvl <= 8 + S.zone * 6); add(pool[Math.floor(Math.random() * pool.length)], ri(2, 5) * (d.boss ? 2 : 1)); }
     const gearRolls = d.boss ? 2 : (Math.random() < 0.022 * d.relHp * tm.loot ? 1 : 0);
     const fams = Object.keys(GEAR);
     for (let i = 0; i < gearRolls; i++) {
@@ -1075,7 +1079,7 @@ const Host = {
       case 'target': P.target = this.mon(m.id) ? m.id : null; break;
       case 'cast': this.cast(P, m.s); break;
       case 'rune': this.useRune(P, m.r, m.x, m.y); break;
-      case 'ally': { const a = S.players.get(m.id); P.ally = a && a !== P ? a.id : null; break; }
+      case 'ally': { const a = S.players.get(m.id); P.ally = a && a !== P ? a.id : null; if (P.ally) this.tell(P, 'Ally: ' + a.name + '. Your support spells and healing runes always go to them.', '#80ff90'); else this.tell(P, 'Ally cleared: support spells go to the most wounded friend.', '#c0c0c0'); break; }
       case 'quest':
         if (pid === 'host' && lobby && QUESTS[m.q] && questOpen(sv, m.q)) { S.selQuest = S.selQuest === m.q ? null : m.q; this.markMeta(); }
         break;

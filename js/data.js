@@ -40,6 +40,8 @@ const BAL = {
   speedBase: 2.6, speedLv: 0.008, speedCapLvl: 200,   // player speed: 2.6 tiles/s at level 1, +0.008 per level, capped at level 201 (4.2)
   monSpeedZone: 0.025, monSpeedCap: 16,       // monsters get +2.5% speed per zone, up to zone 16 (+40%)
   teleReact: 0.45, teleTile: 0.34,            // telegraph windup = (react + tile * tiles to escape) * zone factor (see teleDelay)
+  catchUp: r => Math.min(2, 1 + Math.max(0, 0.9 - r) * 1.33), // exp multiplier from (your level / party top level): 2x far behind, 1.4x at 60%, 1.13x at 80%, none from 90%
+  runeDrop: 0.04, // chance per normal kill to drop 2-5 runes
   mobSkillDmg: 1.6, mechDmg: 1.0, mechPct: 0.33, healMul: 0.75, spellAtkMul: 1.5, wardShare: 0.5,                           // telegraphed mob skills hit harder than the old instant AoE because they can be dodged
 };
 // Windup of a telegraphed attack: just enough to walk `tiles` tiles out of it at level-appropriate speed.
@@ -383,7 +385,7 @@ for (const id in SPELL_CD) {
 // Knight spells cost a share of max mana (with the old flat cost as the minimum), so they stay a real choice at high level.
 const SPELL_MANA_PCT = { crush: 0.03, whirl: 0.05, challenge: 0.04, berserk: 0.08, ironskin: 0.1, guardian: 0.08, annihilate: 0.1, groundslam: 0.12, executioner: 0.15, warcry: 0.1 };
 function spellMana(id, maxMp) { const s = SPELLS[id], p = SPELL_MANA_PCT[id]; return p ? Math.max(s.mana, Math.round(maxMp * p)) : s.mana; }
-const SPELL_GROUP_CD = { attack: 2, heal: 1, support: 1 };
+const SPELL_GROUP_CD = { attack: 2, heal: 2, support: 1 }; // heal 2s: no self-heal + friend heal in the same moment
 function spellGroup(id) { const k = SPELLS[id].kind; return ATTACK_KINDS.includes(k) ? 'attack' : ['heal', 'healAlly', 'massHeal', 'hotAlly', 'shieldAlly'].includes(k) ? 'heal' : 'support'; }
 // Spells level to 20: every level is +15% power; the cooldown shrinks 5% per level up to level 10.
 const SPELL_MAX = 20;
