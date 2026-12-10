@@ -810,8 +810,8 @@ const Host = {
     let gotRare = false;
     if (d.junkId && Math.random() < 0.45) add(d.junkId);
     if (Math.random() < 0.035) add(Math.random() < 0.5 ? 'health_potion' : 'mana_potion');
-    // runes: 4% per kill (bosses always), 2-5 of a rune your zone is ready for (BAL.runeDrop)
-    if (Math.random() < (d.boss ? 1 : BAL.runeDrop)) { const pool = Object.keys(RUNES).filter(r => RUNES[r].lvl <= 8 + S.zone * 6); add(pool[Math.floor(Math.random() * pool.length)], ri(2, 5) * (d.boss ? 2 : 1)); }
+    // runes: 1.5% per kill (bosses 50%), 1-2 (bosses 2-4) of a rune your zone is ready for (BAL.runeDrop)
+    if (Math.random() < (d.boss ? 0.5 : BAL.runeDrop)) { const pool = Object.keys(RUNES).filter(r => RUNES[r].lvl <= 8 + S.zone * 6); add(pool[Math.floor(Math.random() * pool.length)], ri(1, 2) * (d.boss ? 2 : 1)); }
     const gearRolls = d.boss ? 2 : (Math.random() < 0.022 * d.relHp * tm.loot ? 1 : 0);
     const fams = Object.keys(GEAR);
     for (let i = 0; i < gearRolls; i++) {

@@ -48,7 +48,7 @@ Sources: Eric Guan, *Idle Game Design Principles*; Game Developer, *The Math of 
 | `BAL.mechDmg` / `BAL.mechPct` | 1.0 / 0.33 | Boss and quest mechanics: zone atk × `BOSS_MECH.dmg` × mechDmg, plus 33% of the victim's max HP |
 | `BAL.healMul` / `BAL.wardShare` | 0.75 / 0.5 | Self-heals only ×0.75 (heals on others full); Mana Ward soaks half of each hit |
 | `BAL.catchUp` | min(2, 1 + max(0, 0.9 − r) × 1.33) | Exp multiplier from level / party top level |
-| `BAL.runeDrop` | 0.04 | Chance per kill for 2-5 runes (bosses always, ×2) |
+| `BAL.runeDrop` | 0.015 | Chance per kill for 1-2 runes (bosses 50% for 2-4); was 0.04 / 2-5, too many |
 | `RARITY` | u/r/e/l: ch 18/7/2/0.5%, stats ×1.08/1.15/1.25/1.4 | Drop rarity per gear drop, bosses ×3 chance |
 | `SPELL_CD` / `SPELL_GROUP_CD` | 2–40 s / attack 2, heal 2, support 1 | Own cooldown per spell plus a shared group cooldown |
 | `BAL.spellAtkMul` | 1.5 | All attack spells (on top of ×(new cd / old cd)^0.6 for spells whose cooldown went up) |

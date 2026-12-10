@@ -241,7 +241,7 @@ const BAL = {
   monSpeedZone: 0.025, monSpeedCap: 16,       // monsters get +2.5% speed per zone, up to zone 16 (+40%)
   teleReact: 0.45, teleTile: 0.34,            // telegraph windup = (react + tile * tiles to escape) * zone factor (see teleDelay)
   catchUp: r => Math.min(2, 1 + Math.max(0, 0.9 - r) * 1.33), // exp multiplier from (your level / party top level): 2x far behind, 1.4x at 60%, 1.13x at 80%, none from 90%
-  runeDrop: 0.04, // chance per normal kill to drop 2-5 runes
+  runeDrop: 0.015, // chance per normal kill to drop 1-2 runes (was 4% / 2-5: too many)
   mobSkillDmg: 1.6, mechDmg: 1.0, mechPct: 0.33, healMul: 0.75, spellAtkMul: 1.5, wardShare: 0.5,                           // telegraphed mob skills hit harder than the old instant AoE because they can be dodged
 };
 // Windup of a telegraphed attack: just enough to walk `tiles` tiles out of it at level-appropriate speed.
@@ -2493,8 +2493,8 @@ const Host = {
     let gotRare = false;
     if (d.junkId && Math.random() < 0.45) add(d.junkId);
     if (Math.random() < 0.035) add(Math.random() < 0.5 ? 'health_potion' : 'mana_potion');
-    // runes: 4% per kill (bosses always), 2-5 of a rune your zone is ready for (BAL.runeDrop)
-    if (Math.random() < (d.boss ? 1 : BAL.runeDrop)) { const pool = Object.keys(RUNES).filter(r => RUNES[r].lvl <= 8 + S.zone * 6); add(pool[Math.floor(Math.random() * pool.length)], ri(2, 5) * (d.boss ? 2 : 1)); }
+    // runes: 1.5% per kill (bosses 50%), 1-2 (bosses 2-4) of a rune your zone is ready for (BAL.runeDrop)
+    if (Math.random() < (d.boss ? 0.5 : BAL.runeDrop)) { const pool = Object.keys(RUNES).filter(r => RUNES[r].lvl <= 8 + S.zone * 6); add(pool[Math.floor(Math.random() * pool.length)], ri(1, 2) * (d.boss ? 2 : 1)); }
     const gearRolls = d.boss ? 2 : (Math.random() < 0.022 * d.relHp * tm.loot ? 1 : 0);
     const fams = Object.keys(GEAR);
     for (let i = 0; i < gearRolls; i++) {
