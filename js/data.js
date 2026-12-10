@@ -177,12 +177,12 @@ for (const fam in GEAR) {
 }
 const gearPrice = (base, t) => Math.round(base * (t <= 10 ? Math.pow(BAL.gearPrice, t) : Math.pow(BAL.gearPrice, 10) * Math.pow(goldRatio(t) / goldRatio(10), 1.04)));
 const ITEMS = {};
-// Item rarity for dropped gear: stats x mul (armour/defence/wand damage also +add), chance per gear drop (bosses x3), sell value x val.
+// Item rarity for dropped gear: stats of the shop item 'ahead' tiers further on, chance per gear drop (bosses x3), sell value x val.
 const RARITY = [
-  { key: 'u', name: 'Uncommon', mul: 1.08, add: 0, next: 0.97, jewel: 1.0, ch: 0.18, val: 1.5, color: '#60d060' },
-  { key: 'r', name: 'Rare', mul: 1.15, add: 1, next: 1.05, jewel: 1.08, ch: 0.07, val: 2.5, color: '#4090ff' },
-  { key: 'e', name: 'Epic', mul: 1.25, add: 1, next: 1.13, jewel: 1.16, ch: 0.02, val: 5, color: '#b060ff' },
-  { key: 'l', name: 'Legendary', mul: 1.4, add: 2, next: 1.27, jewel: 1.3, ch: 0.005, val: 10, color: '#ff9020' },
+  { key: 'u', name: 'Uncommon', ahead: 0.5, ch: 0.18, val: 1.5, color: '#60d060' },
+  { key: 'r', name: 'Rare', ahead: 1, ch: 0.07, val: 2.5, color: '#4090ff' },
+  { key: 'e', name: 'Epic', ahead: 2, ch: 0.02, val: 5, color: '#b060ff' },
+  { key: 'l', name: 'Legendary', ahead: 3, ch: 0.005, val: 10, color: '#ff9020' },
 ];
 for (const fam in GEAR) {
   const g = GEAR[fam];
@@ -213,25 +213,32 @@ for (const fam in GEAR) {
   }
 }
 // Dropped copies can roll a rarity with better stats than the shop version (ids like robe12_l).
-// Each stat is the larger of: shop stat x R.mul (+R.add on armour/defence/wand damage), and the NEXT tier's shop stat x R.next.
-// The second rule applies in zones 1-10 only, where tiers are far apart: there a rarity item lands just shy of where it lands late
-// (late vs next tier: ~1.02 / 1.09 / 1.18 / 1.33). Rings and amulets use R.jewel (a touch above R.next, rounded up, so even early ones beat the next tier).
-// Every family gets a small fixed +-4% twist (famTwist) so not all items follow the same pattern.
-const famTwist = fam => { let h = 7; for (const c of fam) h = (h * 31 + c.charCodeAt(0)) % 997; return 0.96 + (h % 9) / 100; };
+// Drops are rare and split between 4 players, so a rarity item should last: its stats match the shop item
+// R.ahead tiers further on (uncommon half a hunting ground, rare 1, epic 2, legendary 3), interpolated between tiers
+// and extrapolated past the last tier. Every family gets a small fixed twist (famTwist, -2%..+4%) for variety;
+// whole-number stats round up so every rarity is at least +1 over the shop item (regen: +0.1, one decimal).
+const famTwist = fam => { let h = 7; for (const c of fam) h = (h * 31 + c.charCodeAt(0)) % 997; return 0.98 + (h % 7) / 100; };
+function gearAhead(fam, t, ahead, get) {
+  const at = i => i < GEAR_TIERS ? get(ITEMS[fam + i]) : get(ITEMS[fam + (GEAR_TIERS - 1)]) * Math.pow(get(ITEMS[fam + (GEAR_TIERS - 1)]) / Math.max(1, get(ITEMS[fam + (GEAR_TIERS - 2)])), i - GEAR_TIERS + 1);
+  const x = t + ahead, lo = Math.floor(x), f = x - lo, a = at(lo), b = at(lo + 1);
+  return f && a > 0 && b > 0 ? a * Math.pow(b / a, f) : a; // geometric between tiers
+}
 for (const fam in GEAR) {
-  const tw = famTwist(fam), jewel = fam === 'ring' || fam === 'amulet';
+  const tw = famTwist(fam);
   for (let t = 0; t < GEAR_TIERS; t++) {
-    const it = ITEMS[fam + t], nx = ITEMS[fam + (t + 1)];
+    const it = ITEMS[fam + t];
     for (const R of RARITY) {
       const v = Object.assign({}, it, { name: R.name + ' ' + it.name, rarity: R.key, base: fam + t, price: 0, value: Math.round(it.value * R.val) });
-      const f = (jewel ? R.jewel : R.next) * tw, rnd = jewel ? Math.ceil : Math.round;
-      const up = (x, xn, add) => Math.max(Math.round(x * R.mul) + add, nx && xn && t < 10 ? rnd(xn * f) : 0, jewel && R.key !== 'u' ? x + 1 : 0);
-      for (const k of ['atk', 'arm', 'def', 'hp', 'mp', 'hpR', 'mpR']) if (it[k]) v[k] = up(it[k], nx && nx[k], k === 'arm' || k === 'def' ? R.add : 0);
-      if (it.dmg) v.dmg = it.dmg.map((x, i) => up(x, nx && nx.dmg && nx.dmg[i], R.add));
+      // regen stats under 100 keep one decimal (e.g. +2.4 mana regen); everything else is whole numbers
+      const up = (x, get, dec) => dec && x < 100 ? Math.max(Math.round(x * 10 + 1) / 10, Math.round(gearAhead(fam, t, R.ahead, get) * tw * 10) / 10)
+        : Math.max(x + 1, Math.ceil(gearAhead(fam, t, R.ahead, get) * tw));
+      for (const k of ['atk', 'arm', 'def', 'hp', 'mp', 'hpR', 'mpR']) if (it[k]) v[k] = up(it[k], o => o[k] || 0, k === 'hpR' || k === 'mpR');
+      if (it.dmg) v.dmg = it.dmg.map((x, i) => up(x, o => o.dmg[i]));
       ITEMS[fam + t + '_' + R.key] = v;
     }
   }
-}// unique boss drops
+}
+// unique boss drops
 Object.assign(ITEMS, {
   gorehorn_helm:  { name: "Gorehorn's Helm", slot: 'head', arm: 4, hp: 50, value: 400, rare: true, icon: ['helmet', { a: '#b04030', A: '#601a10' }] },
   vermin_ring:    { name: "Rat King's Ring", slot: 'ring', spd: 0.4, hpR: 4, mpR: 4, value: 1200, rare: true, icon: ['ring', { r: '#a08040', G: '#a0a0a0', g: '#fff' }] },
