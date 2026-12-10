@@ -14,6 +14,7 @@ const UI = {
       const a = el.dataset.a, v = el.dataset.v, n = +(el.dataset.n || 1);
       if (a === 'tab') return this.open(v);
       if (a === 'btab') { this.btab = v; return this.renderPanel(); }
+      if (a === 'htab') { this.htab = v; return this.renderPanel(); }
       if (a === 'close') return this.close();
       if (a === 'cast') return Net.send({ t: 'cast', s: v });
       if (a === 'rune') return this.useRune(v, false);
@@ -344,16 +345,29 @@ const UI = {
     let h = '<p class="hint">' + (host ? 'You are the host: pick a hunting ground and tier, then everyone presses Ready.' : 'The host picks the hunting ground.') +
       ' Each wave has a <b>timer</b> — if it runs out, the next wave arrives on top of the survivors. Clear waves early for bonus gold.' +
       ' Waves are sized for 4 players; with ' + n + ' player' + (n > 1 ? 's' : '') + ' you face ' + Math.round(BAL.partyCount(n) * 100) + '% of the monsters.</p>';
-    // 50 hunting grounds: the selected one and the 3 newest show in full, older ones as one line, and only the next locked one is listed
-    const open = ZONES.filter(z => M.prog[z.id]).length; let lockedShown = false;
+    if (run) h += '<div class="note">Run in progress: ' + ZONES[ZONE_IDX[run.zone]].name + ' tier ' + run.tier + ', ' + run.wave + ' waves cleared — the next hunt there resumes from wave ' + (run.wave + 1) + '.' + (host ? ' <button data-a="abandon">Abandon run</button>' : '') + '</div>';
+    // 50 hunting grounds in tabs: 'For you' (fits the party's level, plus the selected and newest), groups of 10, and quests
+    const open = ZONES.filter(z => M.prog[z.id]).length, tab = this.htab || 'rec';
+    const lvs = Object.values(M.chars).filter(c => c.voc && [...V.ps.values()].some(p => p.n === c.name)).map(c => c.level), avg = lvs.length ? lvs.reduce((a, b) => a + b) / lvs.length : 1;
+    const minLv = z => parseInt(z.lvl, 10) || 1;
+    const fit = ZONES.map((z, zi) => zi).filter(zi => M.prog[ZONES[zi].id] && minLv(ZONES[zi]) <= avg).slice(-3);
+    const rec = new Set([...fit, open - 1, selZ]);
+    const groups = []; for (let g = 0; g * 10 < open; g++) groups.push(g);
+    const qOpen = QUEST_IDS.filter(id => M.prog[QUESTS[id].open]).length;
+    h += '<div class="btabs"><button data-a="htab" data-v="rec" class="' + (tab === 'rec' ? 'on' : '') + '" title="Hunting grounds for the party\'s average level (' + Math.round(avg) + '), the newest one and the selected one">For your level</button>' +
+      groups.map(g => '<button data-a="htab" data-v="g' + g + '" class="' + (tab === 'g' + g ? 'on' : '') + '">' + (g * 10 + 1) + '–' + Math.min(ZONES.length, g * 10 + 10) + ' <small>' + Math.min(10, open - g * 10) + ' open</small></button>').join('') +
+      '<button data-a="htab" data-v="quests" class="' + (tab === 'quests' ? 'on' : '') + '">Quests <small>' + qOpen + '/' + QUEST_IDS.length + '</small></button></div>';
+    const show = zi => tab === 'rec' ? rec.has(zi) || zi === open : tab[0] === 'g' ? Math.floor(zi / 10) === +tab.slice(1) : false;
+    let lockedShown = false;
     ZONES.forEach((z, zi) => {
+      if (!show(zi)) return;
       const pr = M.prog[z.id];
       if (!pr) {
         if (lockedShown) return; lockedShown = true;
         const more = ZONES.length - zi - 1;
         h += '<div class="zone locked"><h3>' + z.name + ' <small>· levels ' + z.lvl + '</small></h3><p>Locked — clear ' + ZONES[zi - 1].name + ' to open it.' + (more ? ' ' + more + ' more hunting grounds lie beyond.' : '') + '</p></div>'; return;
       }
-      const on = zi === selZ && !M.selQ, full = on || zi >= open - 3;
+      const on = zi === selZ && !M.selQ, full = on || tab === 'rec' || zi >= open - 3;
       h += '<div class="zone' + (on ? ' sel' : '') + (full ? '' : ' compact') + '"><h3>' + z.name + ' <small>· levels ' + z.lvl + ' · best wave ' + pr.best + '/' + WAVE_TPL.length + ' · cleared ' + pr.clears + '×</small></h3>' + (full ? '<p>' + z.desc + '</p>' : '') + '<div class="tiers">';
       for (let t = 0; t <= pr.maxTier; t++) {
         const m = tierMul(t);
@@ -363,9 +377,10 @@ const UI = {
       if (on) h += '<ol class="waves">' + zoneWaves(zi).map((w, wi) => '<li>' + w.map(([t, c]) => (MONS[t].boss ? '<b class="boss">' + MONS[t].name + '</b>' : Math.max(1, Math.round(c * BAL.partyCount(n))) + '× ' + MONS[t].name)).join(', ') + ' <small class="dim">· ' + WAVE_TIME[wi] + 's</small></li>').join('') + '</ol>';
       h += '</div>';
     });
-    h += '<h3 class="qhead">Quests <small>· optional, hard, one-time rewards</small></h3>';
+    if (tab !== 'quests' && M.selQ) h += '<p class="hint">Selected: quest <b>' + QUESTS[M.selQ].name + '</b> (see the Quests tab).</p>';
+    if (tab === 'quests') h += '<h3 class="qhead">Quests <small>· optional, hard, one-time rewards</small></h3>';
     let qLocked = 0;
-    for (const id of QUEST_IDS) {
+    if (tab === 'quests') for (const id of QUEST_IDS) {
       const q = QUESTS[id], st = (M.quests || {})[id] || { done: 0, tries: 0 }, open = !!M.prog[q.open], on = M.selQ === id;
       if (!open && qLocked++) continue; // only the next locked quest is listed
       const rew = q.reward.map(r => '<img class="ico16" src="' + ICON[r] + '" title="' + esc(ITEMS[r].name + ' — ' + itemDesc(ITEMS[r])) + '">').join('');
@@ -374,8 +389,7 @@ const UI = {
         '<p>' + q.desc + '</p><p class="rule">⚠ ' + q.rule + '</p><div class="tiers"><button class="' + (on ? 'on' : '') + '" ' + (host ? 'data-a="quest" data-v="' + id + '"' : 'disabled') + '>' +
         (on ? 'Selected — press Ready' : 'Select quest') + '</button> <small class="dim">' + Math.floor(q.limit / 60) + ' min limit · monsters like ' + ZONES[q.z].name + '</small></div></div>';
     }
-    if (qLocked > 1) h += '<p class="hint">' + (qLocked - 1) + ' more quests are hidden deeper in the world.</p>';
-    if (run) h += '<div class="note">Run in progress: ' + ZONES[ZONE_IDX[run.zone]].name + ' tier ' + run.tier + ', ' + run.wave + ' waves cleared — the next hunt there resumes from wave ' + (run.wave + 1) + '.' + (host ? ' <button data-a="abandon">Abandon run</button>' : '') + '</div>';
+    if (tab === 'quests' && qLocked > 1) h += '<p class="hint">' + (qLocked - 1) + ' more quests are hidden deeper in the world.</p>';
     h += '<p class="hint">Clearing tier 0 of a hunting ground unlocks the next one and its gear in the shop. Clearing any tier unlocks the next tier (stronger monsters, more exp, gold and loot). Monsters attack the closest player first, then whoever hurts them most (knights can taunt with Challenge).</p>';
     return h;
   },
