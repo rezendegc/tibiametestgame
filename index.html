@@ -1,0 +1,66 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Rookguard Hunts — co-op wave RPG</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="style.css">
+<script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+</head>
+<body>
+<div id="title">
+  <div class="tbox">
+    <h1>ROOKGUARD HUNTS</h1>
+    <div class="tag">co-op wave hunting · up to 4 friends · peer-to-peer</div>
+    <label>Character name<input id="tName" maxlength="16" autocomplete="off" placeholder="e.g. Sir Gabe"></label>
+    <div id="tSaveInfo"></div>
+    <button id="bContinue" class="big" hidden>Continue saved game</button>
+    <button id="bNew" class="big">Host a new game</button>
+    <div class="or">— or join a friend's room —</div>
+    <div class="row"><input id="tCode" maxlength="5" placeholder="ROOM CODE" autocomplete="off"><button id="bJoin">Join</button></div>
+    <div id="tStatus"></div>
+    <div class="links"><a id="bExport">Export save</a> · <a id="bImport">Import save</a><input type="file" id="fImport" accept=".json,application/json" hidden></div>
+    <div class="help">
+      <b>How it works:</b> the host's browser runs the world and saves it every 10 seconds. Friends join with the room code and keep their
+      character as long as they use the same name. Kill monsters for shared exp & loot, survive 10 waves, spend exp in the temple.<br>
+      <b>Controls:</b> WASD / arrows walk · click a monster or Space to target · 1-9 spells · Q / E potions · C character · K spells · B bag · H hunts · R ready · Enter chat
+    </div>
+  </div>
+</div>
+
+<div id="app" hidden>
+  <div id="main">
+    <canvas id="cv"></canvas>
+    <div id="topbar"></div>
+    <div id="banner"></div>
+    <div id="bottom">
+      <div id="hotbar"></div>
+      <div id="chat"><div id="log"></div><input id="chatIn" maxlength="120" placeholder="Press Enter to chat with your party"></div>
+    </div>
+  </div>
+  <div id="side">
+    <div class="box" id="sStat"></div>
+    <div class="box"><div class="bh">Equipment</div><div id="sEquip"></div></div>
+    <div class="box"><div class="bh">Party</div><div id="sParty"></div></div>
+    <div class="box" id="sCtl"></div>
+  </div>
+</div>
+
+<div id="panel" class="modal" hidden>
+  <div class="pwin"><div class="ptop"><div id="pTabs"></div><button class="x" data-a="close">✕</button></div><div id="pBody"></div></div>
+</div>
+<div id="classSel" class="modal" hidden>
+  <div class="pwin cwin"><h2>Choose your vocation</h2><div id="classGrid"></div><p class="hint">Your class is permanent for this character. Equipment is free for all — anyone can wear anything.</p></div>
+</div>
+<div id="overlay" hidden><div class="pwin"><h2>Disconnected from the host</h2><p>The host closed the game or the connection dropped. Your character is safe in the host's save.</p><button onclick="location.reload()">Back to title</button></div></div>
+
+<script src="js/data.js"></script>
+<script src="js/sprites.js"></script>
+<script src="js/world.js"></script>
+<script src="js/host.js"></script>
+<script src="js/net.js"></script>
+<script src="js/render.js"></script>
+<script src="js/ui.js"></script>
+<script src="js/main.js"></script>
+</body>
+</html>

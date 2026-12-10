@@ -1,0 +1,280 @@
+'use strict';
+// ============================================================
+// DOM user interface: side panel, hotbar, chat, panels, input
+// ============================================================
+const $ = id => document.getElementById(id);
+const UI = {
+  tab: null, sideT: 0, keys: new Set(), lastDir: '0,0', hotbar: [], banT: null, classShown: false,
+
+  init() {
+    // ---- clicks on anything with data-a send an action
+    document.addEventListener('click', e => {
+      const el = e.target.closest('[data-a]'); if (!el) return;
+      const a = el.dataset.a, v = el.dataset.v, n = +(el.dataset.n || 1);
+      if (a === 'tab') return this.open(v);
+      if (a === 'close') return this.close();
+      if (a === 'cast') return Net.send({ t: 'cast', s: v });
+      if (a === 'pot') return Net.send({ t: 'pot', i: v });
+      if (a === 'ready') return Net.send({ t: 'ready', v: !(me() && me().r) });
+      if (a === 'class') { Net.send({ t: 'class', v }); $('classSel').hidden = true; return; }
+      if (a === 'copy') { navigator.clipboard && navigator.clipboard.writeText(V.meta.code); this.log('Room code copied: ' + V.meta.code, '#a0ffa0'); return; }
+      const msg = { t: a, n };
+      if (a === 'spend' || a === 'learn' || a === 'upspell' || a === 'unequip') msg.s = v;
+      else if (a === 'tier') msg.v = +v;
+      else msg.i = v;
+      Net.send(msg);
+    });
+    $('cv').addEventListener('mousedown', e => {
+      if (e.button !== 0) return;
+      const m = R.pick(e.offsetX, e.offsetY);
+      Net.send({ t: 'target', id: m ? m.id : null });
+    });
+    $('cv').addEventListener('contextmenu', e => e.preventDefault());
+    addEventListener('keydown', e => this.key(e, true));
+    addEventListener('keyup', e => this.key(e, false));
+    addEventListener('blur', () => { this.keys.clear(); this.sendDir(); });
+    $('chatIn').addEventListener('keydown', e => {
+      if (e.key === 'Enter') { const s = e.target.value.trim(); if (s) Net.send({ t: 'chat', s }); e.target.value = ''; e.target.blur(); e.stopPropagation(); }
+      else if (e.key === 'Escape') { e.target.blur(); e.stopPropagation(); }
+    });
+    $('panel').addEventListener('mousedown', e => { if (e.target === $('panel')) this.close(); });
+    this.buildClassSel();
+  },
+
+  key(e, down) {
+    if (document.activeElement && document.activeElement.tagName === 'INPUT') return;
+    if ($('app').hidden) return;
+    const k = e.key.toLowerCase();
+    const mv = { w: 'u', arrowup: 'u', s: 'd', arrowdown: 'd', a: 'l', arrowleft: 'l', d: 'r', arrowright: 'r' }[k];
+    if (mv) { e.preventDefault(); down ? this.keys.add(mv) : this.keys.delete(mv); this.sendDir(); return; }
+    if (!down) return;
+    if (k === 'enter') { e.preventDefault(); $('chatIn').focus(); return; }
+    if (k === 'escape') { if (this.tab) this.close(); else Net.send({ t: 'target', id: null }); return; }
+    if (k === ' ') { e.preventDefault(); this.cycleTarget(); return; }
+    if (/^[1-9]$/.test(k)) { const id = this.hotbar[+k - 1]; if (id) Net.send({ t: 'cast', s: id }); return; }
+    if (k === 'q') return Net.send({ t: 'pot', i: 'health_potion' });
+    if (k === 'e') return Net.send({ t: 'pot', i: 'mana_potion' });
+    if (k === 'c') return this.toggle('char');
+    if (k === 'b' || k === 'i') return this.toggle('bag');
+    if (k === 'k') return this.toggle('spells');
+    if (k === 'h') return this.toggle('hunt');
+    if (k === 'r' && V.ph === 'lobby') return Net.send({ t: 'ready', v: !(me() && me().r) });
+  },
+  sendDir() {
+    const k = this.keys, dx = (k.has('r') ? 1 : 0) - (k.has('l') ? 1 : 0), dy = (k.has('d') ? 1 : 0) - (k.has('u') ? 1 : 0);
+    const s = dx + ',' + dy; if (s === this.lastDir) return; this.lastDir = s;
+    Net.send({ t: 'dir', d: [dx, dy] });
+  },
+  cycleTarget() {
+    const P = me(); if (!P) return;
+    const list = [...V.ms.values()].sort((a, b) => Math.hypot(a.x - P.x, a.y - P.y) - Math.hypot(b.x - P.x, b.y - P.y));
+    if (!list.length) return;
+    const i = list.findIndex(m => m.id === P.tg);
+    const next = i < 0 || i + 1 >= Math.min(list.length, 4) ? list[0] : list[i + 1];
+    Net.send({ t: 'target', id: next.id });
+  },
+
+  // ---------------------------------------------------------- log & banner
+  log(s, c = '#ddd', html = false) {
+    const d = document.createElement('div'); d.style.color = c;
+    const t = new Date(); const ts = String(t.getHours()).padStart(2, '0') + ':' + String(t.getMinutes()).padStart(2, '0');
+    d.innerHTML = '<span class="ts">' + ts + '</span> ' + (html ? s : esc(s));
+    const L = $('log'); L.appendChild(d); while (L.children.length > 150) L.firstChild.remove(); L.scrollTop = L.scrollHeight;
+  },
+  banner(s, sub) {
+    const b = $('banner'); b.innerHTML = '<div>' + esc(s) + '</div>' + (sub ? '<small>' + esc(sub) + '</small>' : '');
+    b.classList.remove('show'); void b.offsetWidth; b.classList.add('show');
+    clearTimeout(this.banT); this.banT = setTimeout(() => b.classList.remove('show'), 3200);
+  },
+
+  // ---------------------------------------------------------- per-snapshot refresh (throttled)
+  onSnap() {
+    const now = performance.now(); if (now - this.sideT < 150) return; this.sideT = now;
+    this.renderStat(); this.renderParty(); this.renderTop(); this.renderCtl(); this.updateHotbarCd();
+  },
+  onMeta() {
+    this.renderStat(); this.renderEquip(); this.renderHotbar(); this.renderCtl();
+    if (this.tab) this.renderPanel();
+    const C = myChar();
+    if (C && !C.voc && !this.classShown) { this.classShown = true; $('classSel').hidden = false; }
+    if (C && C.voc) { $('classSel').hidden = true; }
+  },
+  bar(cls, v, m) { const r = m ? clamp(v / m, 0, 1) : 0; return '<div class="bar ' + cls + '"><i style="width:' + (r * 100).toFixed(1) + '%"></i><span>' + v + ' / ' + m + '</span></div>'; },
+  renderStat() {
+    const P = me(), C = myChar(); if (!P || !C) return;
+    const voc = C.voc ? VOCS[C.voc].name : 'Choose a class';
+    $('sStat').innerHTML = '<div class="nm">' + esc(C.name) + '</div><div class="sub">' + voc + ' · Level ' + C.level + '</div>' +
+      this.bar('hp', P.hp, P.mhp) + this.bar('mp', P.mp, P.mmp) +
+      '<div class="kv"><span>Exp to spend</span><b class="' + (C.exp > 0 ? 'glow' : '') + '">' + C.exp.toLocaleString() + '</b></div>' +
+      '<div class="kv"><span><img src="' + ICON.gold + '" class="ico16"> Party gold</span><b>' + V.meta.gold.toLocaleString() + '</b></div>';
+  },
+  renderEquip() {
+    const C = myChar(); if (!C) return;
+    const layout = ['neck', 'head', null, 'weapon', 'body', 'shield', 'ring', 'legs', null, null, 'feet', null];
+    $('sEquip').innerHTML = '<div class="eq">' + layout.map(s => {
+      if (!s) return '<div class="slot empty"></div>';
+      const id = C.equip[s];
+      return id ? '<div class="slot" data-a="unequip" data-v="' + s + '" title="' + esc(ITEMS[id].name + ' — ' + itemDesc(ITEMS[id]) + ' (click to put in bag)') + '"><img src="' + ICON[id] + '"></div>'
+        : '<div class="slot" title="' + SLOT_NAMES[s] + '"><span>' + SLOT_NAMES[s] + '</span></div>';
+    }).join('') + '</div>';
+  },
+  renderParty() {
+    const list = [...V.ps.values()];
+    $('sParty').innerHTML = list.map(p => {
+      const r = p.mhp ? p.hp / p.mhp : 0;
+      return '<div class="pm' + (p.id === V.myId ? ' me' : '') + '"><div class="pn">' + (p.dd ? '☠ ' : '') + esc(p.n) +
+        ' <small>' + (p.v ? VOCS[p.v].name + ' ' + p.l : '…choosing class') + '</small>' + (V.ph === 'lobby' ? (p.r ? '<span class="rdy">READY</span>' : '<span class="nrdy">not ready</span>') : '') + '</div>' +
+        '<div class="mini"><i style="width:' + (r * 100) + '%;background:' + R.hpCol(r) + '"></i></div></div>';
+    }).join('') + '<div class="hint">' + list.length + '/' + MAX_PLAYERS + ' in room</div>';
+  },
+  renderTop() {
+    const s = V.snap; if (!s) return;
+    let h = '';
+    if (s.ph === 'lobby') {
+      const ps = [...V.ps.values()], rd = ps.filter(p => p.r).length;
+      h = '<b>The Temple</b> · train, shop and get ready · ' + rd + '/' + ps.length + ' ready' + (s.st ? ' · <span class="glow">Hunt starts in ' + s.st + '…</span>' : '');
+    } else if (s.ph === 'hunt') {
+      h = '<b>Rookguard</b>' + (s.tier ? ' · Tier ' + s.tier : '') + ' · Wave ' + Math.max(1, s.w) + '/' + s.wt + ' · ' +
+        (s.ws === 'break' ? '<span class="glow">Next wave in ' + s.tm + 's</span>' : 'Monsters left: ' + s.left);
+    } else h = '<b>Returning to the temple…</b>';
+    $('topbar').innerHTML = h;
+  },
+  renderCtl() {
+    const P = me(); if (!P || !V.meta) return;
+    let h = '';
+    if (V.ph === 'lobby') h += '<button class="big ' + (P.r ? 'on' : '') + '" data-a="ready">' + (P.r ? '✔ Ready!' : 'Ready (R)') + '</button>';
+    h += '<div class="btns"><button data-a="tab" data-v="char">Character (C)</button><button data-a="tab" data-v="spells">Spells (K)</button>' +
+      '<button data-a="tab" data-v="bag">Bag (B)</button><button data-a="tab" data-v="shop">Shop</button><button data-a="tab" data-v="hunt">Hunts (H)</button></div>';
+    if (Net.isHost && V.ph === 'hunt') h += '<button data-a="retreat" class="warn">Retreat to temple</button>';
+    h += '<div class="room">' + (V.meta.online ? 'Room code: <b data-a="copy" title="click to copy">' + esc(V.meta.code) + '</b>' : '<i>Offline / solo</i>') +
+      (Net.isHost ? '<br><small>You are the host · autosave every 10s' + (V.meta.saved ? ' · last ' + new Date(V.meta.saved).toLocaleTimeString() : '') + '</small>' +
+        (Net.conns.size ? '<br><small title="Data the game sends to all friends. Only traffic that goes through the TURN relay counts toward your relay quota.">Upload: ' +
+          (Net.rate / 1024).toFixed(1) + ' KB/s (≈' + Math.round(Net.rate * 3600 / 1048576) + ' MB/h)</small>' : '')
+        : '<br><small>Connected to host</small>') + '</div>';
+    if (h !== this._ctl) { this._ctl = h; $('sCtl').innerHTML = h; }
+  },
+  renderHotbar() {
+    const C = myChar(); if (!C || !C.voc) { $('hotbar').innerHTML = ''; return; }
+    this.hotbar = Object.keys(SPELLS).filter(id => C.spells[id]).sort((a, b) => SPELLS[a].lvl - SPELLS[b].lvl);
+    const bag = V.meta.bag;
+    $('hotbar').innerHTML = this.hotbar.map((id, i) => '<div class="hk" data-a="cast" data-v="' + id + '" title="' + esc(SPELLS[id].name + ' (lv ' + C.spells[id] + ') — ' + SPELLS[id].mana + ' mana — ' + SPELLS[id].desc) + '">' +
+      '<img src="' + SPELL_ICON[id] + '"><i class="cd" id="cd_' + id + '"></i><b>' + (i + 1) + '</b></div>').join('') +
+      '<div class="sep"></div>' +
+      ['health_potion', 'mana_potion'].map((id, i) => '<div class="hk" data-a="pot" data-v="' + id + '" title="' + ITEMS[id].name + ' (shared bag)"><img src="' + ICON[id] + '"><i class="cd" id="cd_' + id + '"></i><b>' + (i ? 'E' : 'Q') + '</b><em>' + (bag[id] || 0) + '</em></div>').join('');
+  },
+  updateHotbarCd() {
+    const P = me(), C = myChar(); if (!P || !C) return;
+    for (const id of this.hotbar) {
+      const el = $('cd_' + id); if (!el) continue;
+      const rem = V.priv.cd[id] || 0, max = spellCd(id, C.spells[id] || 1);
+      el.style.height = (rem > 0 ? clamp(rem / max, 0, 1) * 100 : 0) + '%';
+      el.parentElement.classList.toggle('nomana', P.mp < SPELLS[id].mana);
+    }
+    for (const id of ['health_potion', 'mana_potion']) { const el = $('cd_' + id); if (el) el.style.height = (V.priv.pc > 0 ? V.priv.pc * 100 : 0) + '%'; }
+  },
+
+  // ---------------------------------------------------------- panels
+  open(tab) { this.tab = tab; $('panel').hidden = false; this.renderPanel(); },
+  close() { this.tab = null; $('panel').hidden = true; },
+  toggle(tab) { this.tab === tab ? this.close() : this.open(tab); },
+  renderPanel() {
+    const C = myChar(); if (!C || !V.meta) return;
+    const tabs = { char: 'Character', spells: 'Spells', bag: 'Equipment & Bag', shop: 'Shop', hunt: 'Hunts' };
+    $('pTabs').innerHTML = Object.keys(tabs).map(k => '<button data-a="tab" data-v="' + k + '" class="' + (k === this.tab ? 'on' : '') + '">' + tabs[k] + '</button>').join('');
+    const lobby = V.ph === 'lobby';
+    const note = lobby ? '' : '<div class="note">You are on a hunt — training, spell shopping and the shop open again back in the temple.</div>';
+    let h = '';
+    const body = $('pBody'), scroll = body.scrollTop;
+    if (!C.voc) h = '<p>Choose a class first.</p>';
+    else if (this.tab === 'char') h = note + this.pChar(C, lobby);
+    else if (this.tab === 'spells') h = note + this.pSpells(C, lobby);
+    else if (this.tab === 'bag') h = this.pBag(C);
+    else if (this.tab === 'shop') h = note + this.pShop(lobby);
+    else if (this.tab === 'hunt') h = this.pHunt();
+    body.innerHTML = h; body.scrollTop = scroll;
+  },
+  pChar(C, lobby) {
+    const st = cstats(C), [a, b] = autoDmgRange(C), w = ITEMS[C.equip.weapon];
+    const row = (label, val, cost, key) => '<tr><td>' + label + '</td><td class="val">' + val + '</td><td class="cost">' + cost.toLocaleString() + ' exp</td><td>' +
+      '<button ' + (!lobby || C.exp < cost ? 'disabled' : '') + ' data-a="spend" data-v="' + key + '">+1</button>' +
+      '<button ' + (!lobby || C.exp < cost ? 'disabled' : '') + ' data-a="spend" data-v="' + key + '" data-n="10">+10</button></td></tr>';
+    let h = '<div class="cols"><div><h3>' + esc(C.name) + ' the ' + VOCS[C.voc].name + '</h3>' +
+      '<div class="kv"><span>Exp to spend</span><b class="glow">' + C.exp.toLocaleString() + '</b></div>' +
+      '<div class="kv"><span>Total exp earned</span><b>' + C.totalExp.toLocaleString() + '</b></div>' +
+      '<div class="kv"><span>Kills / deaths</span><b>' + C.kills + ' / ' + C.deaths + '</b></div>' +
+      '<table class="tr"><tr><th>Advance</th><th></th><th>Cost</th><th></th></tr>' + row('<b>Level</b>', C.level, levelCost(C.level), 'level');
+    for (const s of SKILLS) h += row(SKILL_NAMES[s], C.skills[s], skillCost(C, s), s);
+    h += '</table><p class="hint">Exp from every kill is shared by the whole party. Spend it on levels (HP, mana, speed, new spells) or train skills. ' +
+      VOCS[C.voc].name + 's train ' + Object.keys(VOCS[C.voc].mult).filter(k => VOCS[C.voc].mult[k] === 1).map(k => SKILL_NAMES[k]).join(', ') + ' cheapest.</p></div>';
+    h += '<div><h3>Stats</h3>' +
+      [['Health', st.maxHp], ['Mana', st.maxMp], ['Armor', st.arm], ['Shield defense', st.def], ['Speed', st.speed.toFixed(2) + ' sqm/s'],
+       ['Health regen', st.hpR.toFixed(1) + '/s'], ['Mana regen', st.mpR.toFixed(1) + '/s'],
+       ['Auto attack', a + '-' + b + ' every ' + ATK_SPEED + 's'], ['Attack range', weaponRange(w) + ' sqm'],
+       ['Weapon', w ? w.name + ' (' + ({ sword: 'Sword', axe: 'Axe', club: 'Club', dist: 'Distance', wand: 'Magic' }[w.kind]) + ')' : 'Fists (Club)']]
+        .map(([k, v]) => '<div class="kv"><span>' + k + '</span><b>' + v + '</b></div>').join('') +
+      '<p class="hint">Melee damage uses the skill matching your weapon (sword/axe/club), bows & spears use Distance, wands & rods scale with Magic Level. Shielding reduces melee hits when a shield is equipped.</p></div></div>';
+    return h;
+  },
+  pSpells(C, lobby) {
+    const gold = V.meta.gold;
+    const ids = Object.keys(SPELLS).filter(id => spellAllowed(id, C.voc)).sort((a, b) => SPELLS[a].lvl - SPELLS[b].lvl);
+    return '<p class="hint">Spells are bought and upgraded with <b>party gold</b>. Each spell level: +15% power, −6% cooldown. Hotkeys 1-9 follow the order below.</p>' +
+      ids.map(id => {
+        const s = SPELLS[id], lv = C.spells[id] || 0, rng2 = spellRange(id, C, Math.max(1, lv));
+        let btn;
+        if (!lv) btn = C.level < s.lvl ? '<button disabled>Needs level ' + s.lvl + '</button>' : '<button ' + (!lobby || gold < s.price ? 'disabled' : '') + ' data-a="learn" data-v="' + id + '">Learn · ' + s.price + 'g</button>';
+        else if (lv >= SPELL_MAX) btn = '<button disabled>Max level</button>';
+        else { const c = spellUpCost(id, lv); btn = '<button ' + (!lobby || gold < c ? 'disabled' : '') + ' data-a="upspell" data-v="' + id + '">Upgrade to ' + (lv + 1) + ' · ' + c + 'g</button>'; }
+        const eff = rng2 ? (s.kind.includes('eal') ? 'Heals ' : 'Damage ') + rng2[0] + '-' + rng2[1] : s.dur ? 'Duration ' + (s.dur + (Math.max(1, lv) - 1) * (s.durLv || 0)) + 's' : '';
+        return '<div class="spell' + (lv ? ' known' : '') + '"><img src="' + SPELL_ICON[id] + '"><div class="sd"><b>' + s.name + '</b> ' + (lv ? '<span class="lv">Lv ' + lv + '/' + SPELL_MAX + '</span>' : '<span class="lv dim">not learned · req. level ' + s.lvl + '</span>') +
+          '<div>' + s.desc + '</div><small>' + s.mana + ' mana · ' + spellCd(id, Math.max(1, lv)).toFixed(1) + 's cooldown' + (s.range ? ' · range ' + s.range : '') + (eff ? ' · ' + eff : '') + '</small></div>' + btn + '</div>';
+      }).join('');
+  },
+  itemCell(id, n, act, extra = '') {
+    const it = ITEMS[id];
+    return '<div class="cell' + (it.rare ? ' rare' : '') + '" ' + (act ? 'data-a="' + act + '" data-v="' + id + '"' : '') + ' title="' + esc(it.name + ' — ' + itemDesc(it) + ' · sells for ' + it.value + 'g' + extra) + '"><img src="' + ICON[id] + '">' + (n > 1 ? '<em>' + n + '</em>' : '') + '</div>';
+  },
+  pBag(C) {
+    const bag = V.meta.bag, ids = Object.keys(bag).sort((a, b) => (ITEMS[a].junk ? 1 : 0) - (ITEMS[b].junk ? 1 : 0) || ITEMS[b].value - ITEMS[a].value);
+    let h = '<div class="cols"><div><h3>Your equipment</h3><p class="hint">Click an equipped item to put it back in the shared bag.</p>' +
+      SLOTS.map(s => { const id = C.equip[s]; return '<div class="eqrow">' + (id ? this.itemCell(id, 1, 'unequip').replace('data-v="' + id + '"', 'data-v="' + s + '"') : '<div class="cell"></div>') + '<span><small>' + SLOT_NAMES[s] + '</small><br>' + (id ? ITEMS[id].name + ' <small>' + itemDesc(ITEMS[id]) + '</small>' : '<i class="dim">empty</i>') + '</span></div>'; }).join('') + '</div>';
+    h += '<div><h3>Shared party bag</h3><p class="hint">Everyone in the party shares this bag and its gold. Click an item to equip it on yourself. Use potions with Q / E.</p><div class="grid">' +
+      (ids.length ? ids.map(id => this.itemCell(id, bag[id], ITEMS[id].slot ? 'equip' : '', ITEMS[id].slot ? ' · click to equip' : '')).join('') : '<i class="dim">empty</i>') + '</div>';
+    h += '<h3>Party</h3>' + Object.values(V.meta.chars).filter(c => [...V.ps.values()].some(p => p.n === c.name) && c.voc).map(c =>
+      '<div class="eqmini"><b>' + esc(c.name) + '</b> <small>' + VOCS[c.voc].name + ' ' + c.level + '</small><div>' + SLOTS.map(s => c.equip[s] ? '<img title="' + esc(ITEMS[c.equip[s]].name) + '" src="' + ICON[c.equip[s]] + '">' : '').join('') + '</div></div>').join('') + '</div></div>';
+    return h;
+  },
+  pShop(lobby) {
+    const bag = V.meta.bag, gold = V.meta.gold;
+    let h = '<div class="cols"><div><h3>Buy <small>· party gold: ' + gold.toLocaleString() + '</small></h3><div class="shop">' +
+      SHOP_LIST.map(id => { const it = ITEMS[id]; return '<div class="srow">' + this.itemCell(id, 1, '') + '<span>' + it.name + '<br><small>' + itemDesc(it) + '</small></span><b>' + it.price + 'g</b>' +
+        '<button ' + (!lobby || gold < it.price ? 'disabled' : '') + ' data-a="buy" data-v="' + id + '">Buy</button>' +
+        (it.use ? '<button ' + (!lobby || gold < it.price * 10 ? 'disabled' : '') + ' data-a="buy" data-v="' + id + '" data-n="10">×10</button>' : '') + '</div>'; }).join('') + '</div></div>';
+    const ids = Object.keys(bag).sort((a, b) => ITEMS[b].value * bag[b] - ITEMS[a].value * bag[a]);
+    const junk = ids.filter(id => ITEMS[id].junk).reduce((s, id) => s + ITEMS[id].value * bag[id], 0);
+    h += '<div><h3>Sell</h3><button ' + (!lobby || !junk ? 'disabled' : '') + ' data-a="sellJunk">Sell all creature products (' + junk + 'g)</button><div class="shop">' +
+      ids.map(id => { const it = ITEMS[id]; return '<div class="srow">' + this.itemCell(id, bag[id], '') + '<span>' + it.name + ' <small>×' + bag[id] + '</small></span><b>' + it.value + 'g</b>' +
+        '<button ' + (!lobby ? 'disabled' : '') + ' data-a="sell" data-v="' + id + '">Sell 1</button><button ' + (!lobby ? 'disabled' : '') + ' data-a="sell" data-v="' + id + '" data-n="9999">All</button></div>'; }).join('') + '</div></div></div>';
+    return h;
+  },
+  pHunt() {
+    const pr = V.meta.prog.rook, z = ZONES.rook, run = V.meta.run, sel = V.meta.sel || 0, host = Net.isHost;
+    let h = '<div class="zone"><h3>' + z.name + '</h3><p>' + z.desc + '</p>' +
+      '<div class="kv"><span>Best wave reached</span><b>' + pr.best + ' / ' + z.waves.length + '</b></div><div class="kv"><span>Times cleared</span><b>' + pr.clears + '</b></div>' +
+      '<h4>Difficulty tier</h4><div class="tiers">';
+    for (let t = 0; t <= pr.maxTier; t++) { const m = tierMul(t); h += '<button class="' + (t === sel ? 'on' : '') + '" ' + (host ? 'data-a="tier" data-v="' + t + '"' : 'disabled') + ' title="Monster HP ×' + m.hp.toFixed(1) + ', damage ×' + m.dmg.toFixed(2) + ', exp & gold ×' + m.exp.toFixed(1) + '">Tier ' + t + '</button>'; }
+    h += '</div><p class="hint">' + (host ? 'You are the host: pick the tier, then everyone presses Ready.' : 'The host picks the tier.') + ' Clearing a tier unlocks the next one (stronger monsters, more exp, gold and loot).</p>';
+    if (run) h += '<div class="note">Run in progress: Tier ' + run.tier + ', ' + run.wave + ' waves cleared — the next hunt on Tier ' + run.tier + ' resumes from wave ' + (run.wave + 1) + '.' + (host ? ' <button data-a="abandon">Abandon run</button>' : '') + '</div>';
+    h += '<h4>Waves</h4><ol class="waves">' + z.waves.map(w => '<li>' + w.map(([t, n]) => (MONS[t].boss ? '<b class="boss">' + MONS[t].name + '</b>' : n + '× ' + MONS[t].name)).join(', ') + '</li>').join('') + '</ol>' +
+      '<p class="hint">Monster counts grow with party size. Monsters attack the closest player first, then whoever deals the most damage to them (knights can taunt with Challenge).</p></div>';
+    h += '<div class="zone locked"><h3>' + z.next + '</h3><p>' + (pr.clears ? 'You conquered Rookguard! This hunting ground is still being built.' : 'Clear Rookguard to set sail.') + '</p></div>';
+    return h;
+  },
+  buildClassSel() {
+    $('classGrid').innerHTML = Object.keys(VOCS).map(k => {
+      const v = VOCS[k], spr = playerSprite(k, v.start.weapon, v.start.shield);
+      return '<div class="cls" data-a="class" data-v="' + k + '"><img src="' + spr.img.toDataURL() + '"><h3 style="color:' + v.color + '">' + v.name + '</h3><p>' + v.desc + '</p>' +
+        '<small>+' + v.hpLv + ' HP / +' + v.mpLv + ' mana per level</small></div>';
+    }).join('');
+  },
+};

@@ -1,0 +1,2159 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Rookguard Hunts — co-op wave RPG</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; background: #0b0b0d; color: #d8d8d8; font: 12px Verdana, Tahoma, sans-serif; overflow: hidden; }
+[hidden] { display: none !important; }
+button { font: inherit; color: #e8e8e8; background: linear-gradient(#5a5a5e, #3a3a3e); border: 1px solid #111; box-shadow: inset 1px 1px #77777c, inset -1px -1px #2a2a2e; padding: 4px 9px; cursor: pointer; border-radius: 2px; }
+button:hover:not(:disabled) { background: linear-gradient(#6a6a70, #48484c); }
+button:disabled { opacity: .45; cursor: default; }
+button.on { background: linear-gradient(#3e7a32, #2a5222); }
+button.warn { background: linear-gradient(#8a3a2a, #5a2418); width: 100%; margin-top: 6px; }
+button.big { width: 100%; padding: 9px; font-weight: bold; font-size: 13px; margin-top: 6px; }
+input { font: inherit; background: #18181b; color: #fff; border: 1px solid #555; padding: 6px; }
+small, .hint { color: #9a9aa0; }
+.hint { font-size: 11px; line-height: 1.45; }
+.dim { color: #777; }
+.glow { color: #ffe070; text-shadow: 0 0 6px #a08000; }
+.ico16 { width: 16px; height: 16px; vertical-align: middle; image-rendering: pixelated; }
+img { image-rendering: pixelated; }
+
+/* ---------- title ---------- */
+#title { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center;
+  background: radial-gradient(ellipse at center, #26331e 0%, #0b0d08 75%); }
+.tbox { width: 440px; background: #232326ee; border: 2px solid #111; box-shadow: inset 1px 1px #5a5a60, 0 10px 40px #000; padding: 22px 26px; }
+.tbox h1 { margin: 0; text-align: center; font: bold 30px Georgia, serif; letter-spacing: 3px; color: #e8c860; text-shadow: 2px 2px #000, 0 0 14px #7a5a10; }
+.tag { text-align: center; color: #9a9a9a; margin-bottom: 14px; }
+.tbox label { display: block; margin: 8px 0; color: #bbb; }
+.tbox label input { display: block; width: 100%; margin-top: 4px; font-size: 14px; }
+.tbox .row { display: flex; gap: 6px; } .tbox .row input { flex: 1; text-transform: uppercase; letter-spacing: 3px; font-size: 14px; }
+.or { text-align: center; color: #777; margin: 14px 0 8px; }
+#tSaveInfo { color: #b8d8a0; margin: 6px 0; font-size: 11px; }
+#tStatus { min-height: 18px; margin-top: 10px; color: #a0e0a0; } #tStatus.err { color: #ff9a80; }
+.links { margin-top: 6px; font-size: 11px; } .links a { color: #9ac0ff; cursor: pointer; text-decoration: underline; }
+.help { margin-top: 12px; font-size: 11px; color: #999; line-height: 1.5; border-top: 1px solid #3a3a3e; padding-top: 10px; }
+
+/* ---------- game layout ---------- */
+#app { position: fixed; inset: 0; display: flex; }
+#main { position: relative; flex: 1; min-width: 0; background: #0b0b0d; }
+#cv { position: absolute; inset: 0; display: block; cursor: crosshair; }
+#side { width: 250px; background: #1c1c1f; border-left: 2px solid #000; overflow-y: auto; padding: 6px; }
+.box { background: #2a2a2e; border: 1px solid #000; box-shadow: inset 1px 1px #4a4a50; padding: 7px; margin-bottom: 6px; }
+.bh { font-weight: bold; color: #bbb; margin-bottom: 5px; font-size: 11px; text-transform: uppercase; letter-spacing: 1px; }
+.nm { font-weight: bold; font-size: 14px; color: #fff; } .sub { color: #aaa; margin-bottom: 5px; }
+.bar { position: relative; height: 15px; background: #111; border: 1px solid #000; margin: 3px 0; }
+.bar i { position: absolute; left: 0; top: 0; bottom: 0; } .bar.hp i { background: linear-gradient(#e03a3a, #901818); } .bar.mp i { background: linear-gradient(#4a6aff, #1a2a9a); }
+.bar span { position: absolute; inset: 0; text-align: center; font-size: 10px; line-height: 14px; color: #fff; text-shadow: 1px 1px #000; }
+.kv { display: flex; justify-content: space-between; padding: 2px 0; } .kv b { color: #fff; }
+.eq { display: grid; grid-template-columns: repeat(3, 36px); gap: 4px; justify-content: center; }
+.slot { width: 36px; height: 36px; background: #151517; border: 1px solid #000; box-shadow: inset 1px 1px #000, inset -1px -1px #3a3a40; display: flex; align-items: center; justify-content: center; cursor: pointer; }
+.slot.empty { background: none; border: none; box-shadow: none; cursor: default; }
+.slot span { font-size: 7px; color: #555; text-transform: uppercase; text-align: center; }
+.slot img { width: 34px; height: 34px; }
+.pm { margin-bottom: 5px; } .pm.me .pn { color: #fff; } .pn { color: #c8c8c8; font-size: 11px; }
+.pm .mini { height: 4px; background: #000; margin-top: 2px; } .pm .mini i { display: block; height: 100%; }
+.rdy { float: right; color: #6f6; font-size: 9px; font-weight: bold; } .nrdy { float: right; color: #888; font-size: 9px; }
+.btns { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; margin-top: 6px; } .btns button { padding: 5px 2px; font-size: 11px; }
+.room { margin-top: 8px; text-align: center; } .room b { font-size: 16px; letter-spacing: 3px; color: #ffe070; cursor: pointer; }
+
+#topbar { position: absolute; top: 6px; left: 50%; transform: translateX(-50%); background: #000a; border: 1px solid #000; padding: 4px 14px; color: #ddd; white-space: nowrap; pointer-events: none; }
+#banner { position: absolute; top: 26%; left: 0; right: 0; text-align: center; pointer-events: none; opacity: 0; font: bold 40px Georgia, serif; color: #ffe070; text-shadow: 3px 3px #000, 0 0 20px #000; }
+#banner small { display: block; font: bold 15px Verdana; color: #fff; margin-top: 6px; }
+#banner.show { animation: ban 3.2s ease forwards; }
+@keyframes ban { 0% { opacity: 0; transform: scale(1.3); } 10% { opacity: 1; transform: scale(1); } 80% { opacity: 1; } 100% { opacity: 0; } }
+
+#bottom { position: absolute; left: 0; right: 0; bottom: 0; display: flex; flex-direction: column; align-items: flex-start; pointer-events: none; }
+#hotbar { display: flex; gap: 3px; padding: 4px; margin: 0 0 4px 6px; background: #000a; border: 1px solid #000; pointer-events: auto; }
+#hotbar:empty { display: none; }
+.hk { position: relative; width: 36px; height: 36px; border: 1px solid #000; background: #151517; cursor: pointer; overflow: hidden; }
+.hk img { width: 34px; height: 34px; display: block; }
+.hk b { position: absolute; left: 2px; top: 0; font-size: 10px; color: #fff; text-shadow: 1px 1px #000; }
+.hk em { position: absolute; right: 2px; bottom: 0; font-style: normal; font-size: 10px; color: #fff; text-shadow: 1px 1px #000; }
+.hk .cd { position: absolute; left: 0; right: 0; bottom: 0; height: 0; background: #000b; }
+.hk.nomana img { filter: grayscale(1) brightness(.6); }
+#hotbar .sep { width: 6px; }
+#chat { width: min(560px, 70%); background: #000b; border-top: 1px solid #000; border-right: 1px solid #000; pointer-events: auto; }
+#log { height: 120px; overflow-y: auto; padding: 4px 6px; font-size: 11px; line-height: 1.35; }
+#log .ts { color: #777; }
+#chatIn { width: 100%; border: none; border-top: 1px solid #333; background: #111c; }
+
+/* ---------- panels ---------- */
+.modal { position: fixed; inset: 0; background: #0008; display: flex; align-items: center; justify-content: center; z-index: 10; }
+.pwin { background: #262629; border: 2px solid #000; box-shadow: inset 1px 1px #55555a, 0 10px 50px #000; width: min(900px, 94vw); max-height: 88vh; display: flex; flex-direction: column; }
+.ptop { display: flex; align-items: center; background: #1a1a1c; border-bottom: 1px solid #000; }
+#pTabs { flex: 1; display: flex; gap: 2px; padding: 5px; } .x { margin-right: 5px; }
+#pBody { overflow-y: auto; padding: 12px 16px; }
+#pBody h3 { margin: 6px 0 8px; color: #e8c860; } #pBody h4 { margin: 12px 0 6px; color: #ccc; }
+.cols { display: grid; grid-template-columns: 1fr 1fr; gap: 22px; }
+.note { background: #4a3a18; border: 1px solid #000; padding: 6px 10px; margin-bottom: 10px; color: #ffe0a0; }
+table.tr { width: 100%; border-collapse: collapse; margin-top: 8px; } table.tr td, table.tr th { padding: 3px 4px; border-bottom: 1px solid #333; text-align: left; }
+table.tr .val { font-weight: bold; color: #fff; text-align: right; } table.tr .cost { color: #ffe070; text-align: right; font-size: 11px; }
+table.tr button { padding: 2px 6px; margin-left: 2px; font-size: 11px; }
+.spell { display: flex; align-items: center; gap: 10px; padding: 7px; border-bottom: 1px solid #333; opacity: .75; } .spell.known { opacity: 1; }
+.spell img { width: 34px; height: 34px; } .spell .sd { flex: 1; } .spell .lv { color: #8f8; font-size: 11px; margin-left: 6px; } .spell .lv.dim { color: #888; }
+.spell button { white-space: nowrap; }
+.cell { position: relative; width: 38px; height: 38px; background: #151517; border: 1px solid #000; box-shadow: inset 1px 1px #000, inset -1px -1px #3a3a40; display: inline-flex; align-items: center; justify-content: center; cursor: pointer; }
+.cell img { width: 34px; height: 34px; } .cell em { position: absolute; right: 2px; bottom: 0; font-style: normal; font-size: 10px; color: #fff; text-shadow: 1px 1px #000; }
+.cell.rare { box-shadow: inset 0 0 6px #ffa020; }
+.grid { display: flex; flex-wrap: wrap; gap: 3px; }
+.eqrow { display: flex; gap: 8px; align-items: center; margin-bottom: 4px; }
+.eqmini { margin: 4px 0; } .eqmini img { width: 24px; height: 24px; }
+.shop { max-height: 52vh; overflow-y: auto; }
+.srow { display: flex; align-items: center; gap: 8px; padding: 3px 0; border-bottom: 1px solid #333; }
+.srow span { flex: 1; } .srow b { color: #ffe070; min-width: 46px; text-align: right; }
+.zone { background: #1f2a1a; border: 1px solid #000; padding: 10px 14px; margin-bottom: 10px; }
+.zone.locked { background: #222; color: #888; } .zone.locked h3 { color: #888 !important; }
+.tiers { display: flex; flex-wrap: wrap; gap: 4px; }
+.waves { margin: 0; padding-left: 22px; line-height: 1.6; } .boss { color: #ff7060; }
+.cwin { width: min(820px, 94vw); padding: 16px; text-align: center; } .cwin h2 { color: #e8c860; margin: 4px 0 14px; }
+#classGrid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; }
+.cls { background: #1c1c1f; border: 1px solid #000; padding: 12px 8px; cursor: pointer; transition: transform .1s; }
+.cls:hover { transform: translateY(-3px); background: #2a2a30; box-shadow: 0 0 12px #e8c86055; }
+.cls img { width: 68px; height: 68px; } .cls h3 { margin: 6px 0; } .cls p { font-size: 11px; color: #bbb; min-height: 58px; }
+#overlay { position: fixed; inset: 0; background: #000c; display: flex; align-items: center; justify-content: center; z-index: 20; }
+#overlay .pwin { padding: 20px; width: 420px; text-align: center; }
+
+</style>
+<script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+</head>
+<body>
+<div id="title">
+  <div class="tbox">
+    <h1>ROOKGUARD HUNTS</h1>
+    <div class="tag">co-op wave hunting · up to 4 friends · peer-to-peer</div>
+    <label>Character name<input id="tName" maxlength="16" autocomplete="off" placeholder="e.g. Sir Gabe"></label>
+    <div id="tSaveInfo"></div>
+    <button id="bContinue" class="big" hidden>Continue saved game</button>
+    <button id="bNew" class="big">Host a new game</button>
+    <div class="or">— or join a friend's room —</div>
+    <div class="row"><input id="tCode" maxlength="5" placeholder="ROOM CODE" autocomplete="off"><button id="bJoin">Join</button></div>
+    <div id="tStatus"></div>
+    <div class="links"><a id="bExport">Export save</a> · <a id="bImport">Import save</a><input type="file" id="fImport" accept=".json,application/json" hidden></div>
+    <div class="help">
+      <b>How it works:</b> the host's browser runs the world and saves it every 10 seconds. Friends join with the room code and keep their
+      character as long as they use the same name. Kill monsters for shared exp & loot, survive 10 waves, spend exp in the temple.<br>
+      <b>Controls:</b> WASD / arrows walk · click a monster or Space to target · 1-9 spells · Q / E potions · C character · K spells · B bag · H hunts · R ready · Enter chat
+    </div>
+  </div>
+</div>
+
+<div id="app" hidden>
+  <div id="main">
+    <canvas id="cv"></canvas>
+    <div id="topbar"></div>
+    <div id="banner"></div>
+    <div id="bottom">
+      <div id="hotbar"></div>
+      <div id="chat"><div id="log"></div><input id="chatIn" maxlength="120" placeholder="Press Enter to chat with your party"></div>
+    </div>
+  </div>
+  <div id="side">
+    <div class="box" id="sStat"></div>
+    <div class="box"><div class="bh">Equipment</div><div id="sEquip"></div></div>
+    <div class="box"><div class="bh">Party</div><div id="sParty"></div></div>
+    <div class="box" id="sCtl"></div>
+  </div>
+</div>
+
+<div id="panel" class="modal" hidden>
+  <div class="pwin"><div class="ptop"><div id="pTabs"></div><button class="x" data-a="close">✕</button></div><div id="pBody"></div></div>
+</div>
+<div id="classSel" class="modal" hidden>
+  <div class="pwin cwin"><h2>Choose your vocation</h2><div id="classGrid"></div><p class="hint">Your class is permanent for this character. Equipment is free for all — anyone can wear anything.</p></div>
+</div>
+<div id="overlay" hidden><div class="pwin"><h2>Disconnected from the host</h2><p>The host closed the game or the connection dropped. Your character is safe in the host's save.</p><button onclick="location.reload()">Back to title</button></div></div>
+
+<script>
+'use strict';
+// ===================== Core constants =====================
+const T = 32;                       // tile size in pixels
+const SAVE_KEY = 'rookguard_save_v1';
+const NAME_KEY = 'rookguard_name';
+const MAX_PLAYERS = 4;
+const ATK_SPEED = 1.6;              // seconds between auto attacks
+const PEER_PREFIX = 'rookguard-hunts-';
+const SAVE_EVERY = 10;              // seconds
+const SNAP_EVERY = 0.1;             // seconds between world updates sent to friends (10/s)
+
+const ri = (a, b) => Math.floor(a + Math.random() * (b - a + 1));
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+const cheb = (a, b) => Math.max(Math.abs(a.x - b.x), Math.abs(a.y - b.y));
+const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+const SKILLS = ['sword', 'axe', 'club', 'dist', 'shield', 'ml'];
+const SKILL_NAMES = { sword: 'Sword Fighting', axe: 'Axe Fighting', club: 'Club Fighting', dist: 'Distance Fighting', shield: 'Shielding', ml: 'Magic Level' };
+
+// ===================== Vocations =====================
+const VOCS = {
+  knight: {
+    name: 'Knight', color: '#d0d4dc',
+    desc: 'Frontline melee fighter. Most HP, cheap melee & shielding training, can taunt monsters off friends.',
+    hpLv: 15, mpLv: 5, hpRegen: 2, mpRegen: 1,
+    mult: { sword: 1, axe: 1, club: 1, dist: 2.5, shield: 1, ml: 4 },
+    start: { weapon: 'short_sword', shield: 'wooden_shield', body: 'leather_armor', head: 'leather_helmet' },
+    startSkills: {}
+  },
+  paladin: {
+    name: 'Paladin', color: '#e8d27a',
+    desc: 'Ranged fighter with spears & bows. Balanced HP/mana, holy shots and a support heal.',
+    hpLv: 10, mpLv: 15, hpRegen: 1.5, mpRegen: 2,
+    mult: { sword: 1.6, axe: 1.6, club: 1.6, dist: 1, shield: 1.3, ml: 2 },
+    start: { weapon: 'spear', shield: 'wooden_shield', body: 'leather_armor', legs: 'leather_legs' },
+    startSkills: { ml: 1 }
+  },
+  sorcerer: {
+    name: 'Sorcerer', color: '#8fa8ff',
+    desc: 'Glass cannon. Huge mana pool, devastating fire & energy spells, wands.',
+    hpLv: 5, mpLv: 30, hpRegen: 1, mpRegen: 3,
+    mult: { sword: 3, axe: 3, club: 3, dist: 3, shield: 1.8, ml: 1 },
+    start: { weapon: 'spark_wand', body: 'leather_armor', feet: 'leather_boots' },
+    startSkills: { ml: 2 }
+  },
+  druid: {
+    name: 'Druid', color: '#7fe0a0',
+    desc: 'Healer & nature caster. Heals the whole party, ice and earth spells, rods.',
+    hpLv: 5, mpLv: 30, hpRegen: 1, mpRegen: 3,
+    mult: { sword: 3, axe: 3, club: 3, dist: 3, shield: 1.8, ml: 1 },
+    start: { weapon: 'frost_rod', body: 'leather_armor', feet: 'leather_boots' },
+    startSkills: { ml: 2 }
+  }
+};
+
+const SLOTS = ['head', 'neck', 'body', 'weapon', 'shield', 'legs', 'ring', 'feet'];
+const SLOT_NAMES = { head: 'Head', neck: 'Amulet', body: 'Armor', weapon: 'Weapon', shield: 'Shield', legs: 'Legs', ring: 'Ring', feet: 'Boots' };
+
+// ===================== Items =====================
+// icon: [template, palette]  (templates live in sprites.js)
+const P_IRON = { w: '#e4e8f0', W: '#9aa2b0' }, P_STEEL = { w: '#f4f8ff', W: '#b8c4d8' }, P_DARK = { w: '#a0a0b4', W: '#5c5c6c' };
+const P_GOLD = { w: '#ffe890', W: '#d0a030' }, P_RUNE = { w: '#c8f0ff', W: '#5090d0' }, P_RED = { w: '#ffb0a0', W: '#b04030' };
+const wpn = (p, g = '#c9a040') => Object.assign({ g, G: '#7a5a20', h: '#6b4423', H: '#3e2512' }, p);
+const arm = (a, A) => ({ a, A });
+
+const ITEMS = {
+  // ---- swords
+  dagger:      { name: 'Dagger', slot: 'weapon', kind: 'sword', atk: 8, value: 6, price: 25, icon: ['dagger', wpn(P_IRON, '#8a6a3a')] },
+  short_sword: { name: 'Short Sword', slot: 'weapon', kind: 'sword', atk: 11, value: 15, price: 80, icon: ['sword', wpn(P_IRON)] },
+  sabre:       { name: 'Sabre', slot: 'weapon', kind: 'sword', atk: 14, value: 40, price: 220, icon: ['sword', wpn(P_STEEL)] },
+  longsword:   { name: 'Longsword', slot: 'weapon', kind: 'sword', atk: 18, value: 120, icon: ['sword', wpn(P_DARK, '#d0d0d0')] },
+  runeblade:   { name: 'Runeblade', slot: 'weapon', kind: 'sword', atk: 27, value: 800, icon: ['sword', wpn(P_RUNE, '#60d0ff')], rare: true },
+  // ---- axes
+  hand_axe:    { name: 'Hand Axe', slot: 'weapon', kind: 'axe', atk: 11, value: 12, price: 80, icon: ['axe', wpn(P_IRON)] },
+  hatchet:     { name: 'Hatchet', slot: 'weapon', kind: 'axe', atk: 14, value: 35, price: 220, icon: ['axe', wpn(P_STEEL)] },
+  battle_axe:  { name: 'Battle Axe', slot: 'weapon', kind: 'axe', atk: 19, value: 130, icon: ['axe', wpn(P_DARK)] },
+  gorehorn_axe:{ name: "Gorehorn's Cleaver", slot: 'weapon', kind: 'axe', atk: 28, value: 900, icon: ['axe', wpn(P_RED, '#ff6040')], rare: true },
+  // ---- clubs
+  club:        { name: 'Club', slot: 'weapon', kind: 'club', atk: 9, value: 5, price: 25, icon: ['club', { w: '#a07040', W: '#6b4423', h: '#6b4423', H: '#3e2512' }] },
+  mace:        { name: 'Mace', slot: 'weapon', kind: 'club', atk: 14, value: 40, price: 220, icon: ['club', wpn(P_IRON)] },
+  morning_star:{ name: 'Morning Star', slot: 'weapon', kind: 'club', atk: 19, value: 130, icon: ['club', wpn(P_DARK)] },
+  // ---- distance
+  spear:       { name: 'Spear', slot: 'weapon', kind: 'dist', atk: 13, range: 4, value: 8, price: 50, icon: ['spear', wpn(P_IRON)] },
+  short_bow:   { name: 'Short Bow', slot: 'weapon', kind: 'dist', atk: 17, range: 6, twoHand: true, value: 60, price: 320, icon: ['bow', { h: '#8b5a2b', t: '#e8e0c8' }] },
+  crossbow:    { name: 'Crossbow', slot: 'weapon', kind: 'dist', atk: 23, range: 6, twoHand: true, value: 220, icon: ['bow', { h: '#5a3a20', t: '#c0c0c0' }] },
+  // ---- wands & rods (magic auto attack, scale with magic level)
+  spark_wand:  { name: 'Spark Wand', slot: 'weapon', kind: 'wand', dmg: [6, 13], range: 5, color: '#c080ff', value: 20, price: 100, icon: ['wand', { h: '#5a3a6a', G: '#c080ff', g: '#f0d0ff' }] },
+  frost_rod:   { name: 'Frost Rod', slot: 'weapon', kind: 'wand', dmg: [6, 13], range: 5, color: '#80d8ff', value: 20, price: 100, icon: ['wand', { h: '#4a5a6a', G: '#60c8ff', g: '#e0f8ff' }] },
+  ember_wand:  { name: 'Ember Wand', slot: 'weapon', kind: 'wand', dmg: [12, 23], range: 5, color: '#ff8040', value: 160, price: 900, icon: ['wand', { h: '#6a2a1a', G: '#ff7030', g: '#ffe0a0' }] },
+  moss_rod:    { name: 'Moss Rod', slot: 'weapon', kind: 'wand', dmg: [12, 23], range: 5, color: '#80e060', value: 160, price: 900, icon: ['wand', { h: '#3a4a2a', G: '#70d050', g: '#e0ffd0' }] },
+  // ---- head
+  leather_helmet: { name: 'Leather Helmet', slot: 'head', arm: 1, value: 5, price: 30, icon: ['helmet', arm('#a0703a', '#6b4423')] },
+  chain_helmet:   { name: 'Chain Helmet', slot: 'head', arm: 2, value: 25, price: 150, icon: ['helmet', arm('#c8ccd4', '#80848c')] },
+  iron_helmet:    { name: 'Iron Helmet', slot: 'head', arm: 3, value: 80, icon: ['helmet', arm('#9aa2b0', '#50545c')] },
+  horned_helm:    { name: 'Horned Helm', slot: 'head', arm: 4, hp: 40, value: 500, icon: ['helmet', arm('#b04030', '#601a10')], rare: true },
+  // ---- body
+  leather_armor:  { name: 'Leather Armor', slot: 'body', arm: 3, value: 10, price: 60, icon: ['armor', arm('#a0703a', '#6b4423')] },
+  studded_armor:  { name: 'Studded Armor', slot: 'body', arm: 4, value: 40, price: 250, icon: ['armor', arm('#8a6a4a', '#c0c0c0')] },
+  chain_armor:    { name: 'Chain Armor', slot: 'body', arm: 6, value: 120, icon: ['armor', arm('#c8ccd4', '#80848c')] },
+  scale_armor:    { name: 'Scale Armor', slot: 'body', arm: 8, value: 300, icon: ['armor', arm('#70a070', '#3a5a3a')], rare: true },
+  mage_robe:      { name: 'Mage Robe', slot: 'body', arm: 2, mp: 40, value: 150, price: 700, icon: ['armor', arm('#4050c0', '#202870')] },
+  // ---- legs
+  leather_legs:   { name: 'Leather Legs', slot: 'legs', arm: 1, value: 5, price: 30, icon: ['legs', arm('#a0703a', '#6b4423')] },
+  studded_legs:   { name: 'Studded Legs', slot: 'legs', arm: 2, value: 30, price: 150, icon: ['legs', arm('#8a6a4a', '#c0c0c0')] },
+  chain_legs:     { name: 'Chain Legs', slot: 'legs', arm: 3, value: 90, icon: ['legs', arm('#c8ccd4', '#80848c')] },
+  // ---- feet
+  leather_boots:  { name: 'Leather Boots', slot: 'feet', arm: 1, value: 5, price: 30, icon: ['boots', arm('#a0703a', '#5a3a1a')] },
+  swift_boots:    { name: 'Swift Boots', slot: 'feet', arm: 1, spd: 0.4, value: 400, icon: ['boots', arm('#60c0e0', '#205070')], rare: true },
+  // ---- shields
+  wooden_shield:  { name: 'Wooden Shield', slot: 'shield', def: 8, value: 5, price: 40, icon: ['shield', { s: '#6b4423', S: '#a0703a', c: '#c0c0c0' }] },
+  studded_shield: { name: 'Studded Shield', slot: 'shield', def: 12, value: 30, price: 220, icon: ['shield', { s: '#5a3a1a', S: '#8a6a4a', c: '#e0e0e0' }] },
+  brass_shield:   { name: 'Brass Shield', slot: 'shield', def: 16, value: 90, icon: ['shield', { s: '#8a6020', S: '#d0a040', c: '#fff0a0' }] },
+  tome:           { name: 'Spellbook', slot: 'shield', def: 4, mp: 30, value: 120, price: 500, icon: ['book', { b: '#6a2040', B: '#3a1020', p: '#f0e8d0', g: '#e0c060' }] },
+  // ---- neck & ring
+  bronze_amulet:  { name: 'Bronze Amulet', slot: 'neck', arm: 1, hp: 15, value: 80, price: 400, icon: ['amulet', { c: '#c0a070', g: '#a06020', G: '#e09040' }] },
+  garnet_amulet:  { name: 'Garnet Amulet', slot: 'neck', hp: 30, mp: 30, value: 300, icon: ['amulet', { c: '#e0d080', g: '#700a20', G: '#e03050' }], rare: true },
+  life_ring:      { name: 'Life Ring', slot: 'ring', hpR: 2, mpR: 2, value: 120, price: 600, icon: ['ring', { r: '#d0b040', G: '#40e060', g: '#c0ffc0' }] },
+  swift_ring:     { name: 'Swift Ring', slot: 'ring', spd: 0.3, value: 150, icon: ['ring', { r: '#c0c8d0', G: '#40a0ff', g: '#c0e0ff' }], rare: true },
+  // ---- consumables
+  health_potion:  { name: 'Health Potion', use: 'hp', value: 15, price: 40, icon: ['potion', { c: '#8a6a4a', g: '#d0d8e0', L: '#d02020', l: '#ff8080' }] },
+  mana_potion:    { name: 'Mana Potion', use: 'mp', value: 15, price: 40, icon: ['potion', { c: '#8a6a4a', g: '#d0d8e0', L: '#2040d0', l: '#80a0ff' }] },
+  // ---- creature products (sell them!)
+  cheese:      { name: 'Cheese', junk: true, value: 2, icon: ['cheese', { y: '#f0d040', Y: '#c09a20' }] },
+  snake_skin:  { name: 'Snake Skin', junk: true, value: 8, icon: ['pelt', { p: '#60a040', P: '#3a6a2a' }] },
+  spider_silk: { name: 'Spider Silk', junk: true, value: 10, icon: ['pelt', { p: '#f0f0f0', P: '#b0b0c0' }] },
+  meat:        { name: 'Meat', junk: true, value: 3, icon: ['meat', { m: '#c04040', M: '#802020', b: '#f0e0d0' }] },
+  wolf_paw:    { name: 'Wolf Paw', junk: true, value: 12, icon: ['pelt', { p: '#909090', P: '#505050' }] },
+  goblin_ear:  { name: 'Goblin Ear', junk: true, value: 8, icon: ['meat', { m: '#90b040', M: '#506020', b: '#c0d080' }] },
+  troll_hair:  { name: 'Troll Hair', junk: true, value: 10, icon: ['pelt', { p: '#6a4a2a', P: '#3a2a1a' }] },
+  bone:        { name: 'Bone', junk: true, value: 4, icon: ['bone', { b: '#f0ead8', B: '#b0a890' }] },
+  orc_tooth:   { name: 'Orc Tooth', junk: true, value: 15, icon: ['bone', { b: '#f0f0c0', B: '#a0a060' }] },
+  mino_horn:   { name: 'Minotaur Horn', junk: true, value: 30, icon: ['bone', { b: '#e0d0a0', B: '#806040' }] },
+};
+for (const id in ITEMS) ITEMS[id].id = id;
+
+const SHOP_LIST = ['health_potion', 'mana_potion', 'dagger', 'club', 'short_sword', 'hand_axe', 'spear', 'sabre', 'hatchet', 'mace', 'short_bow',
+  'spark_wand', 'frost_rod', 'ember_wand', 'moss_rod', 'leather_helmet', 'chain_helmet', 'leather_armor', 'studded_armor', 'mage_robe',
+  'leather_legs', 'studded_legs', 'leather_boots', 'wooden_shield', 'studded_shield', 'tome', 'bronze_amulet', 'life_ring'];
+
+function itemDesc(it) {
+  const p = [];
+  if (it.atk) p.push('Atk ' + it.atk);
+  if (it.dmg) p.push('Dmg ' + it.dmg[0] + '-' + it.dmg[1]);
+  if (it.range) p.push('Range ' + it.range);
+  if (it.twoHand) p.push('two-handed');
+  if (it.kind) p.push({ sword: 'sword', axe: 'axe', club: 'club', dist: 'distance', wand: 'magic' }[it.kind]);
+  if (it.def) p.push('Def ' + it.def);
+  if (it.arm) p.push('Arm ' + it.arm);
+  if (it.hp) p.push('+' + it.hp + ' HP');
+  if (it.mp) p.push('+' + it.mp + ' Mana');
+  if (it.spd) p.push('+' + Math.round(it.spd * 100 / 3) + '% speed');
+  if (it.hpR) p.push('regen +' + it.hpR + ' HP/MP');
+  if (it.use === 'hp') p.push('restores health');
+  if (it.use === 'mp') p.push('restores mana');
+  if (it.junk) p.push('creature product');
+  return p.join(', ');
+}
+
+// ===================== Spells =====================
+// pow: which formula scales the spell (see spellPow).  kind decides behaviour.
+const SPELLS = {
+  mend:      { name: 'Mend', words: 'Mend!', vocs: 'all', lvl: 1, mana: 20, cd: 1.5, price: 0, kind: 'heal', pow: 'magic', base: [10, 16], mul: [2, 3.2], color: '#7fd8ff', desc: 'Heals yourself.' },
+  swift:     { name: 'Swiftness', words: 'Swift Feet!', vocs: 'all', lvl: 5, mana: 40, cd: 15, price: 300, kind: 'buff', buff: 'haste', dur: 8, durLv: 2, color: '#ffffff', desc: '+40% movement speed for 8s (+2s per spell level).' },
+  // knight
+  crush:     { name: 'Crushing Blow', words: 'Crush!', vocs: ['knight'], lvl: 2, mana: 15, cd: 2, price: 150, kind: 'target', range: 1, pow: 'melee', mul: [1.4, 2.1], phys: true, color: '#ff5050', desc: 'A brutal strike on your adjacent target.' },
+  challenge: { name: 'Challenge', words: 'Face me!', vocs: ['knight'], lvl: 4, mana: 30, cd: 8, price: 300, kind: 'taunt', r: 3, color: '#ffb040', desc: 'Forces every monster within 3 sqm to attack you.' },
+  whirl:     { name: 'Whirlwind', words: 'Whirlwind!', vocs: ['knight'], lvl: 6, mana: 40, cd: 6, price: 600, kind: 'aoeSelf', r: 1, pow: 'melee', mul: [1.0, 1.6], phys: true, color: '#ff7060', desc: 'Hits every monster next to you.' },
+  ironskin:  { name: 'Iron Skin', words: 'Iron Skin!', vocs: ['knight'], lvl: 10, mana: 60, cd: 20, price: 1200, kind: 'buff', buff: 'guard', dur: 6, durLv: 1, color: '#c0c8d8', desc: 'Take 40% less damage for 6s (+1s per spell level).' },
+  // paladin
+  holyshot:  { name: 'Holy Shot', words: 'Holy Shot!', vocs: ['paladin'], lvl: 2, mana: 20, cd: 2, price: 150, kind: 'target', range: 6, pow: 'dist', mul: [1.4, 2.2], color: '#fff080', desc: 'Fires a blessed bolt at your target.' },
+  blessed:   { name: 'Blessed Touch', words: 'Bless!', vocs: ['paladin'], lvl: 5, mana: 50, cd: 4, price: 400, kind: 'healAlly', range: 6, pow: 'holy', base: [15, 25], mul: [2, 3], color: '#fff080', desc: 'Heals the most wounded party member within 6 sqm.' },
+  arrowrain: { name: 'Arrow Rain', words: 'Arrow Rain!', vocs: ['paladin'], lvl: 7, mana: 60, cd: 8, price: 700, kind: 'aoeTarget', range: 6, r: 2, pow: 'dist', mul: [0.9, 1.5], phys: true, color: '#e0d0a0', desc: 'Showers arrows on everything within 2 sqm of your target.' },
+  // sorcerer
+  firebolt:  { name: 'Fire Bolt', words: 'Fire Bolt!', vocs: ['sorcerer'], lvl: 2, mana: 20, cd: 2, price: 150, kind: 'target', range: 6, pow: 'magic', mul: [1.6, 2.6], color: '#ff8030', desc: 'Hurls a bolt of fire at your target.' },
+  arc:       { name: 'Arc Lightning', words: 'Arc!', vocs: ['sorcerer'], lvl: 5, mana: 35, cd: 4, price: 450, kind: 'chain', range: 6, jumps: 2, pow: 'magic', mul: [1.2, 2.0], color: '#c080ff', desc: 'Lightning that jumps to 2 more monsters (+1 jump at spell level 3 and 5).' },
+  manaward:  { name: 'Mana Ward', words: 'Ward!', vocs: ['sorcerer', 'druid'], lvl: 6, mana: 30, cd: 30, price: 600, kind: 'buff', buff: 'ward', dur: 12, durLv: 2, color: '#6080ff', desc: 'Damage drains mana before health for 12s (+2s per spell level).' },
+  inferno:   { name: 'Inferno', words: 'Inferno!', vocs: ['sorcerer'], lvl: 8, mana: 70, cd: 8, price: 900, kind: 'aoeSelf', r: 2, pow: 'magic', mul: [1.3, 2.2], color: '#ff6020', desc: 'Engulfs everything within 2 sqm in flames.' },
+  // druid
+  iceshard:  { name: 'Ice Shard', words: 'Ice Shard!', vocs: ['druid'], lvl: 2, mana: 20, cd: 2, price: 150, kind: 'target', range: 6, pow: 'magic', mul: [1.5, 2.4], color: '#80e0ff', desc: 'Launches a shard of ice at your target.' },
+  soothe:    { name: 'Soothing Light', words: 'Soothe!', vocs: ['druid'], lvl: 3, mana: 40, cd: 3, price: 250, kind: 'healAlly', range: 7, pow: 'magic', base: [15, 25], mul: [2.4, 3.6], color: '#a0ffa0', desc: 'Heals the most wounded party member within 7 sqm.' },
+  quake:     { name: 'Earthquake', words: 'Quake!', vocs: ['druid'], lvl: 6, mana: 60, cd: 8, price: 700, kind: 'aoeSelf', r: 2, pow: 'magic', mul: [1.1, 1.9], slow: 3, color: '#b09060', desc: 'Damages and slows everything within 2 sqm for 3s.' },
+  grove:     { name: 'Grove Blessing', words: 'Grove!', vocs: ['druid'], lvl: 8, mana: 90, cd: 6, price: 900, kind: 'massHeal', r: 4, pow: 'magic', base: [10, 20], mul: [1.8, 2.8], color: '#80ff80', desc: 'Heals every party member within 4 sqm.' },
+};
+const SPELL_MAX = 5;
+const spellAllowed = (id, voc) => SPELLS[id].vocs === 'all' || SPELLS[id].vocs.includes(voc);
+function spellUpCost(id, lv) { const s = SPELLS[id]; return Math.round((s.price || 120) * 0.5 * lv + 80 * lv * lv); }
+function spellCd(id, lv) { return SPELLS[id].cd * (1 - 0.06 * (lv - 1)); }
+
+// ===================== Progression formulas =====================
+function levelCost(L) { return Math.round(30 * Math.pow(L, 1.7)); }
+function skillCost(C, sk) {
+  const m = VOCS[C.voc].mult[sk], v = C.skills[sk];
+  return sk === 'ml' ? Math.round(25 * m * Math.pow(1.22, v)) : Math.round(12 * m * Math.pow(1.1, v - 10));
+}
+function cstats(C) {
+  const v = VOCS[C.voc] || VOCS.knight;
+  let arm = 0, def = 0, hp = 0, mp = 0, spd = 0, hpR = 0, mpR = 0;
+  for (const s in C.equip) {
+    const it = ITEMS[C.equip[s]]; if (!it) continue;
+    arm += it.arm || 0; def += it.def || 0; hp += it.hp || 0; mp += it.mp || 0; spd += it.spd || 0; hpR += it.hpR || 0; mpR += it.mpR || 0;
+  }
+  return {
+    maxHp: 65 + v.hpLv * C.level + hp, maxMp: 10 + v.mpLv * C.level + mp, arm, def,
+    speed: 2.6 + C.level * 0.04 + spd,
+    hpR: v.hpRegen + C.level * 0.05 + hpR, mpR: v.mpRegen + C.level * 0.08 + C.skills.ml * 0.1 + mpR,
+    weapon: ITEMS[C.equip.weapon] || null
+  };
+}
+function weaponRange(w) { return w && w.range ? w.range : 1; }
+function autoDmgRange(C) {
+  const w = ITEMS[C.equip.weapon] || { kind: 'club', atk: 5 };
+  if (w.kind === 'wand') { const k = 1 + C.skills.ml * 0.04 + C.level * 0.01; return [Math.round(w.dmg[0] * k), Math.round(w.dmg[1] * k)]; }
+  const sk = C.skills[w.kind];
+  const max = w.atk * (sk + 8) / 16 + C.level * 0.3;
+  return [Math.ceil(max * 0.4), Math.round(max)];
+}
+function spellPow(C, p) {
+  const L = C.level * 0.25, s = C.skills, w = ITEMS[C.equip.weapon], watk = (w && w.atk) || 5;
+  if (p === 'holy') return L + s.ml * 1.4 + s.dist * 0.3 + 4;
+  if (p === 'dist') return L + s.dist * 0.8 + watk * 0.5;
+  if (p === 'melee') { const k = w && ['sword', 'axe', 'club'].includes(w.kind) ? w.kind : 'club'; return L + s[k] * 0.8 + watk * 0.5; }
+  return L + s.ml * 1.5 + 4; // magic
+}
+function spellRange(id, C, lv) {
+  const s = SPELLS[id], sc = 1 + 0.15 * (lv - 1), pw = spellPow(C, s.pow || 'magic');
+  if (!s.mul) return null;
+  const b = s.base || [0, 0];
+  return [Math.round((b[0] + s.mul[0] * pw) * sc), Math.round((b[1] + s.mul[1] * pw) * sc)];
+}
+
+// ===================== Monsters =====================
+const MONS = {
+  rat:      { name: 'Rat', hp: 20, exp: 5, atk: [1, 6], arm: 0, spd: 2.0, gold: [0, 4], loot: [['cheese', .3]] },
+  cave_rat: { name: 'Cave Rat', hp: 30, exp: 9, atk: [2, 8], arm: 1, spd: 2.1, gold: [0, 6], loot: [['cheese', .35]] },
+  snake:    { name: 'Snake', hp: 22, exp: 8, atk: [1, 8], arm: 0, spd: 1.8, gold: [0, 3], loot: [['snake_skin', .2]] },
+  spider:   { name: 'Spider', hp: 26, exp: 9, atk: [2, 8], arm: 1, spd: 2.4, gold: [0, 4], loot: [['spider_silk', .2]] },
+  wolf:     { name: 'Wolf', hp: 38, exp: 15, atk: [2, 11], arm: 1, spd: 2.9, gold: [0, 0], loot: [['meat', .4], ['wolf_paw', .15]] },
+  bug:      { name: 'Bug', hp: 32, exp: 11, atk: [2, 9], arm: 3, spd: 2.0, gold: [0, 5], loot: [] },
+  goblin:   { name: 'Goblin', hp: 45, exp: 20, atk: [2, 8], arm: 2, spd: 2.3, gold: [2, 10], ranged: { range: 3, dmg: [3, 10], cd: 2.2, color: '#b0b0b0' },
+              loot: [['dagger', .08], ['short_sword', .04], ['goblin_ear', .2], ['leather_helmet', .05]] },
+  troll:    { name: 'Troll', hp: 60, exp: 24, atk: [4, 14], arm: 3, spd: 2.2, gold: [3, 12],
+              loot: [['hand_axe', .06], ['spear', .06], ['leather_legs', .06], ['leather_boots', .06], ['troll_hair', .15], ['studded_shield', .02]] },
+  skeleton: { name: 'Skeleton', hp: 55, exp: 28, atk: [4, 13], arm: 4, spd: 2.0, gold: [2, 10],
+              loot: [['bone', .4], ['mace', .04], ['chain_helmet', .04], ['club', .08]] },
+  orc:      { name: 'Orc', hp: 80, exp: 34, atk: [5, 17], arm: 5, spd: 2.3, gold: [5, 18],
+              loot: [['orc_tooth', .2], ['sabre', .05], ['studded_armor', .05], ['studded_legs', .05], ['hatchet', .04], ['health_potion', .08]] },
+  minotaur: { name: 'Minotaur', hp: 130, exp: 65, atk: [6, 22], arm: 6, spd: 2.4, gold: [8, 30],
+              loot: [['mino_horn', .25], ['brass_shield', .04], ['chain_armor', .04], ['chain_legs', .04], ['longsword', .03], ['battle_axe', .03],
+                     ['morning_star', .03], ['crossbow', .02], ['iron_helmet', .03], ['mana_potion', .1], ['health_potion', .1]] },
+  gorehorn: { name: 'Gorehorn', boss: true, hp: 1000, exp: 600, atk: [12, 40], arm: 8, spd: 2.2, gold: [150, 250],
+              stomp: { r: 2, dmg: [10, 30], cd: 7 },
+              loot: [['horned_helm', .5], ['gorehorn_axe', .4], ['runeblade', .25], ['swift_boots', .2], ['scale_armor', .3], ['garnet_amulet', .3], ['swift_ring', .2], ['mage_robe', .25]] },
+};
+
+// ===================== Zones / waves =====================
+const ZONES = {
+  rook: {
+    name: 'Rookguard', map: 'rook',
+    desc: 'A small island meadow. Rats, wolves and trolls pour in from every road — and something big lurks in the north.',
+    waves: [
+      [['rat', 6]],
+      [['rat', 5], ['snake', 3]],
+      [['cave_rat', 6], ['spider', 3]],
+      [['wolf', 5], ['bug', 3]],
+      [['goblin', 5], ['wolf', 3]],
+      [['troll', 6], ['goblin', 3]],
+      [['skeleton', 6], ['troll', 4]],
+      [['orc', 6], ['skeleton', 3]],
+      [['minotaur', 3], ['orc', 5]],
+      [['gorehorn', 1], ['minotaur', 4]],
+    ],
+    next: 'The Mainland (coming soon)'
+  }
+};
+function tierMul(t) { return { hp: 1 + 0.6 * t, dmg: 1 + 0.35 * t, exp: 1 + 0.5 * t, gold: 1 + 0.5 * t }; }
+
+</script>
+<script>
+'use strict';
+// All art is generated at startup: 16x16 pixel maps scaled x2 with a 1px dark outline (32px "tibia-like" sprites).
+function mkCanvas(w, h) { const c = document.createElement('canvas'); c.width = w; c.height = h; return c; }
+
+function addOutline(c, col) {
+  const x = c.getContext('2d'), W = c.width, H = c.height, d = x.getImageData(0, 0, W, H), a = d.data, out = [];
+  for (let y = 0; y < H; y++) for (let i = 0; i < W; i++) {
+    if (a[(y * W + i) * 4 + 3]) continue;
+    const op = (xx, yy) => xx >= 0 && yy >= 0 && xx < W && yy < H && a[(yy * W + xx) * 4 + 3] > 0;
+    if (op(i - 1, y) || op(i + 1, y) || op(i, y - 1) || op(i, y + 1)) out.push(i, y);
+  }
+  x.fillStyle = col;
+  for (let k = 0; k < out.length; k += 2) x.fillRect(out[k], out[k + 1], 1, 1);
+}
+// rows: array of 16-char strings, pal: char->color.  Returns canvas (16*sc+2)^2
+function art(rows, pal, sc = 2, outline = '#101010') {
+  const c = mkCanvas(16 * sc + 2, rows.length * sc + 2), x = c.getContext('2d');
+  rows.forEach((r, j) => {
+    for (let i = 0; i < 16; i++) {
+      const ch = r[i]; if (!ch || ch === '.') continue;
+      const col = pal[ch]; if (!col) continue;
+      x.fillStyle = col; x.fillRect(1 + i * sc, 1 + j * sc, sc, sc);
+    }
+  });
+  if (outline) addOutline(c, outline);
+  return c;
+}
+function darken(c, rgba) {
+  const d = mkCanvas(c.width, c.height), x = d.getContext('2d');
+  x.drawImage(c, 0, 0); x.globalCompositeOperation = 'source-atop'; x.fillStyle = rgba; x.fillRect(0, 0, d.width, d.height);
+  return d;
+}
+
+// ===================== Creatures =====================
+const HUMAN = [
+  '................',
+  '.....hhhhhh.....',
+  '....hhhhhhhh....',
+  '....hssssssh....',
+  '....sesssses....',
+  '.....ssssss.....',
+  '...abbbbbbbba...',
+  '..babbbbbbbbab..',
+  '..b.bbbaabbb.b..',
+  '..s.bbbbbbbb.s..',
+  '....BBBBBBBB....',
+  '....llllllll....',
+  '....lll..lll....',
+  '....lll..lll....',
+  '...ffff..ffff...',
+  '................'];
+const HEADS = {
+  knight:   { 2: '....hhhhhhhh....', 3: '....hhhhhhhh....', 4: '....hesssseh....' },
+  sorcerer: { 0: '.......hh.......', 1: '......hhhh......', 2: '..hhhhhhhhhhhh..' },
+  paladin:  { 1: '....hhhhhhhh....', 2: '...hhhhhhhhhh...', 3: '...hhssssssh....' },
+  druid:    {},
+  minotaur: { 0: '..x..........x..', 1: '..xx.hhhhhh.xx..', 2: '...xhhhhhhhhx...' },
+  skeleton: { 1: '.....ssssss.....', 2: '....ssssssss....', 3: '....ssssssss....', 5: '.....sBsBsB.....' },
+  goblin:   { 1: '................', 2: '.....hhhhhh.....', 3: '..s.hssssssh.s..' },
+};
+const OUTFIT = {
+  knight:   { h: '#a8b0bc', s: '#e8b890', e: '#202020', a: '#d0a840', b: '#8c95a3', B: '#4a5060', l: '#5a4030', f: '#2a2018' },
+  paladin:  { h: '#3a7a34', s: '#e8b890', e: '#202020', a: '#d8b050', b: '#4a8a40', B: '#6b4423', l: '#7a5a34', f: '#3a2a18' },
+  sorcerer: { h: '#2a3fa0', s: '#e8b890', e: '#202020', a: '#f0d040', b: '#3550c8', B: '#1d2c78', l: '#24369a', f: '#1a1a2a' },
+  druid:    { h: '#7a5a30', s: '#e8b890', e: '#202020', a: '#d8c080', b: '#3d8a5a', B: '#22553a', l: '#2c6a48', f: '#3a2a18' },
+};
+const WEAPON_OVL = {
+  sword: [[14, 2, 'W'], [14, 3, 'W'], [14, 4, 'W'], [14, 5, 'W'], [14, 6, 'W'], [14, 7, 'W'], [13, 8, 'G'], [14, 8, 'G'], [15, 8, 'G'], [14, 9, 'H']],
+  axe:   [[14, 3, 'H'], [14, 4, 'H'], [14, 5, 'H'], [14, 6, 'H'], [14, 7, 'H'], [14, 8, 'H'], [15, 2, 'W'], [15, 3, 'W'], [15, 4, 'W'], [15, 5, 'W'], [14, 2, 'W']],
+  club:  [[14, 5, 'H'], [14, 6, 'H'], [14, 7, 'H'], [14, 8, 'H'], [13, 3, 'W'], [14, 3, 'W'], [15, 3, 'W'], [13, 4, 'W'], [14, 4, 'W'], [15, 4, 'W']],
+  spear: [[14, 0, 'W'], [14, 1, 'W'], [14, 2, 'H'], [14, 3, 'H'], [14, 4, 'H'], [14, 5, 'H'], [14, 6, 'H'], [14, 7, 'H'], [14, 8, 'H'], [14, 10, 'H'], [14, 11, 'H']],
+  bow:   [[14, 2, 'H'], [15, 3, 'H'], [15, 4, 'H'], [15, 5, 'H'], [15, 6, 'H'], [15, 7, 'H'], [15, 8, 'H'], [15, 9, 'H'], [15, 10, 'H'], [14, 11, 'H'], [14, 3, 'T'], [14, 4, 'T'], [14, 5, 'T'], [14, 6, 'T'], [14, 7, 'T'], [14, 8, 'T'], [14, 10, 'T']],
+  wand:  [[14, 5, 'G'], [14, 6, 'H'], [14, 7, 'H'], [14, 8, 'H']],
+};
+const SHIELD_OVL = [[1, 7], [2, 7], [3, 7], [1, 8], [2, 8], [3, 8], [1, 9], [2, 9], [3, 9], [1, 10], [2, 10], [3, 10], [2, 11]];
+
+function humanRows(head) {
+  const r = HUMAN.slice(); const o = HEADS[head] || {};
+  for (const k in o) r[k] = o[k];
+  return r;
+}
+const PCACHE = {};
+function playerSprite(voc, weaponId, shieldId) {
+  const key = voc + '|' + weaponId + '|' + shieldId;
+  if (PCACHE[key]) return PCACHE[key];
+  const rows = humanRows(voc).map(s => s.split(''));
+  const pal = Object.assign({}, OUTFIT[voc] || OUTFIT.knight);
+  const w = ITEMS[weaponId];
+  if (w) {
+    const ip = w.icon[1];
+    let kind = w.kind; if (kind === 'dist') kind = w.twoHand ? 'bow' : 'spear';
+    pal.W = ip.w || ip.W || '#d0d0d0'; pal.G = ip.G || ip.g || '#c9a040'; pal.H = ip.h || '#6b4423'; pal.T = ip.t || '#e0e0e0';
+    if (kind === 'wand') pal.G = w.color;
+    for (const [x, y, ch] of WEAPON_OVL[kind] || []) rows[y][x] = ch;
+  }
+  const sh = ITEMS[shieldId];
+  if (sh) {
+    pal.Z = sh.icon[1].S || sh.icon[1].b || '#8a6a4a';
+    for (const [x, y] of SHIELD_OVL) rows[y][x] = 'Z';
+  }
+  const c = art(rows.map(r => r.join('')), pal);
+  PCACHE[key] = { img: c, dead: darken(c, 'rgba(20,20,30,0.55)') };
+  return PCACHE[key];
+}
+
+const MON_ART = {
+  rat: ['................', '................', '................', '................', '................', '................',
+    '...........pp...', '.......gggggpp..', '.....ggggggggeg.', '...gggggggggggggn', '.t.ggggggggggggg.', 't..GGGGGGGGGGG..',
+    '.t..f.f....f.f..', '..tt............', '................', '................'],
+  snake: ['................', '................', '................', '................', '................', '..........ggg...',
+    '.........ggegg..', '.........gggg.rr', '..........gg....', '....ggggggggg...', '...gyyyyyyyygg..', '..gg.......gg...',
+    '..ggggggggggg...', '...yyyyyyyyy....', '................', '................'],
+  spider: ['................', '................', '................', '..L..........L..', '...L..bbbb..L...', '....L.bbbb.L....',
+    '.LL..bbbbbb..LL.', '...LLbbbbbbLL...', '.LL.bbBBBBbb.LL.', '...LbbBBBBbbL...', '..L.bbbbbbbb.L..', '.L...brrrrb...L.',
+    '.....bbbbbb.....', '................', '................', '................'],
+  wolf: ['................', '................', '................', '................', '..........g..g..', '..........gggg..',
+    '.........ggeggg.', '.g.......ggggggn', '..gggggggggggg..', '...ggggggggggg..', '...gGGGGGGGGGg..', '...gg.g...g.gg..',
+    '...gg.g...g.gg..', '...ff.f...f.ff..', '................', '................'],
+  bug: ['................', '................', '................', '................', '................', '.......kk.......',
+    '......kkkk......', '..L.bbbbbbbb.L..', '...bbbBbbBbbb...', '.L.bbbBbbBbbb.L.', '...bbbBbbBbbb...', '..L.bbbbbbbb.L..',
+    '.....bbbbbb.....', '................', '................', '................'],
+};
+const MON_PAL = {
+  rat:      ['rat', { g: '#8a8a8a', G: '#5a5a5a', p: '#e0a0a0', e: '#101010', n: '#ff9090', t: '#d09090', f: '#d09090' }],
+  cave_rat: ['rat', { g: '#6a5a4a', G: '#3a2a20', p: '#c08080', e: '#ff3030', n: '#d07070', t: '#b07070', f: '#b07070' }],
+  snake:    ['snake', { g: '#4a9a3a', y: '#d0d060', e: '#ff2020', r: '#ff3030' }],
+  spider:   ['spider', { b: '#4a3a30', B: '#7a5a3a', L: '#2a2018', r: '#ff3030' }],
+  wolf:     ['wolf', { g: '#8a8a90', G: '#5a5a60', e: '#ffd040', n: '#202020', f: '#404040' }],
+  bug:      ['bug', { b: '#8a5a2a', B: '#4a2a10', k: '#3a2a1a', L: '#2a1a0a' }],
+  goblin:   ['human:goblin', { h: '#5a4a2a', s: '#90b040', e: '#ff2020', a: '#6a5a3a', b: '#7a6a3a', B: '#4a3a1a', l: '#5a4a2a', f: '#3a2a18' }],
+  troll:    ['human', { h: '#3a2a18', s: '#7aa050', e: '#202020', a: '#5a4a2a', b: '#8a6a3a', B: '#4a3a1a', l: '#6a5030', f: '#3a2a18' }],
+  skeleton: ['human:skeleton', { h: '#f0ead8', s: '#f0ead8', e: '#101010', a: '#d0c8b0', b: '#e0d8c0', B: '#404040', l: '#e0d8c0', f: '#c0b8a0' }],
+  orc:      ['human', { h: '#303030', s: '#6a8a5a', e: '#ff2020', a: '#a02020', b: '#505860', B: '#303038', l: '#4a3a2a', f: '#2a2018' }],
+  minotaur: ['human:minotaur', { x: '#f0e8d0', h: '#6a4020', s: '#8a5a30', e: '#ff2020', a: '#a08040', b: '#7a4a28', B: '#3a2010', l: '#5a3818', f: '#2a1808' }],
+  gorehorn: ['human:minotaur', { x: '#ffffff', h: '#3a1010', s: '#6a2020', e: '#ffff40', a: '#e0b040', b: '#702020', B: '#200808', l: '#401010', f: '#100404' }],
+};
+const MSPR = {};
+function buildMonsters() {
+  for (const t in MON_PAL) {
+    const [tpl, pal] = MON_PAL[t];
+    let rows; if (tpl.startsWith('human')) rows = humanRows(tpl.split(':')[1]); else rows = MON_ART[tpl];
+    const sc = MONS[t].boss ? 3 : 2;
+    const c = art(rows, pal, sc);
+    MSPR[t] = { img: c, dead: darken(c, 'rgba(40,0,0,0.6)'), sc };
+  }
+}
+
+// ===================== Item icons =====================
+const ICON_ART = {
+  sword: ['................', '.............ww.', '............wWw.', '...........wWw..', '..........wWw...', '.........wWw....', '........wWw.....',
+    '.......wWw......', '..gg..wWw.......', '...gGwWw........', '....gGw.........', '....hgGg........', '...hhh.gg.......', '..hhh...........', '..gg............', '................'],
+  dagger: ['................', '................', '................', '................', '...........ww...', '..........wWw...', '.........wWw....',
+    '........wWw.....', '...gg..wWw......', '....gGwWw.......', '.....gGw........', '.....hgGg.......', '....hhh.gg......', '...hh...........', '................', '................'],
+  axe: ['................', '.........WWW....', '........WwwwW...', '.......WwwwwwW..', '......hWwwwwwW..', '.....hhWwwwwW...', '....hh..WWWW....',
+    '...hh...........', '..hh............', '.hh.............', 'hh..............', 'H...............', '................', '................', '................', '................'],
+  club: ['................', '..........WWW...', '.........WwwwW..', '........WwwwwwW.', '........WwwwwwW.', '.........WwwwW..', '........hhWWW...',
+    '.......hh.......', '......hh........', '.....hh.........', '....hh..........', '...hh...........', '..HH............', '................', '................', '................'],
+  spear: ['..............ww', '.............wWw', '............wWw.', '...........hh...', '..........hh....', '.........hh.....', '........hh......',
+    '.......hh.......', '......hh........', '.....hh.........', '....hh..........', '...hh...........', '..hh............', '.hh.............', '................', '................'],
+  bow: ['......thh.......', '......t.hh......', '......t..hh.....', '......t...h.....', '......t...hh....', '......t....h....', '......t....h....',
+    '......t....h....', '......t....h....', '......t...hh....', '......t...h.....', '......t..hh.....', '......t.hh......', '......thh.......', '................', '................'],
+  wand: ['................', '............GG..', '...........GgGG.', '...........GGG..', '..........hh....', '.........hh.....', '........hh......',
+    '.......hh.......', '......hh........', '.....hh.........', '....hh..........', '...hh...........', '................', '................', '................', '................'],
+  helmet: ['................', '................', '................', '.....aaaaaa.....', '....aAAAAAAa....', '...aAAAAAAAAa...', '...aAAAAAAAAa...',
+    '...aAaaaaaaAa...', '...aA......Aa...', '...aA......Aa...', '...aa......aa...', '................', '................', '................', '................', '................'],
+  armor: ['................', '................', '....aa....aa....', '...aAAa..aAAa...', '..aAAAAaaAAAAa..', '..aAAAAAAAAAAa..', '..aaAAAAAAAAaa..',
+    '....aAAAAAAa....', '....aAAAAAAa....', '....aAAAAAAa....', '....aAAAAAAa....', '....aaaaaaaa....', '................', '................', '................', '................'],
+  legs: ['................', '................', '....aaaaaaaa....', '....aAAAAAAa....', '....aAAaaAAa....', '....aAAa.aAAa...', '....aAAa.aAAa...',
+    '....aAAa.aAAa...', '....aAAa.aAAa...', '....aAAa.aAAa...', '....aaaa.aaaa...', '................', '................', '................', '................', '................'],
+  boots: ['................', '................', '................', '................', '....aaa...aaa...', '....aAa...aAa...', '....aAa...aAa...',
+    '....aAa...aAa...', '....aAaa..aAaa..', '...aAAAa.aAAAa..', '...aaaaa.aaaaa..', '................', '................', '................', '................', '................'],
+  shield: ['................', '.....ssssss.....', '...ssSSSSSSss...', '..sSSSSSSSSSSs..', '..sSSSSccSSSSs..', '.sSSSSccccSSSSs.', '.sSSSSccccSSSSs.',
+    '.sSSSSSccSSSSSs.', '..sSSSSSSSSSSs..', '..sSSSSSSSSSSs..', '...ssSSSSSSss...', '.....ssssss.....', '................', '................', '................', '................'],
+  book: ['................', '................', '...BBBBBBBBB....', '...BbbbbbbbbB...', '...BbbggggbbBp..', '...BbbgbbgbbBp..', '...BbbggggbbBp..',
+    '...BbbbbbbbbBp..', '...BbbbbbbbbBp..', '...BbbbbbbbbBp..', '...BBBBBBBBBBp..', '....pppppppppp..', '................', '................', '................', '................'],
+  amulet: ['................', '....c......c....', '.....c....c.....', '......c..c......', '.......cc.......', '......gGGg......', '.....gGGGGg.....',
+    '.....gGGGGg.....', '......gGGg......', '.......gg.......', '................', '................', '................', '................', '................', '................'],
+  ring: ['................', '................', '................', '.......gG.......', '......GGGG......', '.......GG.......', '.....rr..rr.....',
+    '....r......r....', '....r......r....', '....r......r....', '.....rr..rr.....', '.......rr.......', '................', '................', '................', '................'],
+  potion: ['................', '.......cc.......', '.......cc.......', '......gccg......', '......g..g......', '.....gLLLLg.....', '....gLlLLLLg....',
+    '....gLlLLLLg....', '....gLLLLLLg....', '....gLLLLLLg....', '.....gLLLLg.....', '......gggg......', '................', '................', '................', '................'],
+  cheese: ['................', '................', '................', '................', '.........yy.....', '.......yyyyy....', '.....yyyyyyyy...',
+    '...yyyyyyyyyyy..', '...YyYYyyYYyYy..', '...YYYyYYYYyYY..', '...YYYYYYYYYYY..', '................', '................', '................', '................', '................'],
+  meat: ['................', '................', '................', '................', '.....mmmmm......', '....mmMmmmm.....', '...mmmmmMmmm....',
+    '...mmMmmmmmmbb..', '...mmmmmMmmmbbb.', '....mmmmmmm.bb..', '.....mmmmm......', '................', '................', '................', '................', '................'],
+  pelt: ['................', '................', '................', '....pp....pp....', '...pPPp..pPPp...', '...pPPPppPPPp...', '....pPPPPPPp....',
+    '...pPPPPPPPPp...', '...pPPPPPPPPp...', '....pPPPPPPp....', '...pp.pppp.pp...', '................', '................', '................', '................', '................'],
+  bone: ['................', '................', '................', '..bb............', '.bBbb...........', '..bbBb..........', '....bBb.........',
+    '.....bBb........', '......bBb.......', '.......bBb......', '........bBbb....', '.........bBbB...', '..........bbBb..', '...........bb...', '................', '................'],
+  coin: ['................', '................', '................', '.....gggggg.....', '....gYYYYYYg....', '...gYYgggYYYg...', '...gYgYYYYYYg...',
+    '...gYgYYYYYYg...', '...gYYgggYYYg...', '....gYYYYYYg....', '.....gggggg.....', '................', '................', '................', '................', '................'],
+};
+const ICON = {}, ICONC = {};
+function buildIcons() {
+  for (const id in ITEMS) {
+    const [tpl, pal] = ITEMS[id].icon;
+    ICONC[id] = art(ICON_ART[tpl], pal);
+    ICON[id] = ICONC[id].toDataURL();
+  }
+  ICONC.gold = art(ICON_ART.coin, { g: '#a07010', Y: '#ffd040' });
+  ICON.gold = ICONC.gold.toDataURL();
+}
+
+// ===================== Tiles & map objects =====================
+function rng(seed) { let a = seed >>> 0; return () => { a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
+const TILES = {};
+function speckle(x, r, base, cols, n) {
+  x.fillStyle = base; x.fillRect(0, 0, T, T);
+  for (let i = 0; i < n; i++) { x.fillStyle = cols[Math.floor(r() * cols.length)]; x.fillRect(Math.floor(r() * T), Math.floor(r() * T), r() < .3 ? 2 : 1, 1 + (r() < .4 ? 1 : 0)); }
+}
+function buildTiles() {
+  const r = rng(77);
+  TILES.grass = []; TILES.dirt = []; TILES.stone = []; TILES.carpet = [];
+  for (let v = 0; v < 4; v++) {
+    let c = mkCanvas(T, T), x = c.getContext('2d');
+    speckle(x, r, '#3d7a2a', ['#4a8f34', '#346b22', '#559c3c', '#2e5e1e'], 70);
+    if (v === 3) { x.fillStyle = '#f0e060'; x.fillRect(8, 9, 2, 2); x.fillStyle = '#ffffff'; x.fillRect(22, 20, 2, 2); x.fillStyle = '#e06060'; x.fillRect(14, 25, 2, 2); }
+    TILES.grass.push(c);
+    c = mkCanvas(T, T); x = c.getContext('2d');
+    speckle(x, r, '#8a6b40', ['#9a7a4a', '#7a5c34', '#6a4e2a', '#a8885a'], 60);
+    TILES.dirt.push(c);
+    c = mkCanvas(T, T); x = c.getContext('2d');
+    speckle(x, r, '#7a7a82', ['#86868e', '#6c6c74', '#909098'], 40);
+    x.fillStyle = '#5a5a62'; x.fillRect(0, 31, 32, 1); x.fillRect(31, 0, 1, 32); x.fillRect(0, 15, 32, 1); x.fillRect(v % 2 ? 10 : 20, 0, 1, 15); x.fillRect(v % 2 ? 22 : 6, 16, 1, 15);
+    x.fillStyle = '#9a9aa2'; x.fillRect(0, 0, 32, 1); x.fillRect(0, 16, 32, 1);
+    TILES.stone.push(c);
+  }
+  const c = mkCanvas(T, T), x = c.getContext('2d');
+  speckle(x, r, '#8a1e22', ['#9a2a2e', '#7a161a'], 30);
+  x.fillStyle = '#d0a840'; x.fillRect(0, 0, 32, 2); x.fillRect(0, 30, 32, 2);
+  TILES.carpet.push(c);
+
+  // ---- objects (drawn with up-left elevation like the classic 2D MMO look)
+  const wall = mkCanvas(40, 40), w = wall.getContext('2d');
+  w.fillStyle = '#4a4a52'; w.fillRect(8, 8, 32, 32);               // shadow side
+  w.fillStyle = '#7c7c86'; w.fillRect(0, 0, 32, 32);               // top face
+  w.fillStyle = '#5e5e68';
+  for (let yy = 0; yy < 32; yy += 8) { w.fillRect(0, yy + 7, 32, 1); for (let xx = (yy / 8) % 2 ? 4 : 12; xx < 32; xx += 16) w.fillRect(xx, yy, 1, 8); }
+  w.fillStyle = '#9a9aa4'; w.fillRect(0, 0, 32, 1); w.fillRect(0, 0, 1, 32);
+  w.fillStyle = '#3a3a42'; for (let i = 0; i < 8; i++) { w.fillRect(32 + i, i, 1, 32 - i + 8 - 8); }
+  w.fillStyle = '#2a2a30'; w.fillRect(31, 0, 1, 32); w.fillRect(0, 31, 32, 1);
+  TILES.wall = wall;
+
+  const tree = mkCanvas(64, 64), t = tree.getContext('2d');
+  t.fillStyle = 'rgba(0,0,0,0.25)'; t.beginPath(); t.ellipse(44, 58, 16, 6, 0, 0, 7); t.fill();
+  t.fillStyle = '#5a3a1a'; t.fillRect(38, 36, 10, 24); t.fillStyle = '#3e2610'; t.fillRect(44, 36, 4, 24); t.fillStyle = '#7a5428'; t.fillRect(39, 38, 2, 18);
+  const blob = (cx, cy, rr, col) => { t.fillStyle = col; t.beginPath(); t.arc(cx, cy, rr, 0, 7); t.fill(); };
+  const tr = rng(5);
+  blob(40, 26, 20, '#1e4a14'); blob(30, 24, 14, '#1e4a14'); blob(50, 22, 13, '#1e4a14');
+  blob(38, 23, 17, '#2e6a1e'); blob(29, 21, 11, '#2e6a1e'); blob(48, 19, 11, '#2e6a1e');
+  blob(34, 17, 9, '#3e8a2a'); blob(44, 14, 7, '#3e8a2a');
+  for (let i = 0; i < 40; i++) { t.fillStyle = tr() < .5 ? '#4f9e34' : '#245416'; t.fillRect(20 + tr() * 40 | 0, 6 + tr() * 34 | 0, 2, 2); }
+  addOutline(tree, 'rgba(10,20,5,0.8)');
+  TILES.tree = tree;
+
+  const rock = mkCanvas(40, 40), k = rock.getContext('2d');
+  k.fillStyle = 'rgba(0,0,0,0.25)'; k.beginPath(); k.ellipse(22, 34, 14, 5, 0, 0, 7); k.fill();
+  k.fillStyle = '#6a6a70'; k.beginPath(); k.moveTo(6, 32); k.lineTo(10, 14); k.lineTo(20, 8); k.lineTo(31, 12); k.lineTo(36, 30); k.closePath(); k.fill();
+  k.fillStyle = '#8a8a92'; k.beginPath(); k.moveTo(10, 16); k.lineTo(20, 9); k.lineTo(29, 13); k.lineTo(22, 20); k.lineTo(12, 22); k.closePath(); k.fill();
+  k.fillStyle = '#4a4a50'; k.beginPath(); k.moveTo(36, 30); k.lineTo(31, 12); k.lineTo(26, 22); k.lineTo(24, 32); k.closePath(); k.fill();
+  addOutline(rock, '#202024');
+  TILES.rock = rock;
+
+  const bush = mkCanvas(40, 40), b = bush.getContext('2d');
+  b.fillStyle = 'rgba(0,0,0,0.25)'; b.beginPath(); b.ellipse(22, 34, 13, 5, 0, 0, 7); b.fill();
+  const bb = (cx, cy, rr, col) => { b.fillStyle = col; b.beginPath(); b.arc(cx, cy, rr, 0, 7); b.fill(); };
+  bb(20, 24, 11, '#1e5a1a'); bb(14, 22, 8, '#2a7024'); bb(25, 20, 8, '#2a7024'); bb(18, 17, 6, '#3a8a30');
+  b.fillStyle = '#e03030'; [[12, 20], [22, 16], [27, 24], [17, 27]].forEach(([a, c2]) => b.fillRect(a, c2, 2, 2));
+  addOutline(bush, '#0e2a0a');
+  TILES.bush = bush;
+
+  const pil = mkCanvas(40, 72), p = pil.getContext('2d');
+  p.fillStyle = 'rgba(0,0,0,0.3)'; p.fillRect(10, 62, 28, 8);
+  p.fillStyle = '#b8b0a0'; p.fillRect(6, 8, 22, 58); p.fillStyle = '#d8d0c0'; p.fillRect(8, 8, 6, 58); p.fillStyle = '#8a8274'; p.fillRect(24, 8, 4, 58);
+  p.fillStyle = '#c8c0b0'; p.fillRect(2, 2, 30, 8); p.fillRect(2, 62, 30, 6); p.fillStyle = '#8a8274'; p.fillRect(2, 9, 30, 1); p.fillRect(2, 67, 30, 1);
+  addOutline(pil, '#202020');
+  TILES.pillar = pil;
+
+  const alt = mkCanvas(40, 40), al = alt.getContext('2d');
+  al.fillStyle = '#5a5a66'; al.fillRect(4, 14, 30, 22); al.fillStyle = '#8a8a96'; al.fillRect(2, 8, 34, 8);
+  al.fillStyle = '#d0a840'; al.fillRect(14, 20, 10, 10); al.fillStyle = '#fff0a0'; al.fillRect(17, 23, 4, 4);
+  al.fillStyle = '#f0f0ff'; al.fillRect(10, 2, 3, 6); al.fillRect(26, 2, 3, 6); al.fillStyle = '#ffd040'; al.fillRect(10, 0, 3, 2); al.fillRect(26, 0, 3, 2);
+  addOutline(alt, '#18181c');
+  TILES.altar = alt;
+
+  const portal = mkCanvas(40, 40), po = portal.getContext('2d');
+  po.fillStyle = '#3a3a48'; po.fillRect(4, 4, 32, 32);
+  TILES.portal = portal;
+}
+
+// Spell icon (used in hotbar & spell list)
+const SPELL_ICON = {};
+function buildSpellIcons() {
+  for (const id in SPELLS) {
+    const s = SPELLS[id], c = mkCanvas(32, 32), x = c.getContext('2d');
+    const g = x.createRadialGradient(16, 16, 2, 16, 16, 20); g.addColorStop(0, s.color); g.addColorStop(1, '#101018');
+    x.fillStyle = g; x.fillRect(0, 0, 32, 32);
+    x.strokeStyle = '#000'; x.lineWidth = 2; x.strokeRect(1, 1, 30, 30);
+    x.fillStyle = '#fff'; x.font = 'bold 13px Verdana'; x.textAlign = 'center'; x.textBaseline = 'middle';
+    x.strokeStyle = '#000'; x.lineWidth = 3;
+    const lbl = s.name.split(' ').map(w => w[0]).join('').slice(0, 2);
+    x.strokeText(lbl, 16, 17); x.fillText(lbl, 16, 17);
+    SPELL_ICON[id] = c.toDataURL();
+  }
+}
+
+function buildArt() { buildTiles(); buildMonsters(); buildIcons(); buildSpellIcons(); }
+
+</script>
+<script>
+'use strict';
+// Maps are generated deterministically so every peer builds the identical map locally.
+const BLOCKING = { wall: 1, tree: 1, rock: 1, bush: 1, pillar: 1, altar: 1 };
+const DIRS8 = [[0, -1], [1, 0], [0, 1], [-1, 0], [1, -1], [1, 1], [-1, 1], [-1, -1]];
+
+function makeMap(W, H, name) {
+  return { name, W, H, floor: new Array(W * H).fill('grass'), fv: new Array(W * H).fill(0), obj: new Array(W * H).fill(null), walk: new Uint8Array(W * H), gates: [], spawn: [0, 0], torches: [] };
+}
+function finalizeMap(m) {
+  for (let i = 0; i < m.W * m.H; i++) m.walk[i] = BLOCKING[m.obj[i]] ? 0 : 1;
+  return m;
+}
+
+function buildRook() {
+  const W = 25, H = 17, m = makeMap(W, H, 'Rookguard'), r = rng(1337), cx = 12, cy = 8;
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+    const i = y * W + x;
+    m.fv[i] = r() < 0.1 ? 3 : Math.floor(r() * 3);
+    const onH = Math.abs(y - cy) <= 0 || (Math.abs(y - cy) === 1 && r() < 0.35);
+    const onV = Math.abs(x - cx) <= 0 || (Math.abs(x - cx) === 1 && r() < 0.35);
+    const center = Math.abs(x - cx) <= 2 && Math.abs(y - cy) <= 1;
+    if (onH || onV || center) m.floor[i] = 'dirt';
+    const border = x === 0 || y === 0 || x === W - 1 || y === H - 1;
+    if (border) {
+      const gate = ((y === 0 || y === H - 1) && Math.abs(x - cx) <= 1) || ((x === 0 || x === W - 1) && Math.abs(y - cy) <= 1);
+      if (gate) { m.floor[i] = 'dirt'; m.gates.push([x, y]); }
+      else m.obj[i] = (y === 0 || y === H - 1 || x === 0 || x === W - 1) && r() < 0.35 ? 'tree' : 'wall';
+    }
+  }
+  // scatter obstacles, keeping roads and the central clearing free
+  let placed = 0, tries = 0;
+  while (placed < 30 && tries < 500) {
+    tries++;
+    const x = 2 + Math.floor(r() * (W - 4)), y = 2 + Math.floor(r() * (H - 4)), i = y * W + x;
+    if (Math.abs(x - cx) <= 4 && Math.abs(y - cy) <= 2) continue;
+    if (Math.abs(x - cx) <= 1 || Math.abs(y - cy) <= 1) continue;
+    if (m.obj[i]) continue;
+    // keep a free ring around each obstacle so the field never gets sealed off
+    let near = 0; for (const [dx, dy] of DIRS8) if (m.obj[(y + dy) * W + x + dx]) near++;
+    if (near > 1) continue;
+    const k = r();
+    m.obj[i] = k < 0.5 ? 'tree' : k < 0.75 ? 'bush' : 'rock';
+    placed++;
+  }
+  m.spawn = [cx, cy];
+  return finalizeMap(m);
+}
+
+function buildTemple() {
+  const W = 15, H = 10, m = makeMap(W, H, 'Temple'), cx = 7, cy = 5;
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+    const i = y * W + x;
+    m.floor[i] = 'stone'; m.fv[i] = (x + y * 3) % 4;
+    if (x === 0 || y === 0 || x === W - 1 || y === H - 1) m.obj[i] = 'wall';
+    if (x === cx && y > 1 && y < H - 1) m.floor[i] = 'carpet';
+  }
+  for (const [x, y] of [[3, 3], [11, 3], [3, 7], [11, 7]]) m.obj[y * W + x] = 'pillar';
+  m.obj[1 * W + cx] = 'altar';
+  m.torches = [[3, 0], [11, 0], [0, 4], [14, 4]];
+  m.spawn = [cx, cy];
+  return finalizeMap(m);
+}
+
+const MAPS = {};
+function buildMaps() { MAPS.rook = buildRook(); MAPS.temple = buildTemple(); }
+
+// BFS: first step from (sx,sy) toward any tile satisfying goal(x,y). occ: Set of blocked indices.
+function bfsStep(map, occ, sx, sy, goal, maxN = 900) {
+  const W = map.W, H = map.H, prev = new Int32Array(W * H).fill(-1), start = sy * W + sx;
+  prev[start] = start;
+  const q = [start]; let qi = 0;
+  while (qi < q.length && qi < maxN) {
+    const cur = q[qi++], cx = cur % W, cy = (cur / W) | 0;
+    for (const [dx, dy] of DIRS8) {
+      const nx = cx + dx, ny = cy + dy;
+      if (nx < 0 || ny < 0 || nx >= W || ny >= H) continue;
+      const ni = ny * W + nx;
+      if (prev[ni] !== -1 || !map.walk[ni] || occ.has(ni)) continue;
+      prev[ni] = cur;
+      if (goal(nx, ny)) { let c = ni; while (prev[c] !== start) c = prev[c]; return [c % W, (c / W) | 0]; }
+      q.push(ni);
+    }
+  }
+  return null;
+}
+
+</script>
+<script>
+'use strict';
+// ============================================================
+// Host-authoritative simulation. Only the host runs this.
+// Clients send intents; the host broadcasts snapshots (20/s) and meta (on change).
+// ============================================================
+function newSave(code) {
+  return { v: 1, code, chars: {}, bag: { health_potion: 5, mana_potion: 5 }, gold: 100,
+    prog: { rook: { maxTier: 0, clears: 0, best: 0 } }, run: null, created: Date.now(), updated: Date.now() };
+}
+function newChar(name) {
+  return { name, voc: null, level: 1, exp: 0, totalExp: 0, skills: { sword: 10, axe: 10, club: 10, dist: 10, shield: 10, ml: 0 },
+    equip: {}, spells: {}, kills: 0, deaths: 0 };
+}
+const DIRN = (dx, dy) => dx > 0 ? 'e' : dx < 0 ? 'w' : dy < 0 ? 'n' : 's';
+
+const Host = {
+  S: null, save: null, saveAcc: 0, snapAcc: 0, metaAcc: 0, metaDirty: true, lastSaveAt: 0,
+
+  init(save) {
+    this.save = save;
+    this.S = { phase: 'lobby', map: 'temple', time: 0, players: new Map(), monsters: [], nextMid: 1, occ: new Map(),
+      wave: 0, waveState: 'break', timer: 0, queue: [], spawnT: 0, tier: 0, selTier: 0, counting: false, startT: 0, fx: [], runStats: null };
+    addEventListener('beforeunload', () => this.doSave());
+    document.addEventListener('visibilitychange', () => this.doSave());
+  },
+  map() { return MAPS[this.S.map]; },
+  fx(o) { this.S.fx.push(o); },
+  tell(P, s, c = '#ffffff') { this.fx({ k: 'log', s, c, to: P.id }); },
+  log(s, c = '#e0e0e0') { this.fx({ k: 'log', s, c }); },
+  markMeta() { this.metaDirty = true; },
+  bagAdd(id, n = 1) { this.save.bag[id] = (this.save.bag[id] || 0) + n; },
+  bagTake(id, n = 1) { const b = this.save.bag; if ((b[id] || 0) < n) return false; b[id] -= n; if (!b[id]) delete b[id]; return true; },
+  mon(id) { return id == null ? null : this.S.monsters.find(m => m.id === id) || null; },
+  alivePlayers() { return [...this.S.players.values()].filter(p => !p.dead && p.char.voc); },
+
+  doSave() {
+    if (!this.save) return;
+    try { this.save.updated = Date.now(); localStorage.setItem(SAVE_KEY, JSON.stringify(this.save)); this.lastSaveAt = Date.now(); this.markMeta(); }
+    catch (e) { console.warn('save failed', e); }
+  },
+
+  // ---------------------------------------------------------- players
+  onMsg(pid, m) {
+    if (!m || typeof m !== 'object') return;
+    if (m.t === 'hello') {
+      const name = String(m.name || '').replace(/[^\w \-']/g, '').trim().slice(0, 16) || 'Player';
+      const S = this.S;
+      if (S.players.size >= MAX_PLAYERS) { Net.sendTo(pid, { t: 'reject', reason: 'The room is full (4/4).' }); return; }
+      if ([...S.players.values()].some(p => p.name.toLowerCase() === name.toLowerCase())) { Net.sendTo(pid, { t: 'reject', reason: 'Someone with that name is already in the room.' }); return; }
+      this.addPlayer(pid, name);
+      this.forceFull = true;
+      Net.sendTo(pid, { t: 'welcome', id: pid, name });
+      Net.sendTo(pid, this.metaMsg());
+      return;
+    }
+    this.act(pid, m);
+  },
+  onLeave(pid) {
+    const P = this.S.players.get(pid); if (!P) return;
+    this.S.players.delete(pid);
+    for (const M of this.S.monsters) { delete M.threat[pid]; if (M.target === pid) M.target = null; }
+    this.log(P.name + ' left the room.', '#c0c0c0');
+    this.markMeta();
+  },
+  addPlayer(pid, name) {
+    let C = this.save.chars[name];
+    if (!C) { C = newChar(name); this.save.chars[name] = C; }
+    const P = { id: pid, name, char: C, x: 0, y: 0, dir: 's', inDir: [0, 0], stepT: 0, target: null, hp: 1, mp: 0, dead: false,
+      atkCd: 0, cds: {}, buffs: {}, regT: 1, potCd: 0, ready: false, st: null };
+    this.refresh(P); P.hp = P.st.maxHp; P.mp = P.st.maxMp;
+    this.S.players.set(pid, P);
+    this.rebuildOcc(); this.place(P);
+    this.log(name + ' joined the room.', '#a0ffa0');
+    this.markMeta();
+    return P;
+  },
+  refresh(P) {
+    P.st = cstats(P.char);
+    P.hp = Math.min(P.hp, P.st.maxHp); P.mp = Math.min(P.mp, P.st.maxMp);
+  },
+  speedOf(P) { return P.st.speed * (P.buffs.haste > this.S.time ? 1.4 : 1); },
+
+  rebuildOcc() {
+    const o = this.S.occ, W = this.map().W; o.clear();
+    for (const P of this.S.players.values()) if (!P.dead) o.set(P.y * W + P.x, P);
+    for (const M of this.S.monsters) o.set(M.y * W + M.x, M);
+  },
+  free(x, y) { const m = this.map(); return x >= 0 && y >= 0 && x < m.W && y < m.H && m.walk[y * m.W + x] && !this.S.occ.has(y * m.W + x); },
+  place(c, ox, oy) {
+    const m = this.map(); const [sx, sy] = ox != null ? [ox, oy] : m.spawn;
+    for (let r = 0; r < 12; r++) for (let dy = -r; dy <= r; dy++) for (let dx = -r; dx <= r; dx++) {
+      if (Math.max(Math.abs(dx), Math.abs(dy)) !== r) continue;
+      if (this.free(sx + dx, sy + dy)) { c.x = sx + dx; c.y = sy + dy; this.S.occ.set(c.y * m.W + c.x, c); return; }
+    }
+    c.x = sx; c.y = sy;
+  },
+  moveTo(c, nx, ny) {
+    const W = this.map().W;
+    if (this.S.occ.get(c.y * W + c.x) === c) this.S.occ.delete(c.y * W + c.x);
+    c.x = nx; c.y = ny; this.S.occ.set(ny * W + nx, c);
+  },
+  tryStep(c, dx, dy, spd) {
+    const cand = dx && dy ? [[dx, dy], [dx, 0], [0, dy]] : [[dx, dy]];
+    for (const [ax, ay] of cand) {
+      if (this.free(c.x + ax, c.y + ay)) {
+        this.moveTo(c, c.x + ax, c.y + ay);
+        c.stepT = (ax && ay ? 1.41 : 1) / spd; c.dir = DIRN(ax, ay); return true;
+      }
+    }
+    if (dx || dy) c.dir = DIRN(dx, dy);
+    return false;
+  },
+
+  // ---------------------------------------------------------- main loop
+  tick(dt) {
+    const S = this.S; S.time += dt;
+    this.rebuildOcc();
+    for (const P of S.players.values()) this.updatePlayer(P, dt);
+    if (S.phase === 'hunt') { this.updateWave(dt); for (const M of S.monsters.slice()) this.updateMonster(M, dt); }
+    else if (S.phase === 'lobby') this.updateLobby(dt);
+    else if (S.phase === 'summary') { S.timer -= dt; if (S.timer <= 0) this.toLobby(); }
+
+    this.saveAcc += dt; if (this.saveAcc >= SAVE_EVERY) { this.saveAcc = 0; this.doSave(); }
+    this.snapAcc += dt;
+    if (this.snapAcc >= SNAP_EVERY) { this.snapAcc = 0; this.sendSnap(); }
+    // character/bag/gold updates: snappy in the temple, batched (1/s) while hunting since every kill changes exp
+    this.metaAcc += dt;
+    if (this.metaDirty && this.metaAcc >= (S.phase === 'hunt' ? 1 : 0.2)) { this.metaAcc = 0; this.metaDirty = false; const m = this.metaMsg(); Net.broadcast(m); Client.onMeta(m); }
+    Net.meter(dt);
+  },
+
+  updatePlayer(P, dt) {
+    const S = this.S;
+    for (const k in P.cds) { P.cds[k] -= dt; if (P.cds[k] <= 0) delete P.cds[k]; }
+    P.potCd -= dt;
+    if (P.dead || !P.char.voc) return;
+    P.regT -= dt;
+    if (P.regT <= 0) {
+      P.regT = 1;
+      if (S.phase !== 'hunt') { P.hp = Math.min(P.st.maxHp, P.hp + P.st.maxHp * 0.15); P.mp = Math.min(P.st.maxMp, P.mp + P.st.maxMp * 0.15); }
+      else { P.hp = Math.min(P.st.maxHp, P.hp + P.st.hpR); P.mp = Math.min(P.st.maxMp, P.mp + P.st.mpR); }
+    }
+    P.stepT -= dt;
+    if (P.stepT <= 0 && (P.inDir[0] || P.inDir[1])) this.tryStep(P, P.inDir[0], P.inDir[1], this.speedOf(P));
+    P.atkCd -= dt;
+    if (P.target != null) {
+      const M = this.mon(P.target);
+      if (!M) P.target = null;
+      else if (P.atkCd <= 0 && S.phase === 'hunt') {
+        const w = P.st.weapon;
+        if (cheb(P, M) <= weaponRange(w)) {
+          P.atkCd = ATK_SPEED;
+          const [a, b] = autoDmgRange(P.char);
+          const raw = ri(a, b);
+          if (w && (w.kind === 'dist' || w.kind === 'wand')) this.fx({ k: 'proj', x1: P.x, y1: P.y, x2: M.x, y2: M.y, c: w.kind === 'wand' ? w.color : '#e0e0d0', s: w.kind === 'wand' ? 5 : 3 });
+          if (P.stepT <= 0) P.dir = DIRN(Math.sign(M.x - P.x), Math.sign(M.y - P.y));
+          this.hitMon(M, raw, P, { phys: !(w && w.kind === 'wand'), c: w && w.kind === 'wand' ? w.color : '#ff3030' });
+        }
+      }
+    }
+  },
+
+  updateLobby(dt) {
+    const S = this.S, list = [...S.players.values()];
+    const all = list.length > 0 && list.every(p => p.char.voc && p.ready);
+    if (all) {
+      if (!S.counting) { S.counting = true; S.startT = 3; this.log('Everyone is ready — the hunt begins!', '#ffe080'); }
+      S.startT -= dt;
+      if (S.startT <= 0) { S.counting = false; this.startHunt(); }
+    } else S.counting = false;
+  },
+
+  // ---------------------------------------------------------- waves
+  startHunt() {
+    const S = this.S, sv = this.save, zone = ZONES.rook;
+    S.tier = clamp(S.selTier | 0, 0, sv.prog.rook.maxTier);
+    const resume = sv.run && sv.run.zone === 'rook' && sv.run.tier === S.tier ? sv.run.wave : 0;
+    S.phase = 'hunt'; S.map = zone.map; S.monsters = []; S.queue = []; S.wave = resume; S.waveState = 'break'; S.timer = 4;
+    S.runStats = { exp: 0, gold: 0, items: 0, startWave: resume };
+    this.rebuildOcc(); this.S.occ.clear();
+    for (const P of S.players.values()) { P.dead = false; P.target = null; P.ready = false; P.hp = P.st.maxHp; P.mp = P.st.maxMp; P.inDir = [0, 0]; this.place(P); }
+    sv.run = { zone: 'rook', tier: S.tier, wave: resume };
+    this.fx({ k: 'ban', s: zone.name + (S.tier ? ' — Tier ' + S.tier : ''), sub: resume ? 'Resuming from wave ' + (resume + 1) : 'Survive ' + zone.waves.length + ' waves!' });
+    this.markMeta(); this.doSave();
+  },
+  buildQueue(w) {
+    const n = Math.max(1, this.S.players.size), q = [], bosses = [];
+    for (const [type, cnt] of ZONES.rook.waves[w - 1]) {
+      if (MONS[type].boss) { for (let i = 0; i < cnt; i++) bosses.push(type); continue; }
+      const c = Math.round(cnt * (1 + 0.6 * (n - 1)));
+      for (let i = 0; i < c; i++) q.push(type);
+    }
+    for (let i = q.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [q[i], q[j]] = [q[j], q[i]]; }
+    return q.concat(bosses);
+  },
+  updateWave(dt) {
+    const S = this.S, total = ZONES.rook.waves.length;
+    if (S.waveState === 'break') {
+      S.timer -= dt;
+      if (S.timer <= 0) {
+        S.wave++; S.queue = this.buildQueue(S.wave); S.waveState = 'fight'; S.spawnT = 0.5;
+        const boss = S.queue.some(t => MONS[t].boss);
+        this.fx({ k: 'ban', s: 'Wave ' + S.wave + ' / ' + total, sub: boss ? 'A mighty foe approaches!' : '' });
+      }
+    } else {
+      S.spawnT -= dt;
+      if (S.spawnT <= 0 && S.queue.length) { if (this.spawn(S.queue[0])) S.queue.shift(); S.spawnT = 0.6; }
+      if (!S.queue.length && !S.monsters.length) {
+        const sv = this.save; sv.run.wave = S.wave; sv.prog.rook.best = Math.max(sv.prog.rook.best, S.wave);
+        if (S.wave >= total) return this.endRun(true);
+        S.waveState = 'break'; S.timer = 7;
+        let rev = 0;
+        for (const P of S.players.values()) if (P.dead) { P.dead = false; P.hp = P.st.maxHp * 0.5; P.mp = P.st.maxMp * 0.5; this.rebuildOcc(); this.place(P); rev++; }
+        this.fx({ k: 'ban', s: 'Wave ' + S.wave + ' cleared!', sub: rev ? 'Fallen friends return to the fight' : 'Next wave in 7s' });
+        this.markMeta();
+      }
+    }
+    if (S.players.size && !this.alivePlayers().length) this.endRun(false);
+  },
+  spawn(type) {
+    const S = this.S, m = this.map();
+    const gates = m.gates.filter(([x, y]) => this.free(x, y));
+    if (!gates.length) return false;
+    const [x, y] = gates[Math.floor(Math.random() * gates.length)];
+    const d = MONS[type], tm = tierMul(S.tier), n = Math.max(1, S.players.size);
+    const hp = Math.round(d.hp * tm.hp * (d.boss ? 1 + 0.6 * (n - 1) : 1));
+    const M = { id: S.nextMid++, type, x, y, hp, mhp: hp, dir: 's', stepT: 0.4, atkCd: 1, spCd: 3, threat: {}, target: null, slowUntil: 0, dm: tm.dmg };
+    S.monsters.push(M); S.occ.set(y * m.W + x, M);
+    if (d.boss) this.log(d.name + ' has appeared!', '#ff6060');
+    return true;
+  },
+  endRun(win) {
+    const S = this.S, sv = this.save, rs = S.runStats || { exp: 0, gold: 0 };
+    if (S.phase !== 'hunt') return;
+    if (win) {
+      const bonus = 150 * (S.tier + 1); sv.gold += bonus; rs.gold += bonus;
+      const pr = sv.prog.rook; pr.clears++;
+      const newTier = S.tier + 1 > pr.maxTier; pr.maxTier = Math.max(pr.maxTier, S.tier + 1);
+      this.fx({ k: 'ban', s: 'VICTORY!', sub: 'Rookguard cleared · +' + bonus + ' gold bonus' + (newTier ? ' · Tier ' + (S.tier + 1) + ' unlocked!' : '') });
+      this.log('Rookguard cleared! Next hunting ground: ' + ZONES.rook.next + '. Harder tiers are now available.', '#ffe080');
+    } else {
+      this.fx({ k: 'ban', s: 'DEFEATED', sub: 'The party fell on wave ' + S.wave + '. You keep all exp & loot.' });
+    }
+    this.log('Run summary: +' + rs.exp + ' exp each, +' + rs.gold + ' gold, ' + rs.items + ' items looted.', '#ffe080');
+    sv.run = null;
+    S.phase = 'summary'; S.timer = 6;
+    this.markMeta(); this.doSave();
+  },
+  toLobby() {
+    const S = this.S;
+    S.phase = 'lobby'; S.map = 'temple'; S.monsters = []; S.queue = []; S.counting = false;
+    S.occ.clear();
+    for (const P of S.players.values()) {
+      P.dead = false; P.target = null; P.ready = false; P.hp = P.st.maxHp; P.mp = P.st.maxMp; P.buffs = {}; P.inDir = [0, 0]; this.place(P);
+    }
+    this.markMeta();
+  },
+
+  // ---------------------------------------------------------- monsters
+  updateMonster(M, dt) {
+    const S = this.S, d = MONS[M.type];
+    M.atkCd -= dt; M.stepT -= dt; M.spCd -= dt;
+    // --- targeting: closest player first, then whoever generates the most threat
+    let tgt = M.target != null ? S.players.get(M.target) : null;
+    if (tgt && (tgt.dead || !tgt.char.voc)) { tgt = null; M.target = null; }
+    let best = null, bt = 0;
+    for (const pid in M.threat) {
+      const p = S.players.get(pid);
+      if (!p || p.dead) { delete M.threat[pid]; continue; }
+      if (M.threat[pid] > bt) { bt = M.threat[pid]; best = p; }
+    }
+    if (best && best !== tgt && (!tgt || bt > (M.threat[tgt.id] || 0) * 1.15)) tgt = best;
+    if (!tgt) {
+      let bd = 1e9;
+      for (const p of this.alivePlayers()) { const dd = Math.hypot(p.x - M.x, p.y - M.y); if (dd < bd) { bd = dd; tgt = p; } }
+    }
+    M.target = tgt ? tgt.id : null;
+    if (!tgt) return;
+    const dist = cheb(M, tgt);
+
+    // --- boss stomp
+    if (d.stomp && M.spCd <= 0) {
+      const hit = this.alivePlayers().filter(p => cheb(p, M) <= d.stomp.r);
+      if (hit.length) {
+        M.spCd = d.stomp.cd;
+        this.fx({ k: 'say', mid: M.id, s: 'GRAAAH!', c: '#ff4040' });
+        this.fx({ k: 'area', x: M.x, y: M.y, r: d.stomp.r, c: '#a07040' });
+        for (const p of hit) this.hurtPlayer(p, ri(d.stomp.dmg[0], d.stomp.dmg[1]) * M.dm, false);
+      }
+    }
+    // --- attacks
+    if (M.atkCd <= 0) {
+      if (dist <= 1) {
+        M.atkCd = 2; M.dir = DIRN(Math.sign(tgt.x - M.x), Math.sign(tgt.y - M.y));
+        this.hurtPlayer(tgt, ri(d.atk[0], d.atk[1]) * M.dm, true);
+      } else if (d.ranged && dist <= d.ranged.range) {
+        M.atkCd = d.ranged.cd;
+        this.fx({ k: 'proj', x1: M.x, y1: M.y, x2: tgt.x, y2: tgt.y, c: d.ranged.color, s: 3 });
+        this.hurtPlayer(tgt, ri(d.ranged.dmg[0], d.ranged.dmg[1]) * M.dm, false);
+      }
+    }
+    // --- movement
+    if (M.stepT <= 0) {
+      const want = d.ranged ? (dist > d.ranged.range) : dist > 1;
+      if (want) {
+        const spd = d.spd * (M.slowUntil > S.time ? 0.55 : 1), m = this.map(), W = m.W;
+        const range = d.ranged ? d.ranged.range : 1;
+        const blocked = new Set(S.occ.keys());
+        let step = bfsStep(m, blocked, M.x, M.y, (x, y) => Math.max(Math.abs(x - tgt.x), Math.abs(y - tgt.y)) <= range);
+        if (!step) { // path blocked by creatures: greedy fallback
+          const dx = Math.sign(tgt.x - M.x), dy = Math.sign(tgt.y - M.y);
+          for (const [ax, ay] of [[dx, dy], [dx, 0], [0, dy]]) if ((ax || ay) && this.free(M.x + ax, M.y + ay)) { step = [M.x + ax, M.y + ay]; break; }
+        }
+        if (step) {
+          const ax = step[0] - M.x, ay = step[1] - M.y;
+          this.moveTo(M, step[0], step[1]); M.dir = DIRN(ax, ay);
+          M.stepT = (ax && ay ? 1.41 : 1) / spd;
+        } else M.stepT = 0.3;
+      }
+    }
+  },
+  hitMon(M, raw, P, o = {}) {
+    const d = MONS[M.type];
+    let dmg = Math.round(raw - (o.phys ? ri(0, d.arm) : 0));
+    if (dmg <= 0) { this.fx({ k: 'puff', x: M.x, y: M.y }); M.threat[P.id] = (M.threat[P.id] || 0) + 1; return; }
+    dmg = Math.min(dmg, M.hp);
+    M.hp -= dmg;
+    M.threat[P.id] = (M.threat[P.id] || 0) + dmg + 1;
+    this.fx({ k: 'num', x: M.x, y: M.y, v: dmg, c: o.c || '#ff3030' }); // red numbers also draw blood on the client
+    if (M.hp <= 0) this.killMon(M, P);
+  },
+  killMon(M, killer) {
+    const S = this.S, sv = this.save, d = MONS[M.type], tm = tierMul(S.tier);
+    S.monsters.splice(S.monsters.indexOf(M), 1);
+    const W = this.map().W; if (S.occ.get(M.y * W + M.x) === M) S.occ.delete(M.y * W + M.x);
+    for (const P of S.players.values()) if (P.target === M.id) P.target = null;
+    this.fx({ k: 'die', x: M.x, y: M.y, ty: M.type });
+    const exp = Math.round(d.exp * tm.exp);
+    for (const P of S.players.values()) { if (!P.char.voc) continue; P.char.exp += exp; P.char.totalExp += exp; }
+    if (killer) killer.char.kills++;
+    this.fx({ k: 'num', x: M.x, y: M.y, v: '+' + exp + ' exp', c: '#ffffff', up: 1 });
+    if (S.runStats) S.runStats.exp += exp;
+    // loot (auto-collected into the shared bag)
+    const parts = [];
+    const gold = Math.round(ri(d.gold[0], d.gold[1]) * tm.gold);
+    if (gold > 0) { sv.gold += gold; parts.push(gold + ' gold'); if (S.runStats) S.runStats.gold += gold; }
+    let gotRare = false;
+    for (const [id, ch] of d.loot) {
+      if (Math.random() < ch * (1 + 0.15 * S.tier)) { this.bagAdd(id); parts.push(ITEMS[id].name); if (S.runStats) S.runStats.items++; if (ITEMS[id].rare) gotRare = true; }
+    }
+    if (d.boss && !d.loot.some(([id]) => parts.includes(ITEMS[id].name))) {
+      const [id] = d.loot[Math.floor(Math.random() * d.loot.length)]; this.bagAdd(id); parts.push(ITEMS[id].name); gotRare = true;
+    }
+    this.log('Loot of ' + (d.boss ? d.name : 'a ' + d.name.toLowerCase()) + ': ' + (parts.length ? parts.join(', ') : 'nothing') + '.', gotRare ? '#ffb040' : '#9ad0ff');
+    this.markMeta();
+  },
+
+  // ---------------------------------------------------------- damage & healing on players
+  hurtPlayer(P, raw, melee) {
+    if (P.dead) return;
+    const C = P.char, st = P.st;
+    let d = raw;
+    if (melee && st.def) d -= ri(0, Math.floor(st.def * (C.skills.shield + 5) / 30));
+    d -= ri(Math.floor(st.arm / 2), st.arm);
+    if (P.buffs.guard > this.S.time) d *= 0.6;
+    d = Math.round(d);
+    if (d <= 0) { this.fx({ k: 'puff', x: P.x, y: P.y }); return; }
+    if (P.buffs.ward > this.S.time && P.mp > 0) {
+      const a = Math.min(Math.floor(P.mp), d); P.mp -= a; d -= a;
+      this.fx({ k: 'num', x: P.x, y: P.y, v: a, c: '#4060ff' });
+      if (d <= 0) return;
+    }
+    P.hp -= d;
+    this.fx({ k: 'num', x: P.x, y: P.y, v: d, c: '#ff3030' });
+    if (P.hp <= 0) this.killPlayer(P);
+  },
+  killPlayer(P) {
+    const S = this.S;
+    P.hp = 0; P.dead = true; P.target = null; P.char.deaths++;
+    const W = this.map().W; if (S.occ.get(P.y * W + P.x) === P) S.occ.delete(P.y * W + P.x);
+    for (const M of S.monsters) { delete M.threat[P.id]; if (M.target === P.id) M.target = null; }
+    this.fx({ k: 'pdie', x: P.x, y: P.y });
+    this.log(P.name + ' has fallen! They will return when the wave is cleared.', '#ff6060');
+  },
+  healPlayer(P, amt) {
+    if (P.dead) return;
+    const h = Math.min(Math.round(amt), Math.round(P.st.maxHp - P.hp));
+    P.hp = Math.min(P.st.maxHp, P.hp + amt);
+    this.fx({ k: 'num', x: P.x, y: P.y, v: '+' + Math.max(0, h), c: '#60ff60' });
+  },
+
+  // ---------------------------------------------------------- spells & potions
+  cast(P, id) {
+    const S = this.S, C = P.char, sp = SPELLS[id], lv = C.spells[id];
+    if (!sp || !lv || P.dead || !C.voc) return;
+    if (P.cds[id] > 0) return;
+    if (P.mp < sp.mana) return this.tell(P, 'You do not have enough mana.', '#ff9090');
+    const offensive = ['target', 'chain', 'aoeTarget', 'aoeSelf', 'taunt'].includes(sp.kind);
+    if (offensive && S.phase !== 'hunt') return this.tell(P, 'Save it for the hunt!', '#c0c0c0');
+    let M = null;
+    if (['target', 'chain', 'aoeTarget'].includes(sp.kind)) {
+      M = this.mon(P.target);
+      if (!M) return this.tell(P, 'Select a target first (click a monster or press Space).', '#ff9090');
+      if (cheb(P, M) > sp.range) return this.tell(P, 'Your target is too far away.', '#ff9090');
+    }
+    P.mp -= sp.mana; P.cds[id] = spellCd(id, lv);
+    const [lo, hi] = spellRange(id, C, lv) || [0, 0];
+    const roll = () => ri(lo, hi);
+    this.fx({ k: 'say', id: P.id, s: sp.words, c: '#ffa040' });
+    const cellsAround = (cx, cy, r) => S.monsters.filter(m => Math.max(Math.abs(m.x - cx), Math.abs(m.y - cy)) <= r);
+    switch (sp.kind) {
+      case 'heal': this.healPlayer(P, roll()); this.fx({ k: 'area', x: P.x, y: P.y, r: 0, c: sp.color }); break;
+      case 'healAlly': {
+        let best = P, br = P.hp / P.st.maxHp;
+        for (const q of this.alivePlayers()) { const r = q.hp / q.st.maxHp; if (cheb(q, P) <= sp.range && r < br) { br = r; best = q; } }
+        this.healPlayer(best, roll()); this.fx({ k: 'area', x: best.x, y: best.y, r: 0, c: sp.color });
+        if (best !== P) this.fx({ k: 'proj', x1: P.x, y1: P.y, x2: best.x, y2: best.y, c: sp.color, s: 5 });
+        break;
+      }
+      case 'massHeal':
+        this.fx({ k: 'area', x: P.x, y: P.y, r: sp.r, c: sp.color });
+        for (const q of this.alivePlayers()) if (cheb(q, P) <= sp.r) this.healPlayer(q, roll());
+        break;
+      case 'target':
+        if (sp.range > 1) this.fx({ k: 'proj', x1: P.x, y1: P.y, x2: M.x, y2: M.y, c: sp.color, s: 7 });
+        this.fx({ k: 'area', x: M.x, y: M.y, r: 0, c: sp.color });
+        this.hitMon(M, roll(), P, { phys: sp.phys, c: sp.phys ? '#ff3030' : sp.color });
+        break;
+      case 'chain': {
+        const jumps = sp.jumps + (lv >= 3 ? 1 : 0) + (lv >= 5 ? 1 : 0);
+        const hit = [M]; let last = M;
+        for (let j = 0; j < jumps; j++) {
+          const nx = S.monsters.filter(m => !hit.includes(m) && cheb(m, last) <= 3).sort((a, b) => cheb(a, last) - cheb(b, last))[0];
+          if (!nx) break; hit.push(nx); last = nx;
+        }
+        let from = P;
+        for (const m of hit) { this.fx({ k: 'proj', x1: from.x, y1: from.y, x2: m.x, y2: m.y, c: sp.color, s: 6 }); this.fx({ k: 'area', x: m.x, y: m.y, r: 0, c: sp.color }); from = m; }
+        for (const m of hit) if (S.monsters.includes(m)) this.hitMon(m, roll(), P, { phys: false, c: sp.color });
+        break;
+      }
+      case 'aoeSelf': case 'aoeTarget': {
+        const c = sp.kind === 'aoeSelf' ? P : M;
+        if (sp.kind === 'aoeTarget') this.fx({ k: 'proj', x1: P.x, y1: P.y, x2: M.x, y2: M.y, c: sp.color, s: 4 });
+        this.fx({ k: 'area', x: c.x, y: c.y, r: sp.r, c: sp.color });
+        for (const m of cellsAround(c.x, c.y, sp.r)) {
+          if (sp.slow) m.slowUntil = S.time + sp.slow;
+          this.hitMon(m, roll(), P, { phys: sp.phys, c: sp.phys ? '#ff3030' : sp.color });
+        }
+        break;
+      }
+      case 'taunt':
+        this.fx({ k: 'area', x: P.x, y: P.y, r: sp.r, c: sp.color });
+        for (const m of cellsAround(P.x, P.y, sp.r)) {
+          let top = 0; for (const k in m.threat) top = Math.max(top, m.threat[k]);
+          m.threat[P.id] = top * 1.5 + 60 * lv; m.target = P.id;
+        }
+        break;
+      case 'buff':
+        P.buffs[sp.buff] = S.time + sp.dur + (lv - 1) * (sp.durLv || 0);
+        this.fx({ k: 'area', x: P.x, y: P.y, r: 0, c: sp.color });
+        break;
+    }
+  },
+  potion(P, id) {
+    const it = ITEMS[id];
+    if (!it || !it.use || P.dead || P.potCd > 0 || !P.char.voc) return;
+    if (!this.bagTake(id)) return this.tell(P, 'The party has no ' + it.name + 's left.', '#ff9090');
+    P.potCd = 1;
+    if (it.use === 'hp') this.healPlayer(P, ri(60, 90) + P.char.level * 3);
+    else { const a = ri(50, 80) + P.char.level * 2; P.mp = Math.min(P.st.maxMp, P.mp + a); this.fx({ k: 'num', x: P.x, y: P.y, v: '+' + a, c: '#6080ff' }); }
+    this.fx({ k: 'area', x: P.x, y: P.y, r: 0, c: it.use === 'hp' ? '#ff6060' : '#6080ff' });
+    this.markMeta();
+  },
+
+  // ---------------------------------------------------------- intents from players
+  act(pid, m) {
+    const S = this.S, P = S.players.get(pid);
+    if (!P || !m) return;
+    const C = P.char, sv = this.save, lobby = S.phase === 'lobby';
+    switch (m.t) {
+      case 'dir': if (Array.isArray(m.d)) P.inDir = [clamp(m.d[0] | 0, -1, 1), clamp(m.d[1] | 0, -1, 1)]; break;
+      case 'target': P.target = this.mon(m.id) ? m.id : null; break;
+      case 'cast': this.cast(P, m.s); break;
+      case 'pot': this.potion(P, m.i); break;
+      case 'class':
+        if (!C.voc && VOCS[m.v]) {
+          const v = VOCS[m.v]; C.voc = m.v; C.equip = Object.assign({}, v.start); C.spells = { mend: 1 };
+          Object.assign(C.skills, v.startSkills);
+          this.refresh(P); P.hp = P.st.maxHp; P.mp = P.st.maxMp;
+          this.log(P.name + ' is now a ' + v.name + '.', '#a0ffa0'); this.markMeta();
+        }
+        break;
+      case 'spend': {
+        if (!lobby) return this.tell(P, 'You can only train in the temple between hunts.', '#ff9090');
+        const n = clamp(m.n | 0, 1, 100); let did = 0;
+        for (let i = 0; i < n; i++) {
+          const cost = m.s === 'level' ? levelCost(C.level) : SKILLS.includes(m.s) ? skillCost(C, m.s) : Infinity;
+          if (C.exp < cost) break;
+          C.exp -= cost; did++;
+          if (m.s === 'level') C.level++; else C.skills[m.s]++;
+        }
+        if (did) {
+          this.refresh(P); P.hp = P.st.maxHp; P.mp = P.st.maxMp;
+          if (m.s === 'level') { this.log(P.name + ' advanced to level ' + C.level + '!', '#ffffff'); this.fx({ k: 'say', id: P.id, s: 'Level ' + C.level + '!', c: '#ffffff' }); }
+          else this.tell(P, 'You advanced to ' + SKILL_NAMES[m.s] + ' ' + C.skills[m.s] + '.', '#ffffff');
+          this.markMeta();
+        }
+        break;
+      }
+      case 'learn': {
+        const sp = SPELLS[m.s];
+        if (!lobby || !sp || C.spells[m.s] || !spellAllowed(m.s, C.voc)) return;
+        if (C.level < sp.lvl) return this.tell(P, 'You need level ' + sp.lvl + ' to learn ' + sp.name + '.', '#ff9090');
+        if (sv.gold < sp.price) return this.tell(P, 'The party needs ' + sp.price + ' gold.', '#ff9090');
+        sv.gold -= sp.price; C.spells[m.s] = 1;
+        this.log(P.name + ' learned ' + sp.name + '!', '#ffe080'); this.markMeta();
+        break;
+      }
+      case 'upspell': {
+        const lv = C.spells[m.s];
+        if (!lobby || !lv || lv >= SPELL_MAX) return;
+        const cost = spellUpCost(m.s, lv);
+        if (sv.gold < cost) return this.tell(P, 'The party needs ' + cost + ' gold.', '#ff9090');
+        sv.gold -= cost; C.spells[m.s] = lv + 1;
+        this.log(P.name + "'s " + SPELLS[m.s].name + ' is now level ' + (lv + 1) + '.', '#ffe080'); this.markMeta();
+        break;
+      }
+      case 'equip': {
+        const it = ITEMS[m.i]; if (!it || !it.slot || !this.bagTake(m.i)) return;
+        const slot = it.slot;
+        if (C.equip[slot]) this.bagAdd(C.equip[slot]);
+        C.equip[slot] = m.i;
+        if (slot === 'weapon' && it.twoHand && C.equip.shield) { this.bagAdd(C.equip.shield); delete C.equip.shield; }
+        if (slot === 'shield') { const w = ITEMS[C.equip.weapon]; if (w && w.twoHand) { this.bagAdd(C.equip.weapon); delete C.equip.weapon; } }
+        this.refresh(P); this.markMeta();
+        break;
+      }
+      case 'unequip': if (C.equip[m.s]) { this.bagAdd(C.equip[m.s]); delete C.equip[m.s]; this.refresh(P); this.markMeta(); } break;
+      case 'buy': {
+        const it = ITEMS[m.i]; const n = clamp(m.n | 0, 1, 100);
+        if (!lobby || !it || !it.price || !SHOP_LIST.includes(m.i)) return;
+        if (sv.gold < it.price * n) return this.tell(P, 'Not enough gold.', '#ff9090');
+        sv.gold -= it.price * n; this.bagAdd(m.i, n); this.markMeta();
+        break;
+      }
+      case 'sell': {
+        const it = ITEMS[m.i]; if (!lobby || !it) return;
+        const n = Math.min(clamp(m.n | 0, 1, 9999), sv.bag[m.i] || 0); if (!n) return;
+        this.bagTake(m.i, n); sv.gold += it.value * n; this.markMeta();
+        break;
+      }
+      case 'sellJunk': {
+        if (!lobby) return; let g = 0;
+        for (const id in sv.bag) if (ITEMS[id] && ITEMS[id].junk) { g += ITEMS[id].value * sv.bag[id]; delete sv.bag[id]; }
+        if (g) { sv.gold += g; this.log(P.name + ' sold creature products for ' + g + ' gold.', '#ffe080'); this.markMeta(); }
+        break;
+      }
+      case 'ready': if (lobby && C.voc) P.ready = !!m.v; break;
+      case 'chat': {
+        const s = String(m.s || '').slice(0, 120).trim(); if (!s) return;
+        this.fx({ k: 'chat', id: P.id, n: P.name, s });
+        break;
+      }
+      case 'tier': if (pid === 'host' && lobby) { S.selTier = clamp(m.v | 0, 0, sv.prog.rook.maxTier); this.markMeta(); } break;
+      case 'retreat': if (pid === 'host' && S.phase === 'hunt') { this.log('The host called a retreat.', '#ffb040'); this.endRun(false); } break;
+      case 'abandon': if (pid === 'host' && lobby) { sv.run = null; this.markMeta(); } break;
+    }
+  },
+
+  // ---------------------------------------------------------- network messages
+  // Snapshots are deltas: only players/monsters whose row changed since the last send are included.
+  // Data channels are reliable & ordered, so deltas can't get lost. A full keyframe goes out on map change,
+  // when someone joins, and every 10s as a safety net.
+  // Player row: [id, name, voc, level, x, y, hp, maxHp, mp, maxMp, dir, target, dead, speed, ready, weapon, shield, buffs]
+  // Monster row: [id, type, x, y, hp, maxHp, dir, speed]
+  sendSnap() {
+    const S = this.S, r1 = v => Math.round(v * 10) / 10;
+    if (!this.prev) this.prev = { p: new Map(), m: new Map(), me: new Map(), h: '', key: -99, map: '' };
+    const pv = this.prev;
+    const full = this.forceFull || S.map !== pv.map || S.time - pv.key > 10;
+    if (full) { pv.p.clear(); pv.m.clear(); pv.me.clear(); pv.h = ''; pv.key = S.time; pv.map = S.map; this.forceFull = false; }
+    const out = { t: 's' };
+    if (full) out.f = 1;
+    const h = { ph: S.phase, mp: S.map, w: S.wave, wt: ZONES.rook.waves.length, ws: S.waveState, tm: Math.ceil(S.timer), left: S.queue.length + S.monsters.length,
+      tier: S.tier, st: S.counting ? Math.ceil(S.startT) : 0 };
+    const hk = JSON.stringify(h); if (hk !== pv.h) { pv.h = hk; out.h = h; }
+    const diff = (store, rows, key) => {
+      const changed = [], seen = new Set();
+      for (const row of rows) { const id = row[0], k = JSON.stringify(row); seen.add(id); if (store.get(id) !== k) { store.set(id, k); changed.push(row); } }
+      const gone = []; for (const id of store.keys()) if (!seen.has(id)) { store.delete(id); gone.push(id); }
+      if (changed.length) out[key] = changed;
+      if (gone.length) out['g' + key] = gone;
+    };
+    diff(pv.p, [...S.players.values()].map(P => {
+      const bf = (P.buffs.haste > S.time ? 'h' : '') + (P.buffs.guard > S.time ? 'g' : '') + (P.buffs.ward > S.time ? 'w' : '');
+      return [P.id, P.name, P.char.voc, P.char.level, P.x, P.y, Math.ceil(P.hp), P.st.maxHp, Math.floor(P.mp), P.st.maxMp, P.dir, P.target,
+        P.dead ? 1 : 0, r1(this.speedOf(P)), P.ready ? 1 : 0, P.char.equip.weapon || '', P.char.equip.shield || '', bf];
+    }), 'p');
+    diff(pv.m, S.monsters.map(M => [M.id, M.type, M.x, M.y, M.hp, M.mhp, M.dir, r1(MONS[M.type].spd * (M.slowUntil > S.time ? 0.55 : 1))]), 'm');
+    if (S.fx.length) out.fx = S.fx.splice(0);
+    // cooldowns are only interesting to the player who owns them
+    for (const P of S.players.values()) {
+      const cd = {}; for (const k in P.cds) cd[k] = r1(P.cds[k]);
+      const me = [cd, P.potCd > 0 ? r1(P.potCd) : 0], k = JSON.stringify(me);
+      const msg = pv.me.get(P.id) !== k ? Object.assign({}, out, { me }) : out;
+      pv.me.set(P.id, k);
+      if (Object.keys(msg).length === 1) continue; // nothing changed for this player
+      if (P.id === 'host') Client.applySnap(msg); else Net.sendTo(P.id, msg);
+    }
+  },
+  metaMsg() {
+    const sv = this.save, chars = {};
+    for (const P of this.S.players.values()) chars[P.name] = P.char; // only characters currently in the room
+    return { t: 'm', chars, bag: sv.bag, gold: sv.gold, prog: sv.prog, run: sv.run, sel: this.S.selTier, code: Net.code, online: Net.online, saved: this.lastSaveAt };
+  },
+};
+
+</script>
+<script>
+'use strict';
+// Peer-to-peer networking via PeerJS (WebRTC data channels; the public PeerJS broker is only used to find each other).
+// TURN relays (Metered) let players connect when a direct connection is blocked by NAT/firewalls.
+const TURN_USER = 'e6984c9fac365053cc5a9144', TURN_PASS = '219j6TLp7a0y2xXT';
+const ICE_SERVERS = [
+  { urls: 'stun:stun.l.google.com:19302' },
+  { urls: 'stun:stun.relay.metered.ca:80' },
+  { urls: 'turn:global.relay.metered.ca:80', username: TURN_USER, credential: TURN_PASS },
+  { urls: 'turn:global.relay.metered.ca:80?transport=tcp', username: TURN_USER, credential: TURN_PASS },
+  { urls: 'turn:global.relay.metered.ca:443', username: TURN_USER, credential: TURN_PASS },
+  { urls: 'turns:global.relay.metered.ca:443?transport=tcp', username: TURN_USER, credential: TURN_PASS },
+];
+const PEER_OPTS = { debug: 1, config: { iceServers: ICE_SERVERS } };
+const Net = {
+  isHost: false, online: false, peer: null, conns: new Map(), hostConn: null, code: null,
+
+  randomCode() { const A = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; let s = ''; for (let i = 0; i < 5; i++) s += A[Math.floor(Math.random() * A.length)]; return s; },
+
+  // cb(ok, errorText)
+  startHost(code, cb, retries = 2) {
+    this.isHost = true; this.code = code;
+    if (typeof Peer === 'undefined') { cb(false, 'Could not load the P2P library (offline?). Playing solo.'); return; }
+    let done = false;
+    const peer = this.peer = new Peer(PEER_PREFIX + code, PEER_OPTS);
+    const fail = (why) => { if (done) return; done = true; cb(false, why); };
+    const timer = setTimeout(() => fail('Timed out reaching the matchmaking server. Playing solo.'), 12000);
+    peer.on('open', () => { if (done) return; done = true; clearTimeout(timer); this.online = true; cb(true); });
+    peer.on('error', e => {
+      console.warn('peer error', e.type, e);
+      if (!done && e.type === 'unavailable-id' && retries > 0) { done = true; clearTimeout(timer); try { peer.destroy(); } catch (_) { } this.startHost(this.randomCode(), cb, retries - 1); return; }
+      clearTimeout(timer); fail('P2P error: ' + e.type + '. Playing solo.');
+    });
+    peer.on('disconnected', () => { setTimeout(() => { try { if (!peer.destroyed) peer.reconnect(); } catch (_) { } }, 2000); });
+    peer.on('connection', conn => {
+      conn.on('open', () => { this.conns.set(conn.peer, conn); });
+      conn.on('data', d => Host.onMsg(conn.peer, d));
+      const gone = () => { if (this.conns.get(conn.peer) === conn) { this.conns.delete(conn.peer); Host.onLeave(conn.peer); } };
+      conn.on('close', gone); conn.on('error', gone);
+    });
+  },
+
+  join(code, cb) {
+    this.isHost = false; this.code = code;
+    if (typeof Peer === 'undefined') { cb(false, 'Could not load the P2P library. Check your internet connection.'); return; }
+    let done = false;
+    const fail = (why) => { if (done) return; done = true; cb(false, why); try { this.peer.destroy(); } catch (_) { } };
+    const timer = setTimeout(() => fail('Could not reach room ' + code + '. Is the host online? (Some strict networks block P2P.)'), 15000);
+    const peer = this.peer = new Peer(PEER_OPTS);
+    peer.on('error', e => { console.warn('peer error', e.type, e); clearTimeout(timer); fail(e.type === 'peer-unavailable' ? 'Room ' + code + ' not found.' : 'P2P error: ' + e.type); });
+    peer.on('open', () => {
+      const conn = this.hostConn = peer.connect(PEER_PREFIX + code, { reliable: true, serialization: 'json' });
+      conn.on('open', () => { if (done) return; done = true; clearTimeout(timer); this.online = true; cb(true); });
+      conn.on('data', d => Client.onMsg(d));
+      conn.on('close', () => Client.onDisconnect());
+      conn.on('error', () => Client.onDisconnect());
+    });
+  },
+
+  broadcast(m) { for (const id of this.conns.keys()) this.sendTo(id, m); },
+  sendTo(id, m) {
+    const c = this.conns.get(id); if (!c || !c.open) return;
+    try { c.send(m); this.bytes += JSON.stringify(m).length; } catch (e) { console.warn(e); }
+  },
+  // upload meter (host): bytes/second sent to all friends, averaged over 2s
+  bytes: 0, meterT: 0, rate: 0,
+  meter(dt) { this.meterT += dt; if (this.meterT >= 2) { this.rate = this.bytes / this.meterT; this.bytes = 0; this.meterT = 0; } },
+  send(m) {
+    if (this.isHost) Host.act('host', m);
+    else if (this.hostConn && this.hostConn.open) this.hostConn.send(m);
+  },
+};
+
+// Host loop driven by a Web Worker timer so it keeps running when the host's tab is in the background.
+function startHostLoop() {
+  let last = performance.now();
+  const step = () => { const now = performance.now(); let dt = (now - last) / 1000; last = now; dt = Math.min(dt, 0.25); Host.tick(dt); };
+  try {
+    const src = 'setInterval(()=>postMessage(0),50)';
+    const w = new Worker(URL.createObjectURL(new Blob([src], { type: 'text/javascript' })));
+    w.onmessage = step;
+  } catch (e) { setInterval(step, 50); }
+}
+
+</script>
+<script>
+'use strict';
+// ============================================================
+// Client view state (used by host and clients alike) + canvas renderer
+// ============================================================
+const V = { myId: null, myName: '', ph: 'lobby', map: 'temple', snap: null, meta: null, ps: new Map(), ms: new Map(), fx: [], says: [], time: 0, priv: { cd: {}, pc: 0 } };
+
+const Client = {
+  onMsg(m) {
+    if (!m || typeof m !== 'object') return;
+    if (m.t === 's') this.applySnap(m);
+    else if (m.t === 'm') this.onMeta(m);
+    else if (m.t === 'welcome') { V.myId = m.id; V.myName = m.name; Main.enterGame(); }
+    else if (m.t === 'reject') { Main.status(m.reason, true); try { Net.peer.destroy(); } catch (_) { } }
+  },
+  onMeta(m) { V.meta = m; UI.onMeta(); },
+  onDisconnect() { if (Net.isHost) return; document.getElementById('overlay').hidden = false; },
+  // Applies a delta snapshot from the host (see Host.sendSnap for the row layouts).
+  applySnap(s) {
+    let mapChanged = false;
+    if (s.h) {
+      mapChanged = V.snap != null && V.map !== s.h.mp;
+      V.snap = Object.assign(V.snap || {}, s.h); V.ph = s.h.ph; V.map = s.h.mp;
+    }
+    if (!V.snap) return; // never received a keyframe yet
+    if (mapChanged) { V.ps.clear(); V.ms.clear(); V.fx = []; }
+    const upd = (store, rows, decode) => {
+      const seen = new Set();
+      for (const row of rows || []) {
+        const o = decode(row); seen.add(o.id);
+        const v = store.get(o.id);
+        if (!v) store.set(o.id, Object.assign(o, { rx: o.x, ry: o.y })); else Object.assign(v, o);
+      }
+      return seen;
+    };
+    const pSeen = upd(V.ps, s.p, r => ({ id: r[0], n: r[1], v: r[2], l: r[3], x: r[4], y: r[5], hp: r[6], mhp: r[7], mp: r[8], mmp: r[9], d: r[10], tg: r[11], dd: r[12], sp: r[13], r: r[14], w: r[15], s: r[16], bf: r[17] }));
+    const mSeen = upd(V.ms, s.m, r => ({ id: r[0], ty: r[1], x: r[2], y: r[3], hp: r[4], mhp: r[5], d: r[6], sp: r[7] }));
+    for (const id of s.gp || []) V.ps.delete(id);
+    for (const id of s.gm || []) V.ms.delete(id);
+    if (s.f) { // keyframe: anything not listed no longer exists
+      for (const id of [...V.ps.keys()]) if (!pSeen.has(id)) V.ps.delete(id);
+      for (const id of [...V.ms.keys()]) if (!mSeen.has(id)) V.ms.delete(id);
+    }
+    if (s.me) V.priv = { cd: s.me[0], pc: s.me[1] };
+    for (const f of s.fx || []) this.addFx(f);
+    UI.onSnap();
+  },
+  addFx(f) {
+    if (f.to && f.to !== V.myId) return;
+    if (f.k === 'log') return UI.log(f.s, f.c);
+    if (f.k === 'chat') { UI.log('<b>' + esc(f.n) + ':</b> ' + esc(f.s), '#f0e060', true); V.says.push({ id: f.id, s: f.n + ': ' + f.s, c: '#f0e060', t: 0, life: 4 }); return; }
+    if (f.k === 'say') { V.says.push({ id: f.id, mid: f.mid, s: f.s, c: f.c, t: 0, life: 2 }); return; }
+    if (f.k === 'ban') return UI.banner(f.s, f.sub);
+    f.t = 0;
+    f.life = { num: 1.1, proj: 0.22, area: 0.5, puff: 0.4, blood: 1.2, die: 6, pdie: 8 }[f.k] || 1;
+    if (f.k === 'num') { // stack numbers on the same tile
+      const same = V.fx.filter(o => o.k === 'num' && o.x === f.x && o.y === f.y && o.t < 0.3).length; f.off = same * 9;
+      if (f.c === '#ff3030') V.fx.push({ k: 'blood', x: f.x, y: f.y, t: 0, life: 1.2 }); // physical hits bleed
+    }
+    V.fx.push(f);
+  },
+};
+const me = () => V.ps.get(V.myId);
+const myChar = () => V.meta && V.meta.chars[V.myName];
+
+const R = {
+  cv: null, ctx: null, scale: 1, ox: 0, oy: 0,
+  init() {
+    this.cv = document.getElementById('cv'); this.ctx = this.cv.getContext('2d');
+    addEventListener('resize', () => this.resize()); this.resize();
+    let last = performance.now();
+    const loop = (now) => { const dt = Math.min(0.1, (now - last) / 1000); last = now; V.time += dt; this.update(dt); this.draw(); requestAnimationFrame(loop); };
+    requestAnimationFrame(loop);
+  },
+  resize() {
+    const host = this.cv.parentElement, dpr = window.devicePixelRatio || 1;
+    this.cv.width = Math.floor(host.clientWidth * dpr); this.cv.height = Math.floor(host.clientHeight * dpr);
+    this.cv.style.width = host.clientWidth + 'px'; this.cv.style.height = host.clientHeight + 'px';
+  },
+  fit() {
+    const m = MAPS[V.map]; if (!m) return;
+    const dpr = window.devicePixelRatio || 1, cw = this.cv.width, top = 34 * dpr;
+    const bottom = (document.getElementById('bottom').offsetHeight + 4) * dpr, ch = Math.max(200, this.cv.height - top - bottom);
+    const s = Math.min(cw / (m.W * T), ch / (m.H * T));
+    this.scale = s >= 1 ? Math.floor(s * 4) / 4 : s;
+    this.ox = Math.round((cw - m.W * T * this.scale) / 2); this.oy = Math.round(top + (ch - m.H * T * this.scale) / 2);
+  },
+  toWorld(cx, cy) { const dpr = window.devicePixelRatio || 1; return [((cx * dpr) - this.ox) / this.scale, ((cy * dpr) - this.oy) / this.scale]; },
+  update(dt) {
+    for (const store of [V.ps, V.ms]) for (const c of store.values()) {
+      const dx = c.x - c.rx, dy = c.y - c.ry, d = Math.hypot(dx, dy);
+      if (d > 3) { c.rx = c.x; c.ry = c.y; c.moving = false; continue; }
+      const sp = (c.sp || 3) * 1.15 * dt;
+      if (d <= sp) { c.rx = c.x; c.ry = c.y; c.moving = false; } else { c.rx += dx / d * sp; c.ry += dy / d * sp; c.moving = true; }
+    }
+    for (const f of V.fx) f.t += dt;
+    V.fx = V.fx.filter(f => f.t < f.life);
+    for (const s of V.says) s.t += dt;
+    V.says = V.says.filter(s => s.t < s.life);
+  },
+  draw() {
+    const x = this.ctx, m = MAPS[V.map];
+    x.setTransform(1, 0, 0, 1, 0, 0); x.fillStyle = '#0b0b0d'; x.fillRect(0, 0, this.cv.width, this.cv.height);
+    if (!m || !V.snap) return;
+    this.fit(); x.imageSmoothingEnabled = false;
+    x.setTransform(this.scale, 0, 0, this.scale, this.ox, this.oy);
+    // ---- floor
+    for (let yy = 0; yy < m.H; yy++) for (let xx = 0; xx < m.W; xx++) {
+      const i = yy * m.W + xx, set = TILES[m.floor[i]];
+      x.drawImage(set[m.fv[i] % set.length], xx * T, yy * T);
+    }
+    // ---- ground effects (blood, corpses)
+    for (const f of V.fx) {
+      if (f.k === 'blood') { x.globalAlpha = 1 - f.t / f.life; x.fillStyle = '#a01010'; x.fillRect(f.x * T + 10, f.y * T + 16, 8, 5); x.fillRect(f.x * T + 16, f.y * T + 12, 5, 4); x.globalAlpha = 1; }
+      if (f.k === 'die') {
+        const s = MSPR[f.ty]; if (!s) continue;
+        x.globalAlpha = Math.min(1, (f.life - f.t) / 1.5);
+        x.fillStyle = '#7a0a0a'; x.beginPath(); x.ellipse(f.x * T + 14, f.y * T + 22, 12, 6, 0, 0, 7); x.fill();
+        x.save(); x.translate(f.x * T + 16, f.y * T + 16); x.rotate(Math.PI / 2); const w = s.img.width;
+        x.drawImage(s.dead, -w / 2 - 6, -w / 2 + 4, w, w); x.restore(); x.globalAlpha = 1;
+      }
+      if (f.k === 'pdie') {
+        x.globalAlpha = Math.min(1, (f.life - f.t) / 2);
+        x.fillStyle = '#d0d0d0'; x.fillRect(f.x * T + 12, f.y * T + 6, 6, 20); x.fillRect(f.x * T + 6, f.y * T + 11, 18, 5);
+        x.strokeStyle = '#202020'; x.strokeRect(f.x * T + 12, f.y * T + 6, 6, 20); x.globalAlpha = 1;
+      }
+    }
+    // ---- target marker (drawn on the floor of the target)
+    const P = me();
+    if (P && P.tg != null) { const t = V.ms.get(P.tg); if (t) { x.strokeStyle = '#ff2020'; x.lineWidth = 2; x.strokeRect(t.rx * T - 7, t.ry * T - 7, 31, 31); } }
+    // ---- rows: objects then creatures (classic up-left elevation of 8px)
+    const rows = Array.from({ length: m.H + 2 }, () => []);
+    for (const c of V.ps.values()) rows[clamp(Math.round(c.ry), 0, m.H + 1)].push(['p', c]);
+    for (const c of V.ms.values()) rows[clamp(Math.round(c.ry), 0, m.H + 1)].push(['m', c]);
+    for (let yy = 0; yy < m.H; yy++) {
+      for (let xx = 0; xx < m.W; xx++) {
+        const o = m.obj[yy * m.W + xx]; if (!o) continue;
+        const px = xx * T, py = yy * T;
+        if (o === 'wall') x.drawImage(TILES.wall, px - 8, py - 8);
+        else if (o === 'tree') x.drawImage(TILES.tree, px - 30, py - 34);
+        else if (o === 'rock') x.drawImage(TILES.rock, px - 6, py - 8);
+        else if (o === 'bush') x.drawImage(TILES.bush, px - 6, py - 8);
+        else if (o === 'pillar') x.drawImage(TILES.pillar, px - 6, py - 40);
+        else if (o === 'altar') x.drawImage(TILES.altar, px - 6, py - 8);
+      }
+      if (V.map === 'temple') for (const [tx, ty] of m.torches) if (ty === yy) this.torch(tx * T + 8, ty * T - 2);
+      rows[yy].sort((a, b) => a[1].rx - b[1].rx);
+      for (const [k, c] of rows[yy]) k === 'p' ? this.drawPlayer(c) : this.drawMon(c);
+    }
+    // ---- effects on top
+    for (const f of V.fx) {
+      const p = f.t / f.life;
+      if (f.k === 'proj') {
+        const fx = f.x1 + (f.x2 - f.x1) * p, fy = f.y1 + (f.y2 - f.y1) * p, s = f.s || 4;
+        x.fillStyle = '#000'; x.fillRect(fx * T + 8 - s / 2 - 1, fy * T + 8 - s / 2 - 1, s + 2, s + 2);
+        x.fillStyle = f.c; x.fillRect(fx * T + 8 - s / 2, fy * T + 8 - s / 2, s, s);
+      } else if (f.k === 'area') {
+        x.globalAlpha = 0.55 * (1 - p);
+        for (let dy = -f.r; dy <= f.r; dy++) for (let dx = -f.r; dx <= f.r; dx++) {
+          const cx = (f.x + dx) * T, cy = (f.y + dy) * T;
+          x.fillStyle = f.c; x.fillRect(cx + 2, cy + 2, 28, 28);
+          x.fillStyle = '#ffffff';
+          for (let k = 0; k < 4; k++) { const a = (k * 1.7 + dx * 3 + dy * 5 + p * 6); x.fillRect(cx + 14 + Math.cos(a) * 10 * p, cy + 14 + Math.sin(a) * 10 * p, 3, 3); }
+        }
+        x.globalAlpha = 1;
+      } else if (f.k === 'puff') {
+        x.globalAlpha = 1 - p; x.fillStyle = '#a0c8ff';
+        for (let k = 0; k < 5; k++) { const a = k * 1.256; x.fillRect(f.x * T + 6 + Math.cos(a) * 8 * (0.5 + p), f.y * T + 6 + Math.sin(a) * 8 * (0.5 + p), 3, 3); }
+        x.globalAlpha = 1;
+      }
+    }
+    // ---- names, bars, floating text
+    x.textAlign = 'center'; x.textBaseline = 'alphabetic';
+    for (const c of V.ms.values()) this.nameBar(c.rx * T + 8, c.ry * T - 8 - (MSPR[c.ty] && MSPR[c.ty].sc === 3 ? 16 : 0), MONS[c.ty].name, c.hp / c.mhp, false);
+    for (const c of V.ps.values()) if (!c.dd && c.v) this.nameBar(c.rx * T + 8, c.ry * T - 8, c.n, c.hp / c.mhp, c.id === V.myId, c.mp / Math.max(1, c.mmp));
+    for (const f of V.fx) if (f.k === 'num') {
+      const p = f.t / f.life;
+      x.globalAlpha = p > 0.7 ? (1 - p) / 0.3 : 1;
+      this.text(String(f.v), f.x * T + 16, f.y * T + 4 - p * 22 - (f.off || 0), f.c, f.up ? 9 : 11);
+      x.globalAlpha = 1;
+    }
+    for (const s of V.says) {
+      const c = s.mid != null ? V.ms.get(s.mid) : V.ps.get(s.id); if (!c) continue;
+      this.text(s.s, c.rx * T + 8, c.ry * T - 26 - (s.mid != null && MSPR[c.ty] && MSPR[c.ty].sc === 3 ? 16 : 0), s.c, 10);
+    }
+  },
+  torch(px, py) {
+    const x = this.ctx, f = Math.sin(V.time * 14 + px) * 1.5;
+    x.fillStyle = '#5a3a1a'; x.fillRect(px + 6, py + 6, 4, 10);
+    x.fillStyle = 'rgba(255,170,60,0.15)'; x.beginPath(); x.arc(px + 8, py + 4, 16 + f, 0, 7); x.fill();
+    x.fillStyle = '#ff8020'; x.fillRect(px + 4, py - 2 + f / 2, 8, 8); x.fillStyle = '#ffe060'; x.fillRect(px + 6, py + 1, 4, 5);
+  },
+  drawPlayer(c) {
+    if (!c.v) return;
+    const spr = playerSprite(c.v, c.w, c.s), x = this.ctx;
+    const bob = c.moving ? (Math.floor(V.time * 8) % 2) : 0;
+    const px = c.rx * T - 9, py = c.ry * T - 9 - bob;
+    x.save();
+    if (c.dd) x.globalAlpha = 0.35;
+    if (c.d === 'w') { x.translate(px + 34, py); x.scale(-1, 1); x.drawImage(c.dd ? spr.dead : spr.img, 0, 0); }
+    else x.drawImage(c.dd ? spr.dead : spr.img, px, py);
+    x.restore();
+    const bf = c.bf || '';
+    if (bf.includes('h')) { x.fillStyle = 'rgba(255,255,255,0.5)'; x.fillRect(c.rx * T - 12, c.ry * T + 10 + bob, 4, 2); x.fillRect(c.rx * T - 14, c.ry * T + 16, 5, 2); }
+    if (bf.includes('g') || bf.includes('w')) { x.strokeStyle = bf.includes('g') ? 'rgba(200,210,230,0.8)' : 'rgba(80,120,255,0.8)'; x.lineWidth = 1.5; x.beginPath(); x.arc(c.rx * T + 8, c.ry * T + 8, 17, 0, 7); x.stroke(); }
+  },
+  drawMon(c) {
+    const s = MSPR[c.ty]; if (!s) return;
+    const x = this.ctx, bob = c.moving ? (Math.floor(V.time * 7) % 2) : 0;
+    const big = s.sc === 3 ? 16 : 0;
+    const px = c.rx * T - 9 - big, py = c.ry * T - 9 - big - bob;
+    if (c.d === 'w') { x.save(); x.translate(px + s.img.width, py); x.scale(-1, 1); x.drawImage(s.img, 0, 0); x.restore(); }
+    else x.drawImage(s.img, px, py);
+  },
+  hpCol(r) { return r > 0.75 ? '#00c000' : r > 0.5 ? '#60c000' : r > 0.25 ? '#c0c000' : r > 0.1 ? '#c03000' : '#c00000'; },
+  nameBar(cx, top, name, r, mine, mr) {
+    const x = this.ctx, col = this.hpCol(r);
+    this.text(name, cx, top - 6, col, 9);
+    x.fillStyle = '#000'; x.fillRect(cx - 14, top - 4, 28, 4);
+    x.fillStyle = col; x.fillRect(cx - 13, top - 3, Math.max(0, 26 * r), 2);
+    if (mine && mr != null) { x.fillStyle = '#000'; x.fillRect(cx - 14, top - 1, 28, 3); x.fillStyle = '#3a60ff'; x.fillRect(cx - 13, top, Math.max(0, 26 * mr), 1); }
+  },
+  text(s, cx, y, col, size) {
+    const x = this.ctx;
+    x.font = 'bold ' + size + 'px Verdana, sans-serif'; x.textAlign = 'center';
+    x.lineWidth = 2.5; x.strokeStyle = '#000'; x.lineJoin = 'round'; x.strokeText(s, cx, y);
+    x.fillStyle = col; x.fillText(s, cx, y);
+  },
+  pick(cx, cy) { // monster under the mouse (sprites are drawn up-left by 8px)
+    const [wx, wy] = this.toWorld(cx, cy); let best = null, bd = 22;
+    for (const c of V.ms.values()) { const big = MSPR[c.ty] && MSPR[c.ty].sc === 3 ? 16 : 0; const d = Math.hypot(wx - (c.rx * T + 8 - big / 2), wy - (c.ry * T + 8 - big / 2)); if (d < bd + big) { bd = d; best = c; } }
+    return best;
+  },
+};
+
+</script>
+<script>
+'use strict';
+// ============================================================
+// DOM user interface: side panel, hotbar, chat, panels, input
+// ============================================================
+const $ = id => document.getElementById(id);
+const UI = {
+  tab: null, sideT: 0, keys: new Set(), lastDir: '0,0', hotbar: [], banT: null, classShown: false,
+
+  init() {
+    // ---- clicks on anything with data-a send an action
+    document.addEventListener('click', e => {
+      const el = e.target.closest('[data-a]'); if (!el) return;
+      const a = el.dataset.a, v = el.dataset.v, n = +(el.dataset.n || 1);
+      if (a === 'tab') return this.open(v);
+      if (a === 'close') return this.close();
+      if (a === 'cast') return Net.send({ t: 'cast', s: v });
+      if (a === 'pot') return Net.send({ t: 'pot', i: v });
+      if (a === 'ready') return Net.send({ t: 'ready', v: !(me() && me().r) });
+      if (a === 'class') { Net.send({ t: 'class', v }); $('classSel').hidden = true; return; }
+      if (a === 'copy') { navigator.clipboard && navigator.clipboard.writeText(V.meta.code); this.log('Room code copied: ' + V.meta.code, '#a0ffa0'); return; }
+      const msg = { t: a, n };
+      if (a === 'spend' || a === 'learn' || a === 'upspell' || a === 'unequip') msg.s = v;
+      else if (a === 'tier') msg.v = +v;
+      else msg.i = v;
+      Net.send(msg);
+    });
+    $('cv').addEventListener('mousedown', e => {
+      if (e.button !== 0) return;
+      const m = R.pick(e.offsetX, e.offsetY);
+      Net.send({ t: 'target', id: m ? m.id : null });
+    });
+    $('cv').addEventListener('contextmenu', e => e.preventDefault());
+    addEventListener('keydown', e => this.key(e, true));
+    addEventListener('keyup', e => this.key(e, false));
+    addEventListener('blur', () => { this.keys.clear(); this.sendDir(); });
+    $('chatIn').addEventListener('keydown', e => {
+      if (e.key === 'Enter') { const s = e.target.value.trim(); if (s) Net.send({ t: 'chat', s }); e.target.value = ''; e.target.blur(); e.stopPropagation(); }
+      else if (e.key === 'Escape') { e.target.blur(); e.stopPropagation(); }
+    });
+    $('panel').addEventListener('mousedown', e => { if (e.target === $('panel')) this.close(); });
+    this.buildClassSel();
+  },
+
+  key(e, down) {
+    if (document.activeElement && document.activeElement.tagName === 'INPUT') return;
+    if ($('app').hidden) return;
+    const k = e.key.toLowerCase();
+    const mv = { w: 'u', arrowup: 'u', s: 'd', arrowdown: 'd', a: 'l', arrowleft: 'l', d: 'r', arrowright: 'r' }[k];
+    if (mv) { e.preventDefault(); down ? this.keys.add(mv) : this.keys.delete(mv); this.sendDir(); return; }
+    if (!down) return;
+    if (k === 'enter') { e.preventDefault(); $('chatIn').focus(); return; }
+    if (k === 'escape') { if (this.tab) this.close(); else Net.send({ t: 'target', id: null }); return; }
+    if (k === ' ') { e.preventDefault(); this.cycleTarget(); return; }
+    if (/^[1-9]$/.test(k)) { const id = this.hotbar[+k - 1]; if (id) Net.send({ t: 'cast', s: id }); return; }
+    if (k === 'q') return Net.send({ t: 'pot', i: 'health_potion' });
+    if (k === 'e') return Net.send({ t: 'pot', i: 'mana_potion' });
+    if (k === 'c') return this.toggle('char');
+    if (k === 'b' || k === 'i') return this.toggle('bag');
+    if (k === 'k') return this.toggle('spells');
+    if (k === 'h') return this.toggle('hunt');
+    if (k === 'r' && V.ph === 'lobby') return Net.send({ t: 'ready', v: !(me() && me().r) });
+  },
+  sendDir() {
+    const k = this.keys, dx = (k.has('r') ? 1 : 0) - (k.has('l') ? 1 : 0), dy = (k.has('d') ? 1 : 0) - (k.has('u') ? 1 : 0);
+    const s = dx + ',' + dy; if (s === this.lastDir) return; this.lastDir = s;
+    Net.send({ t: 'dir', d: [dx, dy] });
+  },
+  cycleTarget() {
+    const P = me(); if (!P) return;
+    const list = [...V.ms.values()].sort((a, b) => Math.hypot(a.x - P.x, a.y - P.y) - Math.hypot(b.x - P.x, b.y - P.y));
+    if (!list.length) return;
+    const i = list.findIndex(m => m.id === P.tg);
+    const next = i < 0 || i + 1 >= Math.min(list.length, 4) ? list[0] : list[i + 1];
+    Net.send({ t: 'target', id: next.id });
+  },
+
+  // ---------------------------------------------------------- log & banner
+  log(s, c = '#ddd', html = false) {
+    const d = document.createElement('div'); d.style.color = c;
+    const t = new Date(); const ts = String(t.getHours()).padStart(2, '0') + ':' + String(t.getMinutes()).padStart(2, '0');
+    d.innerHTML = '<span class="ts">' + ts + '</span> ' + (html ? s : esc(s));
+    const L = $('log'); L.appendChild(d); while (L.children.length > 150) L.firstChild.remove(); L.scrollTop = L.scrollHeight;
+  },
+  banner(s, sub) {
+    const b = $('banner'); b.innerHTML = '<div>' + esc(s) + '</div>' + (sub ? '<small>' + esc(sub) + '</small>' : '');
+    b.classList.remove('show'); void b.offsetWidth; b.classList.add('show');
+    clearTimeout(this.banT); this.banT = setTimeout(() => b.classList.remove('show'), 3200);
+  },
+
+  // ---------------------------------------------------------- per-snapshot refresh (throttled)
+  onSnap() {
+    const now = performance.now(); if (now - this.sideT < 150) return; this.sideT = now;
+    this.renderStat(); this.renderParty(); this.renderTop(); this.renderCtl(); this.updateHotbarCd();
+  },
+  onMeta() {
+    this.renderStat(); this.renderEquip(); this.renderHotbar(); this.renderCtl();
+    if (this.tab) this.renderPanel();
+    const C = myChar();
+    if (C && !C.voc && !this.classShown) { this.classShown = true; $('classSel').hidden = false; }
+    if (C && C.voc) { $('classSel').hidden = true; }
+  },
+  bar(cls, v, m) { const r = m ? clamp(v / m, 0, 1) : 0; return '<div class="bar ' + cls + '"><i style="width:' + (r * 100).toFixed(1) + '%"></i><span>' + v + ' / ' + m + '</span></div>'; },
+  renderStat() {
+    const P = me(), C = myChar(); if (!P || !C) return;
+    const voc = C.voc ? VOCS[C.voc].name : 'Choose a class';
+    $('sStat').innerHTML = '<div class="nm">' + esc(C.name) + '</div><div class="sub">' + voc + ' · Level ' + C.level + '</div>' +
+      this.bar('hp', P.hp, P.mhp) + this.bar('mp', P.mp, P.mmp) +
+      '<div class="kv"><span>Exp to spend</span><b class="' + (C.exp > 0 ? 'glow' : '') + '">' + C.exp.toLocaleString() + '</b></div>' +
+      '<div class="kv"><span><img src="' + ICON.gold + '" class="ico16"> Party gold</span><b>' + V.meta.gold.toLocaleString() + '</b></div>';
+  },
+  renderEquip() {
+    const C = myChar(); if (!C) return;
+    const layout = ['neck', 'head', null, 'weapon', 'body', 'shield', 'ring', 'legs', null, null, 'feet', null];
+    $('sEquip').innerHTML = '<div class="eq">' + layout.map(s => {
+      if (!s) return '<div class="slot empty"></div>';
+      const id = C.equip[s];
+      return id ? '<div class="slot" data-a="unequip" data-v="' + s + '" title="' + esc(ITEMS[id].name + ' — ' + itemDesc(ITEMS[id]) + ' (click to put in bag)') + '"><img src="' + ICON[id] + '"></div>'
+        : '<div class="slot" title="' + SLOT_NAMES[s] + '"><span>' + SLOT_NAMES[s] + '</span></div>';
+    }).join('') + '</div>';
+  },
+  renderParty() {
+    const list = [...V.ps.values()];
+    $('sParty').innerHTML = list.map(p => {
+      const r = p.mhp ? p.hp / p.mhp : 0;
+      return '<div class="pm' + (p.id === V.myId ? ' me' : '') + '"><div class="pn">' + (p.dd ? '☠ ' : '') + esc(p.n) +
+        ' <small>' + (p.v ? VOCS[p.v].name + ' ' + p.l : '…choosing class') + '</small>' + (V.ph === 'lobby' ? (p.r ? '<span class="rdy">READY</span>' : '<span class="nrdy">not ready</span>') : '') + '</div>' +
+        '<div class="mini"><i style="width:' + (r * 100) + '%;background:' + R.hpCol(r) + '"></i></div></div>';
+    }).join('') + '<div class="hint">' + list.length + '/' + MAX_PLAYERS + ' in room</div>';
+  },
+  renderTop() {
+    const s = V.snap; if (!s) return;
+    let h = '';
+    if (s.ph === 'lobby') {
+      const ps = [...V.ps.values()], rd = ps.filter(p => p.r).length;
+      h = '<b>The Temple</b> · train, shop and get ready · ' + rd + '/' + ps.length + ' ready' + (s.st ? ' · <span class="glow">Hunt starts in ' + s.st + '…</span>' : '');
+    } else if (s.ph === 'hunt') {
+      h = '<b>Rookguard</b>' + (s.tier ? ' · Tier ' + s.tier : '') + ' · Wave ' + Math.max(1, s.w) + '/' + s.wt + ' · ' +
+        (s.ws === 'break' ? '<span class="glow">Next wave in ' + s.tm + 's</span>' : 'Monsters left: ' + s.left);
+    } else h = '<b>Returning to the temple…</b>';
+    $('topbar').innerHTML = h;
+  },
+  renderCtl() {
+    const P = me(); if (!P || !V.meta) return;
+    let h = '';
+    if (V.ph === 'lobby') h += '<button class="big ' + (P.r ? 'on' : '') + '" data-a="ready">' + (P.r ? '✔ Ready!' : 'Ready (R)') + '</button>';
+    h += '<div class="btns"><button data-a="tab" data-v="char">Character (C)</button><button data-a="tab" data-v="spells">Spells (K)</button>' +
+      '<button data-a="tab" data-v="bag">Bag (B)</button><button data-a="tab" data-v="shop">Shop</button><button data-a="tab" data-v="hunt">Hunts (H)</button></div>';
+    if (Net.isHost && V.ph === 'hunt') h += '<button data-a="retreat" class="warn">Retreat to temple</button>';
+    h += '<div class="room">' + (V.meta.online ? 'Room code: <b data-a="copy" title="click to copy">' + esc(V.meta.code) + '</b>' : '<i>Offline / solo</i>') +
+      (Net.isHost ? '<br><small>You are the host · autosave every 10s' + (V.meta.saved ? ' · last ' + new Date(V.meta.saved).toLocaleTimeString() : '') + '</small>' +
+        (Net.conns.size ? '<br><small title="Data the game sends to all friends. Only traffic that goes through the TURN relay counts toward your relay quota.">Upload: ' +
+          (Net.rate / 1024).toFixed(1) + ' KB/s (≈' + Math.round(Net.rate * 3600 / 1048576) + ' MB/h)</small>' : '')
+        : '<br><small>Connected to host</small>') + '</div>';
+    if (h !== this._ctl) { this._ctl = h; $('sCtl').innerHTML = h; }
+  },
+  renderHotbar() {
+    const C = myChar(); if (!C || !C.voc) { $('hotbar').innerHTML = ''; return; }
+    this.hotbar = Object.keys(SPELLS).filter(id => C.spells[id]).sort((a, b) => SPELLS[a].lvl - SPELLS[b].lvl);
+    const bag = V.meta.bag;
+    $('hotbar').innerHTML = this.hotbar.map((id, i) => '<div class="hk" data-a="cast" data-v="' + id + '" title="' + esc(SPELLS[id].name + ' (lv ' + C.spells[id] + ') — ' + SPELLS[id].mana + ' mana — ' + SPELLS[id].desc) + '">' +
+      '<img src="' + SPELL_ICON[id] + '"><i class="cd" id="cd_' + id + '"></i><b>' + (i + 1) + '</b></div>').join('') +
+      '<div class="sep"></div>' +
+      ['health_potion', 'mana_potion'].map((id, i) => '<div class="hk" data-a="pot" data-v="' + id + '" title="' + ITEMS[id].name + ' (shared bag)"><img src="' + ICON[id] + '"><i class="cd" id="cd_' + id + '"></i><b>' + (i ? 'E' : 'Q') + '</b><em>' + (bag[id] || 0) + '</em></div>').join('');
+  },
+  updateHotbarCd() {
+    const P = me(), C = myChar(); if (!P || !C) return;
+    for (const id of this.hotbar) {
+      const el = $('cd_' + id); if (!el) continue;
+      const rem = V.priv.cd[id] || 0, max = spellCd(id, C.spells[id] || 1);
+      el.style.height = (rem > 0 ? clamp(rem / max, 0, 1) * 100 : 0) + '%';
+      el.parentElement.classList.toggle('nomana', P.mp < SPELLS[id].mana);
+    }
+    for (const id of ['health_potion', 'mana_potion']) { const el = $('cd_' + id); if (el) el.style.height = (V.priv.pc > 0 ? V.priv.pc * 100 : 0) + '%'; }
+  },
+
+  // ---------------------------------------------------------- panels
+  open(tab) { this.tab = tab; $('panel').hidden = false; this.renderPanel(); },
+  close() { this.tab = null; $('panel').hidden = true; },
+  toggle(tab) { this.tab === tab ? this.close() : this.open(tab); },
+  renderPanel() {
+    const C = myChar(); if (!C || !V.meta) return;
+    const tabs = { char: 'Character', spells: 'Spells', bag: 'Equipment & Bag', shop: 'Shop', hunt: 'Hunts' };
+    $('pTabs').innerHTML = Object.keys(tabs).map(k => '<button data-a="tab" data-v="' + k + '" class="' + (k === this.tab ? 'on' : '') + '">' + tabs[k] + '</button>').join('');
+    const lobby = V.ph === 'lobby';
+    const note = lobby ? '' : '<div class="note">You are on a hunt — training, spell shopping and the shop open again back in the temple.</div>';
+    let h = '';
+    const body = $('pBody'), scroll = body.scrollTop;
+    if (!C.voc) h = '<p>Choose a class first.</p>';
+    else if (this.tab === 'char') h = note + this.pChar(C, lobby);
+    else if (this.tab === 'spells') h = note + this.pSpells(C, lobby);
+    else if (this.tab === 'bag') h = this.pBag(C);
+    else if (this.tab === 'shop') h = note + this.pShop(lobby);
+    else if (this.tab === 'hunt') h = this.pHunt();
+    body.innerHTML = h; body.scrollTop = scroll;
+  },
+  pChar(C, lobby) {
+    const st = cstats(C), [a, b] = autoDmgRange(C), w = ITEMS[C.equip.weapon];
+    const row = (label, val, cost, key) => '<tr><td>' + label + '</td><td class="val">' + val + '</td><td class="cost">' + cost.toLocaleString() + ' exp</td><td>' +
+      '<button ' + (!lobby || C.exp < cost ? 'disabled' : '') + ' data-a="spend" data-v="' + key + '">+1</button>' +
+      '<button ' + (!lobby || C.exp < cost ? 'disabled' : '') + ' data-a="spend" data-v="' + key + '" data-n="10">+10</button></td></tr>';
+    let h = '<div class="cols"><div><h3>' + esc(C.name) + ' the ' + VOCS[C.voc].name + '</h3>' +
+      '<div class="kv"><span>Exp to spend</span><b class="glow">' + C.exp.toLocaleString() + '</b></div>' +
+      '<div class="kv"><span>Total exp earned</span><b>' + C.totalExp.toLocaleString() + '</b></div>' +
+      '<div class="kv"><span>Kills / deaths</span><b>' + C.kills + ' / ' + C.deaths + '</b></div>' +
+      '<table class="tr"><tr><th>Advance</th><th></th><th>Cost</th><th></th></tr>' + row('<b>Level</b>', C.level, levelCost(C.level), 'level');
+    for (const s of SKILLS) h += row(SKILL_NAMES[s], C.skills[s], skillCost(C, s), s);
+    h += '</table><p class="hint">Exp from every kill is shared by the whole party. Spend it on levels (HP, mana, speed, new spells) or train skills. ' +
+      VOCS[C.voc].name + 's train ' + Object.keys(VOCS[C.voc].mult).filter(k => VOCS[C.voc].mult[k] === 1).map(k => SKILL_NAMES[k]).join(', ') + ' cheapest.</p></div>';
+    h += '<div><h3>Stats</h3>' +
+      [['Health', st.maxHp], ['Mana', st.maxMp], ['Armor', st.arm], ['Shield defense', st.def], ['Speed', st.speed.toFixed(2) + ' sqm/s'],
+       ['Health regen', st.hpR.toFixed(1) + '/s'], ['Mana regen', st.mpR.toFixed(1) + '/s'],
+       ['Auto attack', a + '-' + b + ' every ' + ATK_SPEED + 's'], ['Attack range', weaponRange(w) + ' sqm'],
+       ['Weapon', w ? w.name + ' (' + ({ sword: 'Sword', axe: 'Axe', club: 'Club', dist: 'Distance', wand: 'Magic' }[w.kind]) + ')' : 'Fists (Club)']]
+        .map(([k, v]) => '<div class="kv"><span>' + k + '</span><b>' + v + '</b></div>').join('') +
+      '<p class="hint">Melee damage uses the skill matching your weapon (sword/axe/club), bows & spears use Distance, wands & rods scale with Magic Level. Shielding reduces melee hits when a shield is equipped.</p></div></div>';
+    return h;
+  },
+  pSpells(C, lobby) {
+    const gold = V.meta.gold;
+    const ids = Object.keys(SPELLS).filter(id => spellAllowed(id, C.voc)).sort((a, b) => SPELLS[a].lvl - SPELLS[b].lvl);
+    return '<p class="hint">Spells are bought and upgraded with <b>party gold</b>. Each spell level: +15% power, −6% cooldown. Hotkeys 1-9 follow the order below.</p>' +
+      ids.map(id => {
+        const s = SPELLS[id], lv = C.spells[id] || 0, rng2 = spellRange(id, C, Math.max(1, lv));
+        let btn;
+        if (!lv) btn = C.level < s.lvl ? '<button disabled>Needs level ' + s.lvl + '</button>' : '<button ' + (!lobby || gold < s.price ? 'disabled' : '') + ' data-a="learn" data-v="' + id + '">Learn · ' + s.price + 'g</button>';
+        else if (lv >= SPELL_MAX) btn = '<button disabled>Max level</button>';
+        else { const c = spellUpCost(id, lv); btn = '<button ' + (!lobby || gold < c ? 'disabled' : '') + ' data-a="upspell" data-v="' + id + '">Upgrade to ' + (lv + 1) + ' · ' + c + 'g</button>'; }
+        const eff = rng2 ? (s.kind.includes('eal') ? 'Heals ' : 'Damage ') + rng2[0] + '-' + rng2[1] : s.dur ? 'Duration ' + (s.dur + (Math.max(1, lv) - 1) * (s.durLv || 0)) + 's' : '';
+        return '<div class="spell' + (lv ? ' known' : '') + '"><img src="' + SPELL_ICON[id] + '"><div class="sd"><b>' + s.name + '</b> ' + (lv ? '<span class="lv">Lv ' + lv + '/' + SPELL_MAX + '</span>' : '<span class="lv dim">not learned · req. level ' + s.lvl + '</span>') +
+          '<div>' + s.desc + '</div><small>' + s.mana + ' mana · ' + spellCd(id, Math.max(1, lv)).toFixed(1) + 's cooldown' + (s.range ? ' · range ' + s.range : '') + (eff ? ' · ' + eff : '') + '</small></div>' + btn + '</div>';
+      }).join('');
+  },
+  itemCell(id, n, act, extra = '') {
+    const it = ITEMS[id];
+    return '<div class="cell' + (it.rare ? ' rare' : '') + '" ' + (act ? 'data-a="' + act + '" data-v="' + id + '"' : '') + ' title="' + esc(it.name + ' — ' + itemDesc(it) + ' · sells for ' + it.value + 'g' + extra) + '"><img src="' + ICON[id] + '">' + (n > 1 ? '<em>' + n + '</em>' : '') + '</div>';
+  },
+  pBag(C) {
+    const bag = V.meta.bag, ids = Object.keys(bag).sort((a, b) => (ITEMS[a].junk ? 1 : 0) - (ITEMS[b].junk ? 1 : 0) || ITEMS[b].value - ITEMS[a].value);
+    let h = '<div class="cols"><div><h3>Your equipment</h3><p class="hint">Click an equipped item to put it back in the shared bag.</p>' +
+      SLOTS.map(s => { const id = C.equip[s]; return '<div class="eqrow">' + (id ? this.itemCell(id, 1, 'unequip').replace('data-v="' + id + '"', 'data-v="' + s + '"') : '<div class="cell"></div>') + '<span><small>' + SLOT_NAMES[s] + '</small><br>' + (id ? ITEMS[id].name + ' <small>' + itemDesc(ITEMS[id]) + '</small>' : '<i class="dim">empty</i>') + '</span></div>'; }).join('') + '</div>';
+    h += '<div><h3>Shared party bag</h3><p class="hint">Everyone in the party shares this bag and its gold. Click an item to equip it on yourself. Use potions with Q / E.</p><div class="grid">' +
+      (ids.length ? ids.map(id => this.itemCell(id, bag[id], ITEMS[id].slot ? 'equip' : '', ITEMS[id].slot ? ' · click to equip' : '')).join('') : '<i class="dim">empty</i>') + '</div>';
+    h += '<h3>Party</h3>' + Object.values(V.meta.chars).filter(c => [...V.ps.values()].some(p => p.n === c.name) && c.voc).map(c =>
+      '<div class="eqmini"><b>' + esc(c.name) + '</b> <small>' + VOCS[c.voc].name + ' ' + c.level + '</small><div>' + SLOTS.map(s => c.equip[s] ? '<img title="' + esc(ITEMS[c.equip[s]].name) + '" src="' + ICON[c.equip[s]] + '">' : '').join('') + '</div></div>').join('') + '</div></div>';
+    return h;
+  },
+  pShop(lobby) {
+    const bag = V.meta.bag, gold = V.meta.gold;
+    let h = '<div class="cols"><div><h3>Buy <small>· party gold: ' + gold.toLocaleString() + '</small></h3><div class="shop">' +
+      SHOP_LIST.map(id => { const it = ITEMS[id]; return '<div class="srow">' + this.itemCell(id, 1, '') + '<span>' + it.name + '<br><small>' + itemDesc(it) + '</small></span><b>' + it.price + 'g</b>' +
+        '<button ' + (!lobby || gold < it.price ? 'disabled' : '') + ' data-a="buy" data-v="' + id + '">Buy</button>' +
+        (it.use ? '<button ' + (!lobby || gold < it.price * 10 ? 'disabled' : '') + ' data-a="buy" data-v="' + id + '" data-n="10">×10</button>' : '') + '</div>'; }).join('') + '</div></div>';
+    const ids = Object.keys(bag).sort((a, b) => ITEMS[b].value * bag[b] - ITEMS[a].value * bag[a]);
+    const junk = ids.filter(id => ITEMS[id].junk).reduce((s, id) => s + ITEMS[id].value * bag[id], 0);
+    h += '<div><h3>Sell</h3><button ' + (!lobby || !junk ? 'disabled' : '') + ' data-a="sellJunk">Sell all creature products (' + junk + 'g)</button><div class="shop">' +
+      ids.map(id => { const it = ITEMS[id]; return '<div class="srow">' + this.itemCell(id, bag[id], '') + '<span>' + it.name + ' <small>×' + bag[id] + '</small></span><b>' + it.value + 'g</b>' +
+        '<button ' + (!lobby ? 'disabled' : '') + ' data-a="sell" data-v="' + id + '">Sell 1</button><button ' + (!lobby ? 'disabled' : '') + ' data-a="sell" data-v="' + id + '" data-n="9999">All</button></div>'; }).join('') + '</div></div></div>';
+    return h;
+  },
+  pHunt() {
+    const pr = V.meta.prog.rook, z = ZONES.rook, run = V.meta.run, sel = V.meta.sel || 0, host = Net.isHost;
+    let h = '<div class="zone"><h3>' + z.name + '</h3><p>' + z.desc + '</p>' +
+      '<div class="kv"><span>Best wave reached</span><b>' + pr.best + ' / ' + z.waves.length + '</b></div><div class="kv"><span>Times cleared</span><b>' + pr.clears + '</b></div>' +
+      '<h4>Difficulty tier</h4><div class="tiers">';
+    for (let t = 0; t <= pr.maxTier; t++) { const m = tierMul(t); h += '<button class="' + (t === sel ? 'on' : '') + '" ' + (host ? 'data-a="tier" data-v="' + t + '"' : 'disabled') + ' title="Monster HP ×' + m.hp.toFixed(1) + ', damage ×' + m.dmg.toFixed(2) + ', exp & gold ×' + m.exp.toFixed(1) + '">Tier ' + t + '</button>'; }
+    h += '</div><p class="hint">' + (host ? 'You are the host: pick the tier, then everyone presses Ready.' : 'The host picks the tier.') + ' Clearing a tier unlocks the next one (stronger monsters, more exp, gold and loot).</p>';
+    if (run) h += '<div class="note">Run in progress: Tier ' + run.tier + ', ' + run.wave + ' waves cleared — the next hunt on Tier ' + run.tier + ' resumes from wave ' + (run.wave + 1) + '.' + (host ? ' <button data-a="abandon">Abandon run</button>' : '') + '</div>';
+    h += '<h4>Waves</h4><ol class="waves">' + z.waves.map(w => '<li>' + w.map(([t, n]) => (MONS[t].boss ? '<b class="boss">' + MONS[t].name + '</b>' : n + '× ' + MONS[t].name)).join(', ') + '</li>').join('') + '</ol>' +
+      '<p class="hint">Monster counts grow with party size. Monsters attack the closest player first, then whoever deals the most damage to them (knights can taunt with Challenge).</p></div>';
+    h += '<div class="zone locked"><h3>' + z.next + '</h3><p>' + (pr.clears ? 'You conquered Rookguard! This hunting ground is still being built.' : 'Clear Rookguard to set sail.') + '</p></div>';
+    return h;
+  },
+  buildClassSel() {
+    $('classGrid').innerHTML = Object.keys(VOCS).map(k => {
+      const v = VOCS[k], spr = playerSprite(k, v.start.weapon, v.start.shield);
+      return '<div class="cls" data-a="class" data-v="' + k + '"><img src="' + spr.img.toDataURL() + '"><h3 style="color:' + v.color + '">' + v.name + '</h3><p>' + v.desc + '</p>' +
+        '<small>+' + v.hpLv + ' HP / +' + v.mpLv + ' mana per level</small></div>';
+    }).join('');
+  },
+};
+
+</script>
+<script>
+'use strict';
+// ============================================================
+// Title screen / boot
+// ============================================================
+const Main = {
+  init() {
+    buildArt(); buildMaps(); UI.init();
+    const nm = localStorage.getItem(NAME_KEY) || '';
+    $('tName').value = nm;
+    const hash = (location.hash || '').replace('#', '').toUpperCase();
+    if (/^[A-Z0-9]{5}$/.test(hash)) $('tCode').value = hash;
+    this.showSaveInfo();
+    $('bNew').onclick = () => this.host(true);
+    $('bContinue').onclick = () => this.host(false);
+    $('bJoin').onclick = () => this.join();
+    $('tCode').addEventListener('keydown', e => { if (e.key === 'Enter') this.join(); });
+    $('bExport').onclick = () => this.exportSave();
+    $('bImport').onclick = () => $('fImport').click();
+    $('fImport').onchange = e => this.importSave(e.target.files[0]);
+  },
+  loadSave() { try { const s = JSON.parse(localStorage.getItem(SAVE_KEY)); return s && s.chars ? s : null; } catch (e) { return null; } },
+  showSaveInfo() {
+    const s = this.loadSave();
+    $('bContinue').hidden = !s;
+    $('tSaveInfo').innerHTML = s ? 'Saved game: ' + Object.values(s.chars).map(c => esc(c.name) + (c.voc ? ' (' + VOCS[c.voc].name + ' ' + c.level + ')' : '')).join(', ') +
+      ' · ' + s.gold + ' gold · best wave ' + s.prog.rook.best + '<br><small>last saved ' + new Date(s.updated).toLocaleString() + '</small>' : '';
+  },
+  name() {
+    const n = $('tName').value.replace(/[^\w \-']/g, '').trim().slice(0, 16);
+    if (!n) { this.status('Enter a character name first.', true); $('tName').focus(); return null; }
+    localStorage.setItem(NAME_KEY, n); return n;
+  },
+  status(s, err) { $('tStatus').textContent = s; $('tStatus').className = err ? 'err' : ''; },
+  busy(b) { for (const id of ['bNew', 'bContinue', 'bJoin']) $(id).disabled = b; },
+
+  host(fresh) {
+    const name = this.name(); if (!name) return;
+    let save = this.loadSave();
+    if (fresh && save && !confirm('Start a NEW game? This replaces the saved game in this browser (export it first if you want a backup).')) return;
+    if (fresh || !save) save = newSave(Net.randomCode());
+    this.busy(true); this.status('Opening room…');
+    Net.startHost(save.code, (ok, err) => {
+      if (!ok) { Net.online = false; this.status(err, true); Net.code = 'SOLO'; }
+      else save.code = Net.code;
+      Host.init(save);
+      Host.addPlayer('host', name);
+      V.myId = 'host'; V.myName = name;
+      Host.doSave();
+      startHostLoop();
+      this.enterGame();
+      if (ok) UI.log('Room open! Tell your friends to join with code ' + Net.code + ' (click the code to copy it).', '#a0ffa0');
+      else UI.log('Playing offline: ' + err, '#ffb040');
+    });
+  },
+  join() {
+    const name = this.name(); if (!name) return;
+    const code = $('tCode').value.trim().toUpperCase();
+    if (!/^[A-Z0-9]{5}$/.test(code)) { this.status('Room codes are 5 letters/numbers.', true); return; }
+    this.busy(true); this.status('Connecting to room ' + code + '…');
+    Net.join(code, (ok, err) => {
+      if (!ok) { this.busy(false); this.status(err, true); return; }
+      this.status('Connected! Waiting for the host…');
+      Net.send({ t: 'hello', name });
+    });
+  },
+  enterGame() {
+    if (!$('app').hidden) return;
+    $('title').hidden = true; $('app').hidden = false;
+    R.init();
+    UI.log('Welcome to Rookguard! WASD/arrows move · click or Space to target · 1-9 spells · Q/E potions · Enter to chat.', '#ffe080');
+  },
+  exportSave() {
+    const s = localStorage.getItem(SAVE_KEY); if (!s) { this.status('No save in this browser yet.', true); return; }
+    const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([s], { type: 'application/json' }));
+    a.download = 'rookguard-save-' + new Date().toISOString().slice(0, 10) + '.json'; a.click();
+  },
+  importSave(f) {
+    if (!f) return;
+    f.text().then(t => {
+      const s = JSON.parse(t); if (!s || !s.chars || !s.prog) throw new Error('bad');
+      if (this.loadSave() && !confirm('Replace the save in this browser with the imported one?')) return;
+      localStorage.setItem(SAVE_KEY, JSON.stringify(s)); this.showSaveInfo(); this.status('Save imported. Press "Continue saved game".');
+    }).catch(() => this.status('That file is not a Rookguard save.', true));
+  },
+};
+addEventListener('load', () => Main.init());
+
+</script>
+</body>
+</html>
