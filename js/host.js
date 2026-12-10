@@ -297,6 +297,9 @@ const Host = {
         S.waveState = 'break'; S.timer = S.waveMax = 3;
         this.fx({ k: 'ban', s: 'Wave ' + S.wave + ' cleared!', sub: bonus ? 'Speed bonus: +' + bonus + ' gold' : '' });
         this.markMeta();
+      } else if (S.wave >= total && S.timer <= -180) { // the last wave has no next wave: give up 3 minutes past its clock
+        this.log('The boss wave dragged on too long — the party retreats.', '#ff9060');
+        return this.endRun(false);
       } else if (S.timer <= 0 && S.wave < total) {
         best.best = Math.max(best.best, S.wave);
         this.log("Time's up — the next wave is already here!", '#ff9060');
@@ -430,13 +433,13 @@ const Host = {
         break;
       case 'storm': { // survive: marks under everyone, sweeping storm lines, spirits trickling in
         trickle(['storm_spirit'], 3.5, 16);
-        const z = zoneBase(13), k = z.atk * 3, dmg = [Math.round(k * 0.8), Math.round(k * 1.2)], m = this.map();
+        const z = zoneBase(13), k = z.atk * 3 * BAL.mechDmg, dmg = [Math.round(k * 0.8), Math.round(k * 1.2)], m = this.map();
         Q.markT -= dt; Q.lineT -= dt;
-        if (Q.markT <= 0) { Q.markT = 2.4; for (const P of this.alivePlayers()) this.addTele(null, this.shape('circle', P.x, P.y, { r: 1 }), teleDelay(2, 13), dmg, '#80a0ff'); }
+        if (Q.markT <= 0) { Q.markT = 2.4; for (const P of this.alivePlayers()) this.addTele(null, this.shape('circle', P.x, P.y, { r: 1 }), teleDelay(2, 13), dmg, '#80a0ff', { pct: BAL.mechPct }); }
         if (Q.lineT <= 0) {
           Q.lineT = 5; const tiles = [], horiz = Q.alt++ % 2, c = horiz ? 2 + Math.floor(Math.random() * (m.H - 4)) : 2 + Math.floor(Math.random() * (m.W - 4));
           for (let s = 0; s < (horiz ? m.W : m.H); s++) for (let o = -1; o <= 1; o++) tiles.push(horiz ? [s, c + o] : [c + o, s]);
-          this.addTele(null, tiles, teleDelay(2.5, 13), dmg, '#c0e0ff');
+          this.addTele(null, tiles, teleDelay(2.5, 13), dmg, '#c0e0ff', { pct: BAL.mechPct });
         }
         Q.prog = 'Survive the storm';
         if (S.timer <= 0) return this.endQuest(true);
@@ -588,7 +591,8 @@ const Host = {
       set.add(i); t.push(x, y);
     }
     if (!t.length) return null;
-    const T = Object.assign({ t, set, at: S.time + delay, born: S.time, dmg, mid: M ? M.id : null, c: color }, extra || {});
+    // boss and quest mechanics also take a share of the victim's max HP (BAL.mechPct), so dodging matters at every level
+    const T = Object.assign({ t, set, at: S.time + delay, born: S.time, dmg, mid: M ? M.id : null, c: color, pct: M && MONS[M.type].mech ? BAL.mechPct : 0 }, extra || {});
     S.tele.push(T);
     this.fx({ k: 'tele', tl: t, d: Math.round(delay * 100) / 100, c: color });
     return T;
@@ -601,7 +605,7 @@ const Host = {
     for (const T of due) {
       const M = T.mid != null ? this.mon(T.mid) : null;
       this.fx({ k: 'boom', tl: T.t, c: T.c });
-      if (T.dmg[1] > 0) for (const P of this.alivePlayers()) if (T.set.has(P.y * W + P.x)) this.hurtPlayer(P, ri(T.dmg[0], T.dmg[1]), false, M, true);
+      if (T.dmg[1] > 0) for (const P of this.alivePlayers()) if (T.set.has(P.y * W + P.x)) this.hurtPlayer(P, ri(T.dmg[0], T.dmg[1]) + Math.round(P.st.maxHp * T.pct), false, M, true);
       if (T.leap && M) { // the boss lands where the warning was, then hunts the player it leapt at
         const ox = M.x, oy = M.y; this.rebuildOcc(); S.occ.delete(oy * W + ox);
         if (!this.place(M, T.leap[0], T.leap[1])) { M.x = ox; M.y = oy; S.occ.set(oy * W + ox, M); }
@@ -685,9 +689,10 @@ const Host = {
       }
     }
     // --- summoners
-    if (d.summon && M.sumCd <= 0 && S.monsters.length < MON_CAP - d.summon.n) {
-      M.sumCd = d.summon.cd;
-      this.fx({ k: 'say', mid: M.id, s: d.boss ? 'Rise, my servants!' : '...', c: '#ff60ff' });
+    if (d.summon && M.sumCd <= 0 && S.monsters.length < MON_CAP - d.summon.n && !(d.summon.max && S.monsters.filter(o => o.type === d.summon.type).length >= d.summon.max) &&
+      !(d.summon.split && (M.summoned || (M.splits || 0) >= 3))) { // slimes: only originals split, 3 times at most
+      M.sumCd = d.summon.cd; M.splits = (M.splits || 0) + 1;
+      this.fx({ k: 'say', mid: M.id, s: d.summon.split ? 'The slime splits!' : d.boss ? 'Rise, my servants!' : '...', c: d.summon.split ? '#80e060' : '#ff60ff' });
       for (let i = 0; i < d.summon.n; i++) this.spawn(d.summon.type, M);
     }
     // --- targeting: closest player first, then whoever generates the most threat
@@ -838,7 +843,7 @@ const Host = {
       }
     }
     if (P.buffs.ward > this.S.time && P.mp > 0) {
-      const a = Math.min(Math.floor(P.mp), d); P.mp -= a; d -= a;
+      const a = Math.min(Math.floor(P.mp), Math.round(d * BAL.wardShare)); P.mp -= a; d -= a; // the ward soaks only part of each hit
       this.fx({ k: 'num', x: P.x, y: P.y, v: a, c: '#4060ff' });
       if (d <= 0) return a;
     }
@@ -879,8 +884,10 @@ const Host = {
   cast(P, id) {
     const S = this.S, C = P.char, sp = SPELLS[id], lv = C.spells[id];
     if (!sp || !lv || P.dead || !C.voc) return;
-    if (P.cds[id] > 0) return;
-    if (P.mp < sp.mana) return this.tell(P, 'You do not have enough mana.', '#ff9090');
+    const grp = 'g_' + spellGroup(id); // shared group cooldown (attack / heal / support)
+    if (P.cds[id] > 0 || P.cds[grp] > 0) return;
+    const cost = spellMana(id, P.st.maxMp);
+    if (P.mp < cost) return this.tell(P, 'You do not have enough mana.', '#ff9090');
     const offensive = ['target', 'chain', 'aoeTarget', 'aoeSelf', 'taunt'].includes(sp.kind);
     if (offensive && S.phase !== 'hunt') return this.tell(P, 'Save it for the hunt!', '#c0c0c0');
     if (HEAL_KINDS.includes(sp.kind) && this.noHeal()) return this.tell(P, 'Healing is sealed in this trial!', '#ff9090');
@@ -896,7 +903,7 @@ const Host = {
       if (a && cheb(a, P) > sp.range) return this.tell(P, a.name + ' is too far away (range ' + sp.range + ').', '#ff9090');
       A = a || this.mostWounded(P, sp.range, sp.kind === 'allyBuff' && sp.buff === 'power');
     }
-    P.mp -= sp.mana; P.cds[id] = spellCd(id, lv);
+    P.mp -= cost; P.cds[id] = spellCd(id, lv); P.cds[grp] = SPELL_GROUP_CD[spellGroup(id)];
     const [lo, hi] = spellRange(id, C, lv) || [0, 0];
     const roll = () => ri(lo, hi);
     this.fx({ k: 'say', id: P.id, s: sp.words, c: '#ffa040' });

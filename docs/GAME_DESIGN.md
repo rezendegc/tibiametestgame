@@ -32,7 +32,7 @@ Rookguard Hunts is Tibia-flavoured co-op wave survival with incremental progress
 2. **Hunt.**
    - Ten waves; each one starts with a banner.
    - Monsters spawn at the four 3-wide gates (red pulsing arrows).
-   - Each wave has a timer (`WAVE_TIME`: 40–58s, with 120s for the boss wave).
+   - Each wave has a timer (`WAVE_TIME`: 28s for wave 1 rising to 58s, with 120s for the boss wave; early clocks were shortened because 2 players cleared them with 30s to spare). If the boss wave runs 3 minutes past its clock the hunt ends as a defeat.
      - **Cleared early:** a speed gold bonus (seconds left × zone gold), then a 3s break.
      - **Timer runs out:** the next wave spawns on top of the survivors, and unspawned monsters carry over.
    - Dead players come back at 50% HP/mana at the start of every wave.
@@ -70,6 +70,9 @@ Late spells (2026-12-10 expansion), giving every class goals up to level ~100:
 All classes also get Mend (self-heal, free) and Swiftness.
 - Spells are bought with party gold.
 - Spells level up to 20 (`SPELL_MAX`): +15% power per level; cooldown −5% per level until level 10. Levels 11–20 are the long gold sink.
+- **Cooldowns, Tibia-style (owner request):** every spell has its own cooldown (`SPELL_CD`: basic attacks 2s, the strongest AoEs 30–40s) **and** a shared group cooldown (`SPELL_GROUP_CD`): attack 2s, heal 1s, support 1s. So you can't fire two attack spells at once, or heal yourself and a friend in the same moment. Spells whose cooldown went up hit harder per cast, and all attack spells ×`BAL.spellAtkMul` (1.5) to make up for the lost spell chaining.
+- **Knight spell costs** are a share of max mana with the old flat cost as the minimum (`SPELL_MANA_PCT`: Crushing Blow 3% … Executioner's Strike 15%).
+- **Healing** spells are ×`BAL.healMul` (0.75) and Mana Ward soaks only half of each hit (`BAL.wardShare`), because druids were tankier than knights.
 - The hotbar keys 1–9, 0, -, = follow the spells' required level.
 - **Ally targeting.** Right-click a friend on the map (or click their row in the Party panel) to select them as your ally: a green dashed box. Every ally spell (heals, Guardian, Aegis, Empower, Regrowth) and the healing runes go to that ally. With no ally, heals go to the most wounded party member in range (Empower: yourself). Right-click them again to clear.
 
@@ -83,6 +86,7 @@ All classes also get Mend (self-heal, free) and Swiftness.
 - **Difficulty ramps:** Gorehorn has 2 simple steps and one shield phase; later bosses get marks, combos, leaps, shorter gaps and three phases.
 - **Movement speed** grows with level like the classic MMO: 2.6 tiles/s + 0.008 per level, capped at level 201 (4.2 tiles/s), plus gear and Swiftness. Monsters get +2.5% speed per zone (cap +40%).
 - **Pathing:** a monster that cannot reach its target switches to the nearest player it can reach instead of standing still.
+- **Damage that must be dodged (owner request):** boss and quest mechanics hit for zone damage **plus 33% of the victim's max HP** (`BAL.mechPct`), so three hits kill anyone at any level. Mob skills are ×`BAL.mobSkillDmg` (1.6).
 - **Combat report:** after each wave (and at the end of a hunt or quest) the chat log shows, for every player, damage dealt, damage taken, healing on self and healing on others.
 
 ## Runes (`RUNES` in data.js)
@@ -138,7 +142,7 @@ Each zone has 5 monster "slots" plus a boss. `WAVE_TPL` mixes the slots into 10 
 | # | Zone | Theme | Monsters | Boss |
 |---|---|---|---|---|
 | 0 | Rookguard | meadow | rat, snake, cave rat, spider, bug, wolf, goblin (ranged), troll, skeleton, orc, minotaur | Gorehorn (stomp) |
-| 1 | Old Sewers | sewer | sewer rat, rot grub (poison), acid slime (ignores armour), sewer bandit (ranged), ghoul (life drain) | The Rat King (summons rats, stomp) |
+| 1 | Old Sewers | sewer | sewer rat, rot grub (poison), acid slime (ignores armour; splits into copies like the classic slime: an original splits up to 3 times, copies don't split, at most 6 alive), sewer bandit (ranged), ghoul (life drain) | The Rat King (summons rats, stomp) |
 | 2 | Orc Fortress | fort | orc grunt, orc spearman (ranged), orc shaman (heals orcs), warg (fast), orc berserker | Warlord Grukk (stomp, summons) |
 | 3 | Mirewood Swamp | swamp | swamp troll, poison spider, bog wisp (magic ranged), bog crocodile, mire witch (heals) | Hydra Matriarch (spit AoE, poison) |
 | 4 | Sunscorch Ruins | desert | scorpion (poison), nomad (ranged), mummy (drain), ancient scarab (armour), sand wraith (magic) | The Sand Pharaoh (AoE, summons mummies) |

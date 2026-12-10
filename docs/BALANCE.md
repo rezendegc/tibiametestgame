@@ -44,10 +44,15 @@ Sources: Eric Guan, *Idle Game Design Principles*; Game Developer, *The Math of 
 | `BAL.speedBase/speedLv/speedCapLvl` | 2.6, 0.008, 200 | Player speed 2.6 → 4.2 tiles/s at level 201, then flat |
 | `BAL.monSpeedZone/monSpeedCap` | 0.025, 16 | Monster speed +2.5% per zone, up to +40% |
 | `BAL.teleReact/teleTile` | 0.45 s, 0.34 s | Telegraph windup = react + tile × tiles to escape (−15% by zone 10) |
-| `BAL.mobSkillDmg` | 1.3 | Telegraphed mob skills vs the old instant AoE |
+| `BAL.mobSkillDmg` | 1.6 | Telegraphed mob skills vs the old instant AoE |
+| `BAL.mechDmg` / `BAL.mechPct` | 1.0 / 0.33 | Boss and quest mechanics: zone atk × `BOSS_MECH.dmg` × mechDmg, plus 33% of the victim's max HP |
+| `BAL.healMul` / `BAL.wardShare` | 0.75 / 0.5 | All heal spells ×0.75; Mana Ward soaks half of each hit |
+| `SPELL_CD` / `SPELL_GROUP_CD` | 2–40 s / attack 2, heal 1, support 1 | Own cooldown per spell plus a shared group cooldown |
+| `BAL.spellAtkMul` | 1.5 | All attack spells (on top of ×(new cd / old cd)^0.6 for spells whose cooldown went up) |
+| `SPELL_MANA_PCT` | 3–15% | Knight spells cost max(flat cost, % of max mana) |
 | `BOSS_MECH[].dmg` | 2.6–3.2 | Boss mechanic hit = zone atk × dmg × 0.8–1.2 |
 | `GEAR_TIERS` | 50 | Tiers 7–10 extrapolate the last two tiers' growth (at least ×1.15); 11+ ease toward `gearLate`; prices follow gold income past tier 10 |
-| `WAVE_TIME` | 40, 42, 45, 45, 48, 50, 52, 55, 58, 120 s | Per-wave clock |
+| `WAVE_TIME` | 28, 32, 36, 40, 45, 50, 52, 55, 58, 120 s | Per-wave clock (the last wave gives up 180s past its clock) |
 | Loot | 45% junk, 3.5% potion, 2.2%·relHp·tierLoot gear | Gear tier = zone (12% chance +1); bosses: 2 gear (50% +1), unique 35% + 10%/tier, 3+3 potions |
 | Speed bonus | seconds left × zoneGold × tierGold × 0.6 | When a wave is cleared before its timer |
 | Win bonus | zoneGold × 80 × tierGold | Completion gold |
@@ -90,7 +95,7 @@ Metrics in `summary`:
 
 Each run also logs `w1`: the lowest HP fraction any player reached during wave 1 (the danger check).
 
-## Current results (2026-12-10, 50 zones)
+## Current results (2026-12-10, 50 zones, before the cooldown/healing round: see tuning history 12 for the newer, ~40% slower run)
 
 Full progression, 4 bots, quests on, one 34-hour run (`hours=34&quests=1`). First tier-0 clear (minute, average party level):
 
@@ -143,5 +148,12 @@ Wave-1 danger on a fresh character:
     - Mages only scale with level and magic level, so they fell behind weapon users; spells and attack runes now get `lateMul` (weapon tier).
     - `lvl` 1.033 → zones too easy (first-try wins); 1.04 → overshoot (needed level 2700+); 1.026 → level 2600 at zone 49; 1.02 → trivial mid-game; **1.024 with exp 1.09** lands at level ~2100 with walls spread through the ages.
     - The Blood Ritual failed 9 times in a row (totems too tanky): totem HP 6 → 4, respawn 25 → 30s, priest HP 60 → 45.
+
+12. **Owner feedback round: faster early waves, Tibia cooldowns, weaker healing, deadly mechanics, splitting slimes.**
+    - Group cooldowns were the big change: with no spell chaining, zone 8 went from ~370 to ~600 min. Ablation (10h runs): mob skill ×2.0 → 1.3 made no difference; removing group cooldowns brought pacing back. Fix: attack spells ×1.5 (×1.7 gave little more).
+    - Flat mechanic damage ×2.2 one-shot mages late (a zone-18 boss hit 25–37k vs 15–17k HP), and the run stalled at zone 20 by 36h. Mechanics now deal +33% of max HP instead (40% still walled zone 9).
+    - Shortening every wave clock made later waves stack in hard zones (losses in waves 2–3 at zone 7); only the early clocks are shorter now.
+    - The sim found an endless hunt: one knight vs 6 slimes that kept re-splitting on the boss wave (no clock). Fixed with the split limits and the 180s give-up on the last wave.
+    - Result (40h, quests on): all 50 zones at ~2384 min (40h; level ~2400), all 10 quests done. Zone 9 (The Nameless Hunger) is the biggest wall: zone 8 at 497 min, zone 9 at 946. Deaths: knight 326, druid 426, paladin 411, sorcerer 523, so the knight is now the tankiest.
 
 Re-run the simulator after any change to costs, monster stats, waves, loot or spells, and update the tables above.

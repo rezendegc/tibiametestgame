@@ -40,7 +40,7 @@ const BAL = {
   speedBase: 2.6, speedLv: 0.008, speedCapLvl: 200,   // player speed: 2.6 tiles/s at level 1, +0.008 per level, capped at level 201 (4.2)
   monSpeedZone: 0.025, monSpeedCap: 16,       // monsters get +2.5% speed per zone, up to zone 16 (+40%)
   teleReact: 0.45, teleTile: 0.34,            // telegraph windup = (react + tile * tiles to escape) * zone factor (see teleDelay)
-  mobSkillDmg: 1.3,                           // telegraphed mob skills hit harder than the old instant AoE because they can be dodged
+  mobSkillDmg: 1.6, mechDmg: 1.0, mechPct: 0.33, healMul: 0.75, spellAtkMul: 1.5, wardShare: 0.5,                           // telegraphed mob skills hit harder than the old instant AoE because they can be dodged
 };
 // Windup of a telegraphed attack: just enough to walk `tiles` tiles out of it at level-appropriate speed.
 // Later zones shave up to 15% off (players are faster there).
@@ -256,6 +256,9 @@ function runeRange(id, C, tier) { // tier: hunting grounds opened - 1
   return [Math.round((b[0] + r.mul[0] * pw) * k), Math.round((b[1] + r.mul[1] * pw) * k)];
 }
 
+// bag tabs (UI.bagTabs)
+const ITEM_CATS = { all: 'All', weapon: 'Weapons', armor: 'Armor', jewel: 'Rings & amulets', supply: 'Potions & runes', loot: 'Loot' };
+function itemCat(it) { return it.junk ? 'loot' : it.rune || it.use || !it.slot ? 'supply' : it.slot === 'weapon' ? 'weapon' : it.slot === 'neck' || it.slot === 'ring' ? 'jewel' : 'armor'; }
 function itemDesc(it) {
   const p = [];
   if (it.rune) { const r = RUNES[it.id]; return r.desc + ' Needs magic level ' + r.ml + (r.lvl > 1 ? ', level ' + r.lvl : '') + (r.vocs ? ', ' + r.vocs.map(v => VOCS[v].name).join('/') : '') + '.'; }
@@ -328,6 +331,29 @@ const SPELLS = {
   lifebloom: { name: 'Lifebloom', words: 'Lifebloom!', vocs: ['druid'], lvl: 60, mana: 260, cd: 8, price: 150000, kind: 'massHeal', r: 5, pow: 'magic', base: [60, 90], mul: [2.6, 3.8], cure: true, color: '#a0ffc0', desc: 'Heals and cures every party member within 5 sqm.' },
   winter:    { name: 'Eternal Winter', words: 'Eternal Winter!', vocs: ['druid'], lvl: 95, mana: 520, cd: 14, price: 900000, kind: 'aoeSelf', r: 5, pow: 'magic', mul: [2.4, 3.8], slow: 3, color: '#d0f8ff', desc: 'A blizzard hits and slows everything within 5 sqm.' },
 };
+// Cooldowns, Tibia-style: every spell has its own cooldown (strong spells long ones) AND a shared group cooldown,
+// so you can't fire two attack spells, or heal yourself and a friend, in the same moment (SPELL_GROUP_CD).
+// Spells whose cooldown went up hit harder per cast (x (new/old)^0.6) so they still feel strong.
+const SPELL_CD = {
+  crush: 2, whirl: 4, berserk: 8, annihilate: 12, groundslam: 16, executioner: 24, challenge: 8, ironskin: 24, guardian: 20,
+  holyshot: 2, arrowrain: 6, caldera: 10, etherspear: 8, divinestorm: 18, starfall: 24, blessed: 3, salvation: 16, aegis: 14,
+  firebolt: 2, arc: 4, inferno: 8, meteor: 10, thunder: 16, skyrage: 30, hellstorm: 20, cataclysm: 40, empower: 24, manaward: 30,
+  iceshard: 2, quake: 8, avalanche: 10, terrawave: 16, wrath: 30, winter: 40, soothe: 2, grove: 8, regrowth: 8, lifebloom: 20, mend: 2,
+};
+const ATTACK_KINDS = ['target', 'chain', 'aoeTarget', 'aoeSelf'];
+for (const id in SPELL_CD) {
+  const s = SPELLS[id], k = SPELL_CD[id] / s.cd;
+  if (s.mul && ATTACK_KINDS.includes(s.kind) && k > 1) s.mul = s.mul.map(v => +(v * Math.pow(k, 0.6)).toFixed(2));
+  if (s.mul && ATTACK_KINDS.includes(s.kind)) s.mul = s.mul.map(v => +(v * BAL.spellAtkMul).toFixed(2)); // the group cooldown stops spell chaining, so each cast hits harder
+  s.cd = SPELL_CD[id];
+}
+// healing is weaker than before (druids out-tanked knights): every heal spell x BAL.healMul
+for (const id in SPELLS) { const s = SPELLS[id]; if (['heal', 'healAlly', 'massHeal', 'hotAlly', 'shieldAlly'].includes(s.kind)) { s.mul = s.mul.map(v => +(v * BAL.healMul).toFixed(2)); if (s.base) s.base = s.base.map(v => Math.round(v * BAL.healMul)); } }
+// Knight spells cost a share of max mana (with the old flat cost as the minimum), so they stay a real choice at high level.
+const SPELL_MANA_PCT = { crush: 0.03, whirl: 0.05, challenge: 0.04, berserk: 0.08, ironskin: 0.1, guardian: 0.08, annihilate: 0.1, groundslam: 0.12, executioner: 0.15 };
+function spellMana(id, maxMp) { const s = SPELLS[id], p = SPELL_MANA_PCT[id]; return p ? Math.max(s.mana, Math.round(maxMp * p)) : s.mana; }
+const SPELL_GROUP_CD = { attack: 2, heal: 1, support: 1 };
+function spellGroup(id) { const k = SPELLS[id].kind; return ATTACK_KINDS.includes(k) ? 'attack' : ['heal', 'healAlly', 'massHeal', 'hotAlly', 'shieldAlly'].includes(k) ? 'heal' : 'support'; }
 // Spells level to 20: every level is +15% power; the cooldown shrinks 5% per level up to level 10.
 const SPELL_MAX = 20;
 const ALLY_KINDS = ['healAlly', 'allyBuff', 'shieldAlly', 'hotAlly'];
@@ -415,7 +441,7 @@ const MON_DEFS = {
   // ---- Old Sewers (zone 1)
   sewer_rat: { z: 1, name: 'Sewer Rat', hp: .8, atk: .8, spd: 2.5, junk: ['Greasy Tail', 'pelt', '#8a7a6a', '#4a3a2a'] },
   rot_grub:  { z: 1, name: 'Rot Grub', hp: 1.1, atk: .8, spd: 1.8, poison: { ch: .45, dmg: .12, t: 5 }, junk: ['Grub Slime', 'meat', '#c0c060', '#707020'] },
-  slime:     { z: 1, name: 'Acid Slime', hp: 1.6, atk: .9, spd: 1.6, pierce: true, junk: ['Slime Gel', 'meat', '#80e060', '#308020'] },
+  slime:     { z: 1, name: 'Acid Slime', hp: 1.6, atk: .9, spd: 1.6, pierce: true, summon: { type: 'slime', n: 1, cd: 9, max: 6, split: true }, junk: ['Slime Gel', 'meat', '#80e060', '#308020'] },
   bandit:    { z: 1, name: 'Sewer Bandit', hp: 1.4, atk: 1.1, spd: 2.4, ranged: { r: 3, dmg: 1, cd: 2, color: '#c0c0c0' }, junk: ['Stolen Purse', 'pelt', '#8a6a3a', '#5a3a1a'] },
   ghoul:     { z: 1, name: 'Ghoul', hp: 2.4, atk: 1.5, arm: 1.3, spd: 2.1, drain: .5, junk: ['Rotten Flesh', 'meat', '#808a60', '#404a20'] },
   rat_king:  { z: 1, name: 'The Rat King', boss: true, hp: 36, atk: 2.2, arm: 2, spd: 2.3, summon: { type: 'sewer_rat', n: 2, cd: 11 }, aoe: { r: 1, dmg: 1.4, cd: 6, color: '#806040', at: 'self' }, unique: 'vermin_ring' },
@@ -544,7 +570,7 @@ function buildMonsters() {
       exp: Math.round(b.exp * d.hp * (0.55 + 0.45 * d.atk) * (d.ranged || d.aoe || d.poison ? 1.15 : 1)),
       gold: [Math.round(b.gold * d.hp * 0.4), Math.round(b.gold * d.hp * 1.4)], relHp: d.hp,
       spd: d.spd * (1 + BAL.monSpeedZone * Math.min(d.z, BAL.monSpeedCap)) });
-    if (d.mech) { const k = b.atk * (d.mech.dmg || 3); m.mdmg = [Math.round(k * 0.8), Math.round(k * 1.2)]; }
+    if (d.mech) { const k = b.atk * (d.mech.dmg || 3) * BAL.mechDmg; m.mdmg = [Math.round(k * 0.8), Math.round(k * 1.2)]; }
     if (d.ranged) m.ranged = Object.assign({}, d.ranged, { dmg: [Math.round(b.atk * d.ranged.dmg * 0.45), Math.round(b.atk * d.ranged.dmg * 1.3)] });
     if (d.poison) m.poison = Object.assign({}, d.poison, { dmg: Math.max(1, Math.round(b.atk * d.poison.dmg)) });
     if (d.heal) m.heal = Object.assign({}, d.heal, { amt: Math.round(b.hp * d.heal.amt) });
@@ -575,7 +601,7 @@ const WAVE_TPL = [
   [[4, 7], [3, 6], [2, 4]],
   [['B', 1], [4, 5], [3, 5]],
 ];
-const WAVE_TIME = [40, 42, 45, 45, 48, 50, 52, 55, 58, 120];
+const WAVE_TIME = [28, 32, 36, 40, 45, 50, 52, 55, 58, 120]; // short early clocks keep the pressure on (owner feedback) // short early clocks keep the pressure on (owner feedback)
 const ZONES = [
   { id: 'rook', name: 'Rookguard', theme: 'meadow', lvl: '1-5', desc: 'A small island meadow. Rats, wolves and trolls pour in from every road — and a minotaur warlord lurks in the north.',
     slots: [['rat', 'snake'], ['cave_rat', 'spider', 'bug'], ['wolf', 'goblin'], ['troll', 'skeleton'], ['orc', 'minotaur']], boss: 'gorehorn' },
@@ -647,9 +673,9 @@ BANDS.forEach((B, b) => BASE_THEMES.forEach((th, ti) => {
     const d = JSON.parse(JSON.stringify(MON_DEFS[base]));
     d.z = z; d.name = B.prefix + ' ' + d.name.replace(/^The /, '');
     if (d.junk) d.junk[0] = B.prefix + ' ' + d.junk[0];
+    MON_DEFS[id] = d; GEN_MONS[id] = { base, band: b }; // registered first: slimes summon their own kind
     if (d.summon) d.summon.type = newMon(d.summon.type);
     delete d.unique;
-    MON_DEFS[id] = d; GEN_MONS[id] = { base, band: b };
     return id;
   };
   const slots = src.slots.map(s => s.map(newMon));

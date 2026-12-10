@@ -133,3 +133,7 @@ table.rep th { color: #a0a0a0; font-weight: normal; padding: 0 6px; text-align: 
 table.rep td { padding: 0 6px; text-align: right; }
 table.rep td:first-child { text-align: left; color: #ffffff; }
 table.rep td.d { color: #ff9060; } table.rep td.t { color: #ff5050; } table.rep td.h { color: #70ff70; }
+.btabs { display: flex; flex-wrap: wrap; gap: 4px; margin: 6px 0; }
+.btabs button { padding: 3px 8px; font-size: 12px; }
+.btabs button.on { background: #6a5a20; border-color: #c9a040; color: #fff; }
+.btabs small { color: #aaa; }

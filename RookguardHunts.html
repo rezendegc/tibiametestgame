@@ -140,6 +140,10 @@ table.rep th { color: #a0a0a0; font-weight: normal; padding: 0 6px; text-align: 
 table.rep td { padding: 0 6px; text-align: right; }
 table.rep td:first-child { text-align: left; color: #ffffff; }
 table.rep td.d { color: #ff9060; } table.rep td.t { color: #ff5050; } table.rep td.h { color: #70ff70; }
+.btabs { display: flex; flex-wrap: wrap; gap: 4px; margin: 6px 0; }
+.btabs button { padding: 3px 8px; font-size: 12px; }
+.btabs button.on { background: #6a5a20; border-color: #c9a040; color: #fff; }
+.btabs small { color: #aaa; }
 
 </style>
 <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
@@ -234,7 +238,7 @@ const BAL = {
   speedBase: 2.6, speedLv: 0.008, speedCapLvl: 200,   // player speed: 2.6 tiles/s at level 1, +0.008 per level, capped at level 201 (4.2)
   monSpeedZone: 0.025, monSpeedCap: 16,       // monsters get +2.5% speed per zone, up to zone 16 (+40%)
   teleReact: 0.45, teleTile: 0.34,            // telegraph windup = (react + tile * tiles to escape) * zone factor (see teleDelay)
-  mobSkillDmg: 1.3,                           // telegraphed mob skills hit harder than the old instant AoE because they can be dodged
+  mobSkillDmg: 1.6, mechDmg: 1.0, mechPct: 0.33, healMul: 0.75, spellAtkMul: 1.5, wardShare: 0.5,                           // telegraphed mob skills hit harder than the old instant AoE because they can be dodged
 };
 // Windup of a telegraphed attack: just enough to walk `tiles` tiles out of it at level-appropriate speed.
 // Later zones shave up to 15% off (players are faster there).
@@ -450,6 +454,9 @@ function runeRange(id, C, tier) { // tier: hunting grounds opened - 1
   return [Math.round((b[0] + r.mul[0] * pw) * k), Math.round((b[1] + r.mul[1] * pw) * k)];
 }
 
+// bag tabs (UI.bagTabs)
+const ITEM_CATS = { all: 'All', weapon: 'Weapons', armor: 'Armor', jewel: 'Rings & amulets', supply: 'Potions & runes', loot: 'Loot' };
+function itemCat(it) { return it.junk ? 'loot' : it.rune || it.use || !it.slot ? 'supply' : it.slot === 'weapon' ? 'weapon' : it.slot === 'neck' || it.slot === 'ring' ? 'jewel' : 'armor'; }
 function itemDesc(it) {
   const p = [];
   if (it.rune) { const r = RUNES[it.id]; return r.desc + ' Needs magic level ' + r.ml + (r.lvl > 1 ? ', level ' + r.lvl : '') + (r.vocs ? ', ' + r.vocs.map(v => VOCS[v].name).join('/') : '') + '.'; }
@@ -522,6 +529,29 @@ const SPELLS = {
   lifebloom: { name: 'Lifebloom', words: 'Lifebloom!', vocs: ['druid'], lvl: 60, mana: 260, cd: 8, price: 150000, kind: 'massHeal', r: 5, pow: 'magic', base: [60, 90], mul: [2.6, 3.8], cure: true, color: '#a0ffc0', desc: 'Heals and cures every party member within 5 sqm.' },
   winter:    { name: 'Eternal Winter', words: 'Eternal Winter!', vocs: ['druid'], lvl: 95, mana: 520, cd: 14, price: 900000, kind: 'aoeSelf', r: 5, pow: 'magic', mul: [2.4, 3.8], slow: 3, color: '#d0f8ff', desc: 'A blizzard hits and slows everything within 5 sqm.' },
 };
+// Cooldowns, Tibia-style: every spell has its own cooldown (strong spells long ones) AND a shared group cooldown,
+// so you can't fire two attack spells, or heal yourself and a friend, in the same moment (SPELL_GROUP_CD).
+// Spells whose cooldown went up hit harder per cast (x (new/old)^0.6) so they still feel strong.
+const SPELL_CD = {
+  crush: 2, whirl: 4, berserk: 8, annihilate: 12, groundslam: 16, executioner: 24, challenge: 8, ironskin: 24, guardian: 20,
+  holyshot: 2, arrowrain: 6, caldera: 10, etherspear: 8, divinestorm: 18, starfall: 24, blessed: 3, salvation: 16, aegis: 14,
+  firebolt: 2, arc: 4, inferno: 8, meteor: 10, thunder: 16, skyrage: 30, hellstorm: 20, cataclysm: 40, empower: 24, manaward: 30,
+  iceshard: 2, quake: 8, avalanche: 10, terrawave: 16, wrath: 30, winter: 40, soothe: 2, grove: 8, regrowth: 8, lifebloom: 20, mend: 2,
+};
+const ATTACK_KINDS = ['target', 'chain', 'aoeTarget', 'aoeSelf'];
+for (const id in SPELL_CD) {
+  const s = SPELLS[id], k = SPELL_CD[id] / s.cd;
+  if (s.mul && ATTACK_KINDS.includes(s.kind) && k > 1) s.mul = s.mul.map(v => +(v * Math.pow(k, 0.6)).toFixed(2));
+  if (s.mul && ATTACK_KINDS.includes(s.kind)) s.mul = s.mul.map(v => +(v * BAL.spellAtkMul).toFixed(2)); // the group cooldown stops spell chaining, so each cast hits harder
+  s.cd = SPELL_CD[id];
+}
+// healing is weaker than before (druids out-tanked knights): every heal spell x BAL.healMul
+for (const id in SPELLS) { const s = SPELLS[id]; if (['heal', 'healAlly', 'massHeal', 'hotAlly', 'shieldAlly'].includes(s.kind)) { s.mul = s.mul.map(v => +(v * BAL.healMul).toFixed(2)); if (s.base) s.base = s.base.map(v => Math.round(v * BAL.healMul)); } }
+// Knight spells cost a share of max mana (with the old flat cost as the minimum), so they stay a real choice at high level.
+const SPELL_MANA_PCT = { crush: 0.03, whirl: 0.05, challenge: 0.04, berserk: 0.08, ironskin: 0.1, guardian: 0.08, annihilate: 0.1, groundslam: 0.12, executioner: 0.15 };
+function spellMana(id, maxMp) { const s = SPELLS[id], p = SPELL_MANA_PCT[id]; return p ? Math.max(s.mana, Math.round(maxMp * p)) : s.mana; }
+const SPELL_GROUP_CD = { attack: 2, heal: 1, support: 1 };
+function spellGroup(id) { const k = SPELLS[id].kind; return ATTACK_KINDS.includes(k) ? 'attack' : ['heal', 'healAlly', 'massHeal', 'hotAlly', 'shieldAlly'].includes(k) ? 'heal' : 'support'; }
 // Spells level to 20: every level is +15% power; the cooldown shrinks 5% per level up to level 10.
 const SPELL_MAX = 20;
 const ALLY_KINDS = ['healAlly', 'allyBuff', 'shieldAlly', 'hotAlly'];
@@ -609,7 +639,7 @@ const MON_DEFS = {
   // ---- Old Sewers (zone 1)
   sewer_rat: { z: 1, name: 'Sewer Rat', hp: .8, atk: .8, spd: 2.5, junk: ['Greasy Tail', 'pelt', '#8a7a6a', '#4a3a2a'] },
   rot_grub:  { z: 1, name: 'Rot Grub', hp: 1.1, atk: .8, spd: 1.8, poison: { ch: .45, dmg: .12, t: 5 }, junk: ['Grub Slime', 'meat', '#c0c060', '#707020'] },
-  slime:     { z: 1, name: 'Acid Slime', hp: 1.6, atk: .9, spd: 1.6, pierce: true, junk: ['Slime Gel', 'meat', '#80e060', '#308020'] },
+  slime:     { z: 1, name: 'Acid Slime', hp: 1.6, atk: .9, spd: 1.6, pierce: true, summon: { type: 'slime', n: 1, cd: 9, max: 6, split: true }, junk: ['Slime Gel', 'meat', '#80e060', '#308020'] },
   bandit:    { z: 1, name: 'Sewer Bandit', hp: 1.4, atk: 1.1, spd: 2.4, ranged: { r: 3, dmg: 1, cd: 2, color: '#c0c0c0' }, junk: ['Stolen Purse', 'pelt', '#8a6a3a', '#5a3a1a'] },
   ghoul:     { z: 1, name: 'Ghoul', hp: 2.4, atk: 1.5, arm: 1.3, spd: 2.1, drain: .5, junk: ['Rotten Flesh', 'meat', '#808a60', '#404a20'] },
   rat_king:  { z: 1, name: 'The Rat King', boss: true, hp: 36, atk: 2.2, arm: 2, spd: 2.3, summon: { type: 'sewer_rat', n: 2, cd: 11 }, aoe: { r: 1, dmg: 1.4, cd: 6, color: '#806040', at: 'self' }, unique: 'vermin_ring' },
@@ -738,7 +768,7 @@ function buildMonsters() {
       exp: Math.round(b.exp * d.hp * (0.55 + 0.45 * d.atk) * (d.ranged || d.aoe || d.poison ? 1.15 : 1)),
       gold: [Math.round(b.gold * d.hp * 0.4), Math.round(b.gold * d.hp * 1.4)], relHp: d.hp,
       spd: d.spd * (1 + BAL.monSpeedZone * Math.min(d.z, BAL.monSpeedCap)) });
-    if (d.mech) { const k = b.atk * (d.mech.dmg || 3); m.mdmg = [Math.round(k * 0.8), Math.round(k * 1.2)]; }
+    if (d.mech) { const k = b.atk * (d.mech.dmg || 3) * BAL.mechDmg; m.mdmg = [Math.round(k * 0.8), Math.round(k * 1.2)]; }
     if (d.ranged) m.ranged = Object.assign({}, d.ranged, { dmg: [Math.round(b.atk * d.ranged.dmg * 0.45), Math.round(b.atk * d.ranged.dmg * 1.3)] });
     if (d.poison) m.poison = Object.assign({}, d.poison, { dmg: Math.max(1, Math.round(b.atk * d.poison.dmg)) });
     if (d.heal) m.heal = Object.assign({}, d.heal, { amt: Math.round(b.hp * d.heal.amt) });
@@ -769,7 +799,7 @@ const WAVE_TPL = [
   [[4, 7], [3, 6], [2, 4]],
   [['B', 1], [4, 5], [3, 5]],
 ];
-const WAVE_TIME = [40, 42, 45, 45, 48, 50, 52, 55, 58, 120];
+const WAVE_TIME = [28, 32, 36, 40, 45, 50, 52, 55, 58, 120]; // short early clocks keep the pressure on (owner feedback) // short early clocks keep the pressure on (owner feedback)
 const ZONES = [
   { id: 'rook', name: 'Rookguard', theme: 'meadow', lvl: '1-5', desc: 'A small island meadow. Rats, wolves and trolls pour in from every road — and a minotaur warlord lurks in the north.',
     slots: [['rat', 'snake'], ['cave_rat', 'spider', 'bug'], ['wolf', 'goblin'], ['troll', 'skeleton'], ['orc', 'minotaur']], boss: 'gorehorn' },
@@ -841,9 +871,9 @@ BANDS.forEach((B, b) => BASE_THEMES.forEach((th, ti) => {
     const d = JSON.parse(JSON.stringify(MON_DEFS[base]));
     d.z = z; d.name = B.prefix + ' ' + d.name.replace(/^The /, '');
     if (d.junk) d.junk[0] = B.prefix + ' ' + d.junk[0];
+    MON_DEFS[id] = d; GEN_MONS[id] = { base, band: b }; // registered first: slimes summon their own kind
     if (d.summon) d.summon.type = newMon(d.summon.type);
     delete d.unique;
-    MON_DEFS[id] = d; GEN_MONS[id] = { base, band: b };
     return id;
   };
   const slots = src.slots.map(s => s.map(newMon));
@@ -1915,6 +1945,9 @@ const Host = {
         S.waveState = 'break'; S.timer = S.waveMax = 3;
         this.fx({ k: 'ban', s: 'Wave ' + S.wave + ' cleared!', sub: bonus ? 'Speed bonus: +' + bonus + ' gold' : '' });
         this.markMeta();
+      } else if (S.wave >= total && S.timer <= -180) { // the last wave has no next wave: give up 3 minutes past its clock
+        this.log('The boss wave dragged on too long — the party retreats.', '#ff9060');
+        return this.endRun(false);
       } else if (S.timer <= 0 && S.wave < total) {
         best.best = Math.max(best.best, S.wave);
         this.log("Time's up — the next wave is already here!", '#ff9060');
@@ -2048,13 +2081,13 @@ const Host = {
         break;
       case 'storm': { // survive: marks under everyone, sweeping storm lines, spirits trickling in
         trickle(['storm_spirit'], 3.5, 16);
-        const z = zoneBase(13), k = z.atk * 3, dmg = [Math.round(k * 0.8), Math.round(k * 1.2)], m = this.map();
+        const z = zoneBase(13), k = z.atk * 3 * BAL.mechDmg, dmg = [Math.round(k * 0.8), Math.round(k * 1.2)], m = this.map();
         Q.markT -= dt; Q.lineT -= dt;
-        if (Q.markT <= 0) { Q.markT = 2.4; for (const P of this.alivePlayers()) this.addTele(null, this.shape('circle', P.x, P.y, { r: 1 }), teleDelay(2, 13), dmg, '#80a0ff'); }
+        if (Q.markT <= 0) { Q.markT = 2.4; for (const P of this.alivePlayers()) this.addTele(null, this.shape('circle', P.x, P.y, { r: 1 }), teleDelay(2, 13), dmg, '#80a0ff', { pct: BAL.mechPct }); }
         if (Q.lineT <= 0) {
           Q.lineT = 5; const tiles = [], horiz = Q.alt++ % 2, c = horiz ? 2 + Math.floor(Math.random() * (m.H - 4)) : 2 + Math.floor(Math.random() * (m.W - 4));
           for (let s = 0; s < (horiz ? m.W : m.H); s++) for (let o = -1; o <= 1; o++) tiles.push(horiz ? [s, c + o] : [c + o, s]);
-          this.addTele(null, tiles, teleDelay(2.5, 13), dmg, '#c0e0ff');
+          this.addTele(null, tiles, teleDelay(2.5, 13), dmg, '#c0e0ff', { pct: BAL.mechPct });
         }
         Q.prog = 'Survive the storm';
         if (S.timer <= 0) return this.endQuest(true);
@@ -2206,7 +2239,8 @@ const Host = {
       set.add(i); t.push(x, y);
     }
     if (!t.length) return null;
-    const T = Object.assign({ t, set, at: S.time + delay, born: S.time, dmg, mid: M ? M.id : null, c: color }, extra || {});
+    // boss and quest mechanics also take a share of the victim's max HP (BAL.mechPct), so dodging matters at every level
+    const T = Object.assign({ t, set, at: S.time + delay, born: S.time, dmg, mid: M ? M.id : null, c: color, pct: M && MONS[M.type].mech ? BAL.mechPct : 0 }, extra || {});
     S.tele.push(T);
     this.fx({ k: 'tele', tl: t, d: Math.round(delay * 100) / 100, c: color });
     return T;
@@ -2219,7 +2253,7 @@ const Host = {
     for (const T of due) {
       const M = T.mid != null ? this.mon(T.mid) : null;
       this.fx({ k: 'boom', tl: T.t, c: T.c });
-      if (T.dmg[1] > 0) for (const P of this.alivePlayers()) if (T.set.has(P.y * W + P.x)) this.hurtPlayer(P, ri(T.dmg[0], T.dmg[1]), false, M, true);
+      if (T.dmg[1] > 0) for (const P of this.alivePlayers()) if (T.set.has(P.y * W + P.x)) this.hurtPlayer(P, ri(T.dmg[0], T.dmg[1]) + Math.round(P.st.maxHp * T.pct), false, M, true);
       if (T.leap && M) { // the boss lands where the warning was, then hunts the player it leapt at
         const ox = M.x, oy = M.y; this.rebuildOcc(); S.occ.delete(oy * W + ox);
         if (!this.place(M, T.leap[0], T.leap[1])) { M.x = ox; M.y = oy; S.occ.set(oy * W + ox, M); }
@@ -2303,9 +2337,10 @@ const Host = {
       }
     }
     // --- summoners
-    if (d.summon && M.sumCd <= 0 && S.monsters.length < MON_CAP - d.summon.n) {
-      M.sumCd = d.summon.cd;
-      this.fx({ k: 'say', mid: M.id, s: d.boss ? 'Rise, my servants!' : '...', c: '#ff60ff' });
+    if (d.summon && M.sumCd <= 0 && S.monsters.length < MON_CAP - d.summon.n && !(d.summon.max && S.monsters.filter(o => o.type === d.summon.type).length >= d.summon.max) &&
+      !(d.summon.split && (M.summoned || (M.splits || 0) >= 3))) { // slimes: only originals split, 3 times at most
+      M.sumCd = d.summon.cd; M.splits = (M.splits || 0) + 1;
+      this.fx({ k: 'say', mid: M.id, s: d.summon.split ? 'The slime splits!' : d.boss ? 'Rise, my servants!' : '...', c: d.summon.split ? '#80e060' : '#ff60ff' });
       for (let i = 0; i < d.summon.n; i++) this.spawn(d.summon.type, M);
     }
     // --- targeting: closest player first, then whoever generates the most threat
@@ -2456,7 +2491,7 @@ const Host = {
       }
     }
     if (P.buffs.ward > this.S.time && P.mp > 0) {
-      const a = Math.min(Math.floor(P.mp), d); P.mp -= a; d -= a;
+      const a = Math.min(Math.floor(P.mp), Math.round(d * BAL.wardShare)); P.mp -= a; d -= a; // the ward soaks only part of each hit
       this.fx({ k: 'num', x: P.x, y: P.y, v: a, c: '#4060ff' });
       if (d <= 0) return a;
     }
@@ -2497,8 +2532,10 @@ const Host = {
   cast(P, id) {
     const S = this.S, C = P.char, sp = SPELLS[id], lv = C.spells[id];
     if (!sp || !lv || P.dead || !C.voc) return;
-    if (P.cds[id] > 0) return;
-    if (P.mp < sp.mana) return this.tell(P, 'You do not have enough mana.', '#ff9090');
+    const grp = 'g_' + spellGroup(id); // shared group cooldown (attack / heal / support)
+    if (P.cds[id] > 0 || P.cds[grp] > 0) return;
+    const cost = spellMana(id, P.st.maxMp);
+    if (P.mp < cost) return this.tell(P, 'You do not have enough mana.', '#ff9090');
     const offensive = ['target', 'chain', 'aoeTarget', 'aoeSelf', 'taunt'].includes(sp.kind);
     if (offensive && S.phase !== 'hunt') return this.tell(P, 'Save it for the hunt!', '#c0c0c0');
     if (HEAL_KINDS.includes(sp.kind) && this.noHeal()) return this.tell(P, 'Healing is sealed in this trial!', '#ff9090');
@@ -2514,7 +2551,7 @@ const Host = {
       if (a && cheb(a, P) > sp.range) return this.tell(P, a.name + ' is too far away (range ' + sp.range + ').', '#ff9090');
       A = a || this.mostWounded(P, sp.range, sp.kind === 'allyBuff' && sp.buff === 'power');
     }
-    P.mp -= sp.mana; P.cds[id] = spellCd(id, lv);
+    P.mp -= cost; P.cds[id] = spellCd(id, lv); P.cds[grp] = SPELL_GROUP_CD[spellGroup(id)];
     const [lo, hi] = spellRange(id, C, lv) || [0, 0];
     const roll = () => ri(lo, hi);
     this.fx({ k: 'say', id: P.id, s: sp.words, c: '#ffa040' });
@@ -3259,6 +3296,7 @@ const UI = {
       const el = e.target.closest('[data-a]'); if (!el) return;
       const a = el.dataset.a, v = el.dataset.v, n = +(el.dataset.n || 1);
       if (a === 'tab') return this.open(v);
+      if (a === 'btab') { this.btab = v; return this.renderPanel(); }
       if (a === 'close') return this.close();
       if (a === 'cast') return Net.send({ t: 'cast', s: v });
       if (a === 'rune') return this.useRune(v, false);
@@ -3454,7 +3492,7 @@ const UI = {
     const bag = V.meta.bag;
     // runes the party owns that this character can use, in RUNES order (Shift+1..9)
     this.runebar = Object.keys(RUNES).filter(id => bag[id] && runeAllowed(id, C.voc) && C.skills.ml >= RUNES[id].ml && C.level >= RUNES[id].lvl).slice(0, 10);
-    $('hotbar').innerHTML = this.hotbar.map((id, i) => '<div class="hk" data-a="cast" data-v="' + id + '" title="' + esc(SPELLS[id].name + ' (lv ' + C.spells[id] + ') — ' + SPELLS[id].mana + ' mana — ' + SPELLS[id].desc) + '">' +
+    $('hotbar').innerHTML = this.hotbar.map((id, i) => '<div class="hk" data-a="cast" data-v="' + id + '" title="' + esc(SPELLS[id].name + ' (lv ' + C.spells[id] + ') — ' + spellMana(id, cstats(C).maxMp) + ' mana — ' + SPELLS[id].desc) + '">' +
       '<img src="' + SPELL_ICON[id] + '"><i class="cd" id="cd_' + id + '"></i><b>' + (HOTKEYS[i] || '') + '</b></div>').join('') +
       '<div class="sep"></div>' +
       ['health_potion', 'mana_potion'].map((id, i) => '<div class="hk" data-a="pot" data-v="' + id + '" title="' + ITEMS[id].name + ' (shared bag)"><img src="' + ICON[id] + '"><i class="cd" id="cd_' + id + '"></i><b>' + (i ? 'E' : 'Q') + '</b><em>' + (bag[id] || 0) + '</em></div>').join('') +
@@ -3465,9 +3503,9 @@ const UI = {
     const P = me(), C = myChar(); if (!P || !C) return;
     for (const id of this.hotbar) {
       const el = $('cd_' + id); if (!el) continue;
-      const rem = V.priv.cd[id] || 0, max = spellCd(id, C.spells[id] || 1);
+      const own = V.priv.cd[id] || 0, grp = V.priv.cd['g_' + spellGroup(id)] || 0, rem = Math.max(own, grp), max = own >= grp ? spellCd(id, C.spells[id] || 1) : SPELL_GROUP_CD[spellGroup(id)];
       el.style.height = (rem > 0 ? clamp(rem / max, 0, 1) * 100 : 0) + '%';
-      el.parentElement.classList.toggle('nomana', P.mp < SPELLS[id].mana);
+      el.parentElement.classList.toggle('nomana', P.mp < spellMana(id, P.mm || cstats(C).maxMp));
     }
     for (const id of ['health_potion', 'mana_potion']) { const el = $('cd_' + id); if (el) el.style.height = (V.priv.pc > 0 ? V.priv.pc * 100 : 0) + '%'; }
     const rc = (V.priv.rc > 0 ? clamp(V.priv.rc / RUNE_EXHAUST, 0, 1) * 100 : 0) + '%';
@@ -3529,19 +3567,25 @@ const UI = {
         else { const c = spellUpCost(id, lv); btn = '<button ' + (!lobby || gold < c ? 'disabled' : '') + ' data-a="upspell" data-v="' + id + '">Upgrade to ' + (lv + 1) + ' · ' + c + 'g</button>'; }
         const eff = rng2 ? (s.kind === 'shieldAlly' ? 'Absorbs ' : HEAL_KINDS.includes(s.kind) ? 'Heals ' : 'Damage ') + rng2[0] + '-' + rng2[1] : s.dur ? 'Duration ' + (s.dur + (Math.max(1, lv) - 1) * (s.durLv || 0)) + 's' : '';
         return '<div class="spell' + (lv ? ' known' : '') + '"><img src="' + SPELL_ICON[id] + '"><div class="sd"><b>' + s.name + '</b> ' + (lv ? '<span class="lv">Lv ' + lv + '/' + SPELL_MAX + '</span>' : '<span class="lv dim">not learned · req. level ' + s.lvl + '</span>') +
-          '<div>' + s.desc + '</div><small>' + s.mana + ' mana · ' + spellCd(id, Math.max(1, lv)).toFixed(1) + 's cooldown' + (s.range ? ' · range ' + s.range : '') + (eff ? ' · ' + eff : '') + '</small></div>' + btn + '</div>';
+          '<div>' + s.desc + '</div><small>' + spellMana(id, cstats(C).maxMp) + ' mana' + (SPELL_MANA_PCT[id] ? ' (' + Math.round(SPELL_MANA_PCT[id] * 100) + '% of max, at least ' + s.mana + ')' : '') + ' · ' + spellCd(id, Math.max(1, lv)).toFixed(1) + 's cooldown (+' + SPELL_GROUP_CD[spellGroup(id)] + 's on all ' + spellGroup(id) + ' spells)' + (s.range ? ' · range ' + s.range : '') + (eff ? ' · ' + eff : '') + '</small></div>' + btn + '</div>';
       }).join('');
   },
   itemCell(id, n, act, extra = '') {
     const it = ITEMS[id];
     return '<div class="cell' + (it.rare ? ' rare' : '') + '" ' + (act ? 'data-a="' + act + '" data-v="' + id + '"' : '') + ' title="' + esc(it.name + ' — ' + itemDesc(it) + ' · sells for ' + it.value + 'g' + extra) + '"><img src="' + ICON[id] + '">' + (n > 1 ? '<em>' + n + '</em>' : '') + '</div>';
   },
+  // bag and sell lists are split into tabs (late game has 100+ different items)
+  bagTabs(ids) {
+    const n = k => ids.filter(id => k === 'all' || itemCat(ITEMS[id]) === k).length, cur = this.btab || 'all';
+    return '<div class="btabs">' + Object.keys(ITEM_CATS).map(k => '<button data-a="btab" data-v="' + k + '" class="' + (k === cur ? 'on' : '') + '">' + ITEM_CATS[k] + ' <small>' + n(k) + '</small></button>').join('') + '</div>';
+  },
+  inTab(id) { const c = this.btab || 'all'; return c === 'all' || itemCat(ITEMS[id]) === c; },
   pBag(C) {
     const bag = V.meta.bag, ids = Object.keys(bag).sort((a, b) => (ITEMS[a].junk ? 1 : 0) - (ITEMS[b].junk ? 1 : 0) || ITEMS[b].value - ITEMS[a].value);
     let h = '<div class="cols"><div><h3>Your equipment</h3><p class="hint">Click an equipped item to put it back in the shared bag.</p>' +
       SLOTS.map(s => { const id = C.equip[s]; return '<div class="eqrow">' + (id ? this.itemCell(id, 1, 'unequip').replace('data-v="' + id + '"', 'data-v="' + s + '"') : '<div class="cell"></div>') + '<span><small>' + SLOT_NAMES[s] + '</small><br>' + (id ? ITEMS[id].name + ' <small>' + itemDesc(ITEMS[id]) + '</small>' : '<i class="dim">empty</i>') + '</span></div>'; }).join('') + '</div>';
-    h += '<div><h3>Shared party bag</h3><p class="hint">Everyone in the party shares this bag and its gold. Click an item to equip it on yourself. Use potions with Q / E.</p><div class="grid">' +
-      (ids.length ? ids.map(id => this.itemCell(id, bag[id], ITEMS[id].slot ? 'equip' : '', ITEMS[id].slot ? ' · click to equip' : '')).join('') : '<i class="dim">empty</i>') + '</div>';
+    h += '<div><h3>Shared party bag</h3><p class="hint">Everyone in the party shares this bag and its gold. Click an item to equip it on yourself. Use potions with Q / E.</p>' + this.bagTabs(ids) + '<div class="grid">' +
+      (ids.length ? ids.filter(id => this.inTab(id)).map(id => this.itemCell(id, bag[id], ITEMS[id].slot ? 'equip' : '', ITEMS[id].slot ? ' · click to equip' : '')).join('') : '<i class="dim">empty</i>') + '</div>';
     h += '<h3>Party</h3>' + Object.values(V.meta.chars).filter(c => [...V.ps.values()].some(p => p.n === c.name) && c.voc).map(c =>
       '<div class="eqmini"><b>' + esc(c.name) + '</b> <small>' + VOCS[c.voc].name + ' ' + c.level + '</small><div>' + SLOTS.map(s => c.equip[s] ? '<img title="' + esc(ITEMS[c.equip[s]].name) + '" src="' + ICON[c.equip[s]] + '">' : '').join('') + '</div></div>').join('') + '</div></div>';
     return h;
@@ -3561,8 +3605,8 @@ const UI = {
       }).join('') + '</div></div>';
     const ids = Object.keys(bag).filter(id => ITEMS[id].value > 0).sort((a, b) => ITEMS[b].value * bag[b] - ITEMS[a].value * bag[a]);
     const junk = ids.filter(id => ITEMS[id].junk).reduce((s, id) => s + ITEMS[id].value * bag[id], 0);
-    h += '<div><h3>Sell</h3><button ' + (!lobby || !junk ? 'disabled' : '') + ' data-a="sellJunk">Sell all creature products (' + junk + 'g)</button><div class="shop">' +
-      ids.map(id => { const it = ITEMS[id]; return '<div class="srow">' + this.itemCell(id, bag[id], '') + '<span>' + it.name + ' <small>×' + bag[id] + '</small></span><b>' + it.value + 'g</b>' +
+    h += '<div><h3>Sell</h3><button ' + (!lobby || !junk ? 'disabled' : '') + ' data-a="sellJunk">Sell all creature products (' + junk + 'g)</button>' + this.bagTabs(ids) + '<div class="shop">' +
+      ids.filter(id => this.inTab(id)).map(id => { const it = ITEMS[id]; return '<div class="srow">' + this.itemCell(id, bag[id], '') + '<span>' + it.name + ' <small>×' + bag[id] + '</small></span><b>' + it.value + 'g</b>' +
         '<button ' + (!lobby ? 'disabled' : '') + ' data-a="sell" data-v="' + id + '">Sell 1</button><button ' + (!lobby ? 'disabled' : '') + ' data-a="sell" data-v="' + id + '" data-n="9999">All</button></div>'; }).join('') + '</div></div></div>';
     return h;
   },

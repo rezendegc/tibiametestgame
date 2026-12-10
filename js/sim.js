@@ -175,7 +175,7 @@ const Bot = {
     if (dir[0] !== P.inDir[0] || dir[1] !== P.inDir[1]) H.act(P.id, { t: 'dir', d: dir });
     // healing first
     const noHeal = H.noHeal();
-    const has = id => C.spells[id] && !(P.cds[id] > 0) && P.mp >= SPELLS[id].mana && !(noHeal && HEAL_KINDS.includes(SPELLS[id].kind));
+    const has = id => C.spells[id] && !(P.cds[id] > 0) && !(P.cds['g_' + spellGroup(id)] > 0) && P.mp >= spellMana(id, P.st.maxMp) && !(noHeal && HEAL_KINDS.includes(SPELLS[id].kind));
     const hpR = P.hp / P.st.maxHp, allies = H.alivePlayers(), bag = H.save.bag;
     // runes run on their own cooldown, alongside spells
     if (P.runeCd <= 0 && !SIM.opts.noRunes) {
