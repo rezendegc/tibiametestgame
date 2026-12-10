@@ -38,6 +38,11 @@ Sources: Eric Guan, *Idle Game Design Principles*; Game Developer, *The Math of 
 | `BAL.runePow` | 0.3 | Rune damage and healing +30% per hunting ground opened (runes don't level) |
 | `RUNE_EXHAUST` / `RUNE_RANGE` | 2 s / 7 | Shared rune cooldown and range |
 | `SPELL_MAX` | 20 | Spell levels: +15% power each, cooldown −5% each up to level 10 |
+| `BAL.speedBase/speedLv/speedCapLvl` | 2.6, 0.008, 200 | Player speed 2.6 → 4.2 tiles/s at level 201, then flat |
+| `BAL.monSpeedZone/monSpeedCap` | 0.025, 16 | Monster speed +2.5% per zone, up to +40% |
+| `BAL.teleReact/teleTile` | 0.45 s, 0.34 s | Telegraph windup = react + tile × tiles to escape (−15% by zone 10) |
+| `BAL.mobSkillDmg` | 1.3 | Telegraphed mob skills vs the old instant AoE |
+| `BOSS_MECH[].dmg` | 2.6–3.2 | Boss mechanic hit = zone atk × dmg × 0.8–1.2 |
 | `GEAR_TIERS` | 11 | Tiers 7–10 extrapolate the last two tiers' growth (at least ×1.15) |
 | `WAVE_TIME` | 40, 42, 45, 45, 48, 50, 52, 55, 58, 120 s | Per-wave clock |
 | Loot | 45% junk, 3.5% potion, 2.2%·relHp·tierLoot gear | Gear tier = zone (12% chance +1); bosses: 2 gear (50% +1), unique 35% + 10%/tier, 3+3 potions |
@@ -114,6 +119,7 @@ Wave-1 danger on a fresh character:
 6. **The Rat King boss blocked the Sewers for up to 1h.** Reduced him to 2 summons every 11s (was 3 every 9s), hp ×36 (was ×42), atk ×2.2.
 7. **Long-term expansion (owner: "not a 1-hour game").** Added zones 6–9, gear tiers 7–10, spell levels to 20, 12 late spells, runes and 4 quests. The map now takes about 8h for 4 players instead of about 3h.
 8. **Runes.** At first prices scaled ×2.3 per zone and runes never grew, so they cost 1–6% of a run's gold each and did almost nothing late (0% of damage in the sim). Now prices are ×1.9 per zone, with cheaper bases, and power grows +30% per zone. A shared 2s cooldown keeps them from replacing spells.
+10. **Telegraphs and boss scripts.** Bots dodge (`dodge=0` turns it off, `react=` sets reaction time, default 0.3s). With dodging, pacing barely changed (Rookguard 19 min, Abyss 519 min) and bosses now cause most wave-10 losses. Without dodging, progress is clearly slower (Desert at 184 vs 128 min), so the mechanics matter but are not a wall.
 9. **Quest-only bugs found by the sim.** Vault bots got stuck on obstacles (greedy movement; now BFS). Retreat during a quest used the hunt ending (now `endQuest`). Stale quest header keys stayed on clients after a quest (now always sent).
 
 Re-run the simulator after any change to costs, monster stats, waves, loot or spells, and update the tables above.

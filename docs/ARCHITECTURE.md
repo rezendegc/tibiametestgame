@@ -38,7 +38,9 @@
       - `fl`: fire fields and magic walls as `[x, y, 'f'|'w']`.
       - `q`, `qp`, `qa`, `qh`: quest id, progress (0–1), vault altars, whether all altars are held. Always present (0 when unused) because clients merge header keys.
     - `p`: player rows that changed. Layout: `[id, name, voc, level, x, y, hp, maxHp, mp, maxMp, dir, target, dead, speed, ready, weapon, shield, buffs]`. `buffs` is a string of `h`/`g`/`w`/`p`/`e`/`a`/`r` (haste, guard, ward, poison, empower, aegis shield, regrowth).
-    - `m`: monster rows that changed. Layout: `[id, type, x, y, hp, maxHp, dir, speed]`.
+    - `m`: monster rows that changed. Layout: `[id, type, x, y, hp, maxHp, dir, speed, invulnerable]`.
+    - Telegraphs cost no per-tick data: `fx {k:'tele', tl:[x,y,x,y...], d: windup, c}` is sent once and clients animate it; `fx {k:'boom', tl, c}` when it lands. The host keeps the authoritative list in `S.tele` (`Host.addTele / updateTele`).
+    - `fx {k:'rep', s: title, r: [[name, dealt, taken, healedSelf, healedOthers]]}`: the wave/hunt combat report.
     - `gp`/`gm`: ids of players or monsters that are gone.
     - `fx`: events (damage numbers, projectiles, areas, deaths, logs, banners, speech).
     - `me`: the receiving player's private data `[spellCooldowns, potionCd, allyId, runeCd]`.

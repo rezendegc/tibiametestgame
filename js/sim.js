@@ -159,6 +159,16 @@ const Bot = {
         if (best && bs > 1) dir = best;
       } else if (T && d(T) > Math.min(range, 4)) dir = [Math.sign(T.x - P.x), Math.sign(T.y - P.y)];
     }
+    // dodge telegraphs: step off warned tiles (bots react after ~0.3s, like a person would), never step onto one
+    if (!SIM.opts.noDodge && S.tele.length) {
+      const m = H.map(), danger = new Set();
+      for (const t of S.tele) if (S.time - t.born >= (SIM.opts.react || 0.3)) for (const i of t.set) danger.add(i);
+      const here = P.y * m.W + P.x;
+      if (danger.has(here)) {
+        const st = bfsStep(m, new Set(S.occ.keys()), P.x, P.y, (x, y) => !danger.has(y * m.W + x));
+        if (st) dir = [st[0] - P.x, st[1] - P.y];
+      } else if ((dir[0] || dir[1]) && danger.has((P.y + dir[1]) * m.W + P.x + dir[0])) dir = [0, 0];
+    }
     if (dir[0] !== P.inDir[0] || dir[1] !== P.inDir[1]) H.act(P.id, { t: 'dir', d: dir });
     // healing first
     const noHeal = H.noHeal();
@@ -280,5 +290,5 @@ function summarize(N) {
 addEventListener('load', () => {
   const q = new URLSearchParams(location.search);
   if (q.get('auto') !== '0') runSim({ players: +(q.get('players') || 4), hours: +(q.get('hours') || 6), voc: q.get('voc') || null,
-    quests: q.get('quests') === '1', noRunes: q.get('runes') === '0', runeBudget: +(q.get('runeBudget') || 0.05) });
+    quests: q.get('quests') === '1', noRunes: q.get('runes') === '0', noDodge: q.get('dodge') === '0', react: +(q.get('react') || 0.3), runeBudget: +(q.get('runeBudget') || 0.05) });
 });

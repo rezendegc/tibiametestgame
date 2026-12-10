@@ -33,7 +33,7 @@ const Client = {
       return seen;
     };
     const pSeen = upd(V.ps, s.p, r => ({ id: r[0], n: r[1], v: r[2], l: r[3], x: r[4], y: r[5], hp: r[6], mhp: r[7], mp: r[8], mmp: r[9], d: r[10], tg: r[11], dd: r[12], sp: r[13], r: r[14], w: r[15], s: r[16], bf: r[17] }));
-    const mSeen = upd(V.ms, s.m, r => ({ id: r[0], ty: r[1], x: r[2], y: r[3], hp: r[4], mhp: r[5], d: r[6], sp: r[7] }));
+    const mSeen = upd(V.ms, s.m, r => ({ id: r[0], ty: r[1], x: r[2], y: r[3], hp: r[4], mhp: r[5], d: r[6], sp: r[7], iv: r[8] || 0 }));
     for (const id of s.gp || []) V.ps.delete(id);
     for (const id of s.gm || []) V.ms.delete(id);
     if (s.f) { // keyframe: anything not listed no longer exists
@@ -50,8 +50,9 @@ const Client = {
     if (f.k === 'chat') { UI.log('<b>' + esc(f.n) + ':</b> ' + esc(f.s), '#f0e060', true); V.says.push({ id: f.id, s: f.n + ': ' + f.s, c: '#f0e060', t: 0, life: 4 }); return; }
     if (f.k === 'say') { V.says.push({ id: f.id, mid: f.mid, s: f.s, c: f.c, t: 0, life: 2 }); return; }
     if (f.k === 'ban') return UI.banner(f.s, f.sub);
+    if (f.k === 'rep') return UI.report(f.s, f.r);
     f.t = 0;
-    f.life = { num: 1.1, proj: 0.22, area: 0.5, puff: 0.4, blood: 1.2, die: 6, pdie: 8 }[f.k] || 1;
+    f.life = { num: 1.1, proj: 0.22, area: 0.5, puff: 0.4, blood: 1.2, die: 6, pdie: 8, boom: 0.45 }[f.k] || (f.k === 'tele' ? f.d : 1);
     if (f.k === 'num') { // stack numbers on the same tile
       const same = V.fx.filter(o => o.k === 'num' && o.x === f.x && o.y === f.y && o.t < 0.3).length; f.off = same * 9;
       if (f.c === '#ff3030') V.fx.push({ k: 'blood', x: f.x, y: f.y, t: 0, life: 1.2 }); // physical hits bleed
@@ -148,6 +149,19 @@ const R = {
         x.globalAlpha = Math.min(1, (f.life - f.t) / 2);
         x.fillStyle = '#d0d0d0'; x.fillRect(f.x * T + 12, f.y * T + 6, 6, 20); x.fillRect(f.x * T + 6, f.y * T + 11, 18, 5);
         x.strokeStyle = '#202020'; x.strokeRect(f.x * T + 12, f.y * T + 6, 6, 20); x.globalAlpha = 1;
+      }
+    }
+    // ---- telegraphs: a warning area fills up from the middle; when it is full the attack lands (boom)
+    for (const f of V.fx) {
+      if (f.k !== 'tele' && f.k !== 'boom') continue;
+      const p = f.t / f.life;
+      for (let i = 0; i < f.tl.length; i += 2) {
+        const px = f.tl[i] * T, py = f.tl[i + 1] * T;
+        if (f.k === 'tele') {
+          x.fillStyle = 'rgba(255,40,30,' + (0.16 + 0.1 * Math.sin(V.time * 14)) + ')'; x.fillRect(px + 1, py + 1, T - 2, T - 2);
+          const s = (T - 6) * p; x.fillStyle = f.c; x.globalAlpha = 0.55; x.fillRect(px + 16 - s / 2, py + 16 - s / 2, s, s); x.globalAlpha = 1;
+          x.strokeStyle = f.c; x.lineWidth = 1.5; x.strokeRect(px + 1.5, py + 1.5, T - 3, T - 3);
+        } else { x.globalAlpha = 0.8 * (1 - p); x.fillStyle = '#fff4d0'; x.fillRect(px, py, T, T); x.fillStyle = f.c; x.fillRect(px + 4, py + 4, T - 8, T - 8); x.globalAlpha = 1; }
       }
     }
     // ---- target marker (drawn on the floor of the target)
@@ -268,6 +282,11 @@ const R = {
     const px = c.rx * T - 9 - big, py = c.ry * T - 9 - big - bob, img = c.hp <= 0 ? s.dead : s.img; // hp 0 = a broken sentinel
     if (c.d === 'w') { x.save(); x.translate(px + s.img.width, py); x.scale(-1, 1); x.drawImage(img, 0, 0); x.restore(); }
     else x.drawImage(img, px, py);
+    if (c.iv) { // shielded boss: golden bubble
+      const cx = c.rx * T + 8 - big / 2, cy = c.ry * T + 8 - big / 2, r = 20 + big / 2 + Math.sin(V.time * 5) * 2;
+      x.strokeStyle = 'rgba(255,220,90,0.9)'; x.lineWidth = 2.5; x.beginPath(); x.arc(cx, cy, r, 0, 7); x.stroke();
+      x.fillStyle = 'rgba(255,230,120,0.18)'; x.fill();
+    }
   },
   pickPlayer(cx, cy) {
     const [wx, wy] = this.toWorld(cx, cy); let best = null, bd = 22;

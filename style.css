@@ -125,3 +125,9 @@ table.tr button { padding: 2px 6px; margin-left: 2px; font-size: 11px; }
 .zone h3 .ico16, .zone h3 img { vertical-align: middle; width: 20px; height: 20px; image-rendering: pixelated; }
 .qhead { margin-top: 18px; color: #ffc040; }
 .srow.dim { opacity: .55; }
+/* end-of-wave combat report in the chat log */
+table.rep { border-collapse: collapse; margin: 2px 0 2px 34px; font-size: 11px; }
+table.rep th { color: #a0a0a0; font-weight: normal; padding: 0 6px; text-align: right; }
+table.rep td { padding: 0 6px; text-align: right; }
+table.rep td:first-child { text-align: left; color: #ffffff; }
+table.rep td.d { color: #ff9060; } table.rep td.t { color: #ff5050; } table.rep td.h { color: #70ff70; }

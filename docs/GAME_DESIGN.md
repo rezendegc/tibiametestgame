@@ -73,6 +73,18 @@ All classes also get Mend (self-heal, free) and Swiftness.
 - The hotbar keys 1–9, 0, -, = follow the spells' required level.
 - **Ally targeting.** Right-click a friend on the map (or click their row in the Party panel) to select them as your ally: a green dashed box. Every ally spell (heals, Guardian, Aegis, Empower, Regrowth) and the healing runes go to that ally. With no ally, heals go to the most wounded party member in range (Empower: yourself). Right-click them again to clear.
 
+## Telegraphed attacks and boss scripts (owner request, PokeXGames-style)
+
+- **Every area attack is telegraphed.** A red warning appears on the floor and fills up from the middle; when it is full, everyone still on it is hit. Windups are short on purpose: `teleDelay(tiles)` = (0.45s + 0.34s per tile you must walk) × up to 15% faster in late zones, so there is time to escape, but barely.
+- **Mob skills** (`aoe` + `MOB_SHAPE`): frontal cones (dragons, hellhounds), beams (banshee, star eye), circles on self or on the target. The monster stops while it winds up. They hit 1.3× harder than the old instant AoE because they can be dodged.
+- **Boss scripts** (`BOSS_MECH`): each boss repeats a fixed sequence every `gap` seconds, so fights are learnable. Steps: nova, ring (hug the boss), cone, line, cross / x-cross, mark (a circle under **every** player, several times in a row, so everyone keeps moving), leap (onto the farthest player), combo.
+- **Shield phases:** at fixed HP thresholds the boss turns invulnerable (golden bubble), calls adds and marks everyone until the adds die (or 20s).
+- **Predictable aggro:** after every shield phase the boss forgets all threat and attacks the **closest** player; after every Leap it attacks the player it leapt at for 4s. Taunt still works afterwards.
+- **Difficulty ramps:** Gorehorn has 2 simple steps and one shield phase; later bosses get marks, combos, leaps, shorter gaps and three phases.
+- **Movement speed** grows with level like the classic MMO: 2.6 tiles/s + 0.008 per level, capped at level 201 (4.2 tiles/s), plus gear and Swiftness. Monsters get +2.5% speed per zone (cap +40%).
+- **Pathing:** a monster that cannot reach its target switches to the nearest player it can reach instead of standing still.
+- **Combat report:** after each wave (and at the end of a hunt or quest) the chat log shows, for every player, damage dealt, damage taken, healing on self and healing on others.
+
 ## Runes (`RUNES` in data.js)
 
 Single-use items bought in the temple shop, used from the rune hotbar (Shift+1…). Aimed runes go on the tile under the mouse (or click a rune, then click a tile; right-click cancels).

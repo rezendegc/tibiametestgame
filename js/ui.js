@@ -112,6 +112,13 @@ const UI = {
     d.innerHTML = '<span class="ts">' + ts + '</span> ' + (html ? s : esc(s));
     const L = $('log'); L.appendChild(d); while (L.children.length > 150) L.firstChild.remove(); L.scrollTop = L.scrollHeight;
   },
+  // end-of-wave / end-of-hunt combat report: damage dealt, damage taken, healing on self and on others
+  report(title, rows) {
+    const n = v => v >= 1e9 ? (v / 1e9).toFixed(1) + 'B' : v >= 1e6 ? (v / 1e6).toFixed(1) + 'M' : v >= 1e4 ? Math.round(v / 1e3) + 'k' : String(v);
+    let h = '<b>' + esc(title) + '</b><table class="rep"><tr><th></th><th>dealt</th><th>taken</th><th>healed self</th><th>healed others</th></tr>';
+    for (const [name, d, t, hs, ho] of rows) h += '<tr><td>' + esc(name) + '</td><td class="d">' + n(d) + '</td><td class="t">' + n(t) + '</td><td class="h">' + n(hs) + '</td><td class="h">' + n(ho) + '</td></tr>';
+    this.log(h + '</table>', '#e0e0e0', true);
+  },
   banner(s, sub) {
     const b = $('banner'); b.innerHTML = '<div>' + esc(s) + '</div>' + (sub ? '<small>' + esc(sub) + '</small>' : '');
     b.classList.remove('show'); void b.offsetWidth; b.classList.add('show');

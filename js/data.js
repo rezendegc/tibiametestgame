@@ -33,7 +33,14 @@ const BAL = {
   gearPrice: 2.7,                             // shop price multiplier per gear tier
   runePrice: 1.9,                             // rune price multiplier per unlocked hunting ground (gold income grows 2.6x)
   runePow: 0.3,                               // rune power +30% per unlocked hunting ground (spells grow with spell levels instead)
+  speedBase: 2.6, speedLv: 0.008, speedCapLvl: 200,   // player speed: 2.6 tiles/s at level 1, +0.008 per level, capped at level 201 (4.2)
+  monSpeedZone: 0.025, monSpeedCap: 16,       // monsters get +2.5% speed per zone, up to zone 16 (+40%)
+  teleReact: 0.45, teleTile: 0.34,            // telegraph windup = (react + tile * tiles to escape) * zone factor (see teleDelay)
+  mobSkillDmg: 1.3,                           // telegraphed mob skills hit harder than the old instant AoE because they can be dodged
 };
+// Windup of a telegraphed attack: just enough to walk `tiles` tiles out of it at level-appropriate speed.
+// Later zones shave up to 15% off (players are faster there).
+function teleDelay(tiles, z) { return (BAL.teleReact + BAL.teleTile * tiles) * (1 - 0.15 * Math.min(1, (z || 0) / 10)); }
 const tierMul = t => BAL.tier(t);
 
 const SKILLS = ['sword', 'axe', 'club', 'dist', 'shield', 'ml'];
@@ -310,6 +317,9 @@ function skillCost(C, sk) {
   const [a, b, c] = sk === 'ml' ? BAL.ml : BAL.skill;
   return Math.round(m * (a + b * Math.pow(sk === 'ml' ? v + 1 : v - 9, c)));
 }
+// Movement speed (tiles/s) grows with level like the classic MMO, but stops at BAL.speedCapLvl so late levels
+// stay dodgeable and monsters can still catch you. Gear (+spd) and Swiftness (x1.4) go on top.
+function playerSpeed(L) { return BAL.speedBase + BAL.speedLv * Math.min(Math.max(0, L - 1), BAL.speedCapLvl); }
 function cstats(C) {
   const v = VOCS[C.voc] || VOCS.knight;
   let arm = 0, def = 0, hp = 0, mp = 0, spd = 0, hpR = 0, mpR = 0, dmg = 0, pimm = false;
@@ -322,7 +332,7 @@ function cstats(C) {
   const L = C.level;
   return {
     maxHp: 50 + v.hpLv * L + hp, maxMp: 10 + v.mpLv * L + mp, arm, def, pimm,
-    speed: 2.6 + L * 0.012 + spd, dmgMul: 1 + dmg,
+    speed: playerSpeed(L) + spd, dmgMul: 1 + dmg,
     hpR: v.hpRegen * (1 + L * 0.05) + hpR, mpR: v.mpRegen * (1 + L * 0.05) + C.skills.ml * 0.15 + mpR,
     weapon: ITEMS[C.equip.weapon] || null
   };
@@ -442,6 +452,36 @@ const MON_DEFS = {
   chamber_demon:{ z: 5, name: 'Chamber Demon', quest: true, hp: 5, atk: 2, arm: 2.2, spd: 2.3, aoe: { r: 2, dmg: 1.2, cd: 7, color: '#ff3010', at: 'target' } },
   chamber_flame:{ z: 5, name: 'Living Flame', quest: true, hp: 1.4, atk: 1.2, spd: 2.6, ranged: { r: 4, dmg: 1.1, cd: 2.2, color: '#ff8020', magic: true } },
 };
+// ---- Telegraphed mob skills: aoe.shape 'cone' (frontal breath, length len) or 'line' (beam, length len);
+// default is a circle around the monster (at:'self') or on its target's tile (at:'target'). Every mob skill shows
+// a warning on the floor first, and the monster stands still while it winds up.
+const MOB_SHAPE = {
+  hatchling: { shape: 'cone', len: 3 }, dragon: { shape: 'cone', len: 4 }, dragon_lord: { shape: 'cone', len: 5 }, abyss_dragon: { shape: 'cone', len: 5 },
+  hellhound: { shape: 'cone', len: 3 }, banshee: { shape: 'line', len: 5 }, star_eye: { shape: 'line', len: 6 }, chamber_demon: { shape: 'cone', len: 4 },
+};
+for (const id in MOB_SHAPE) Object.assign(MON_DEFS[id].aoe, MOB_SHAPE[id]);
+// ---- Boss scripts. A boss repeats `seq` in order, one step every `gap` seconds, so fights are learnable.
+// At each HP fraction in `phases` it turns invulnerable, calls `addN` `adds` (scaled to the party) and marks
+// every player while shielded; the shield drops when the adds die (or after 20s).
+// Aggro rules (always the same): after a shield phase the boss forgets all threat and turns on the CLOSEST
+// player; after a Leap it turns on the player it leapt at (the farthest one) for 4s.
+// Steps: nova r (circle around the boss) | ring r1 r2 (donut: hug the boss) | cone len / line len (toward its target)
+//        cross len / xcross len (+ / x lines through the boss) | mark r n gap (a circle under EVERY player, n times)
+//        leap r (jumps onto the farthest player) | combo s:[steps] (several at once). dmg: hit size relative to the zone.
+const BOSS_MECH = {
+  gorehorn:   { gap: 5, dmg: 2.6, phases: [0.5], adds: 'minotaur', addN: 2, seq: [{ k: 'nova', r: 2 }, { k: 'cone', len: 4 }] },
+  rat_king:   { gap: 4.6, dmg: 2.6, phases: [0.5], adds: 'sewer_rat', addN: 4, seq: [{ k: 'mark', r: 1, n: 1 }, { k: 'nova', r: 1 }, { k: 'cone', len: 3 }] },
+  grukk:      { gap: 4.5, dmg: 2.8, phases: [0.5], adds: 'berserker', addN: 2, seq: [{ k: 'cone', len: 4 }, { k: 'leap', r: 1 }, { k: 'nova', r: 2 }] },
+  hydra:      { gap: 4.2, dmg: 2.8, phases: [0.66, 0.33], adds: 'pspider', addN: 3, seq: [{ k: 'mark', r: 1, n: 2, gap: 1.3 }, { k: 'cone', len: 5 }, { k: 'ring', r1: 1, r2: 3 }] },
+  pharaoh:    { gap: 4, dmg: 2.9, phases: [0.66, 0.33], adds: 'mummy', addN: 3, seq: [{ k: 'cross', len: 7 }, { k: 'mark', r: 1, n: 2, gap: 1.3 }, { k: 'nova', r: 2 }, { k: 'xcross', len: 6 }] },
+  ashwing:    { gap: 3.8, dmg: 3, phases: [0.66, 0.33], adds: 'hatchling', addN: 3, seq: [{ k: 'cone', len: 6 }, { k: 'leap', r: 1 }, { k: 'mark', r: 1, n: 3, gap: 1.2 }, { k: 'ring', r1: 1, r2: 4 }] },
+  rimefang:   { gap: 3.6, dmg: 3, phases: [0.66, 0.33], adds: 'ice_wolf', addN: 4, seq: [{ k: 'combo', s: [{ k: 'cross', len: 8 }, { k: 'nova', r: 1 }] }, { k: 'mark', r: 1, n: 3, gap: 1.1 }, { k: 'cone', len: 6 }, { k: 'ring', r1: 1, r2: 4 }] },
+  pale_count: { gap: 3.5, dmg: 3, phases: [0.75, 0.5, 0.25], adds: 'vampire', addN: 2, seq: [{ k: 'leap', r: 1 }, { k: 'mark', r: 2, n: 2, gap: 1.4 }, { k: 'combo', s: [{ k: 'cross', len: 8 }, { k: 'xcross', len: 8 }] }, { k: 'nova', r: 3 }] },
+  azgaroth:   { gap: 3.3, dmg: 3.1, phases: [0.75, 0.5, 0.25], adds: 'demon_skel', addN: 3, seq: [{ k: 'ring', r1: 2, r2: 5 }, { k: 'mark', r: 1, n: 4, gap: 1 }, { k: 'cone', len: 7 }, { k: 'leap', r: 2 }, { k: 'combo', s: [{ k: 'cross', len: 9 }, { k: 'nova', r: 1 }] }] },
+  hunger:     { gap: 3.2, dmg: 3.2, phases: [0.75, 0.5, 0.25], adds: 'voidling', addN: 5, seq: [{ k: 'mark', r: 2, n: 3, gap: 1.2 }, { k: 'combo', s: [{ k: 'xcross', len: 9 }, { k: 'ring', r1: 3, r2: 5 }] }, { k: 'leap', r: 2 }, { k: 'nova', r: 3 }, { k: 'cone', len: 7 }] },
+  ronin_master: { gap: 4, dmg: 2.6, phases: [0.5], adds: 'ronin', addN: 2, seq: [{ k: 'line', len: 6, w: 1 }, { k: 'mark', r: 1, n: 2, gap: 1.2 }, { k: 'leap', r: 1 }] },
+};
+for (const id in BOSS_MECH) { MON_DEFS[id].mech = BOSS_MECH[id]; delete MON_DEFS[id].aoe; }
 // Compute absolute stats per monster from the zone baseline.
 const MONS = {};
 function zoneBase(z) {
@@ -455,11 +495,13 @@ function buildMonsters() {
     const m = Object.assign({}, d, { id,
       hp: Math.round(b.hp * d.hp), atk: [Math.max(1, Math.round(A * 0.45)), Math.round(A * 1.35)], arm: Math.round(b.arm * (d.arm || 1)),
       exp: Math.round(b.exp * d.hp * (0.55 + 0.45 * d.atk) * (d.ranged || d.aoe || d.poison ? 1.15 : 1)),
-      gold: [Math.round(b.gold * d.hp * 0.4), Math.round(b.gold * d.hp * 1.4)], relHp: d.hp });
+      gold: [Math.round(b.gold * d.hp * 0.4), Math.round(b.gold * d.hp * 1.4)], relHp: d.hp,
+      spd: d.spd * (1 + BAL.monSpeedZone * Math.min(d.z, BAL.monSpeedCap)) });
+    if (d.mech) { const k = b.atk * (d.mech.dmg || 3); m.mdmg = [Math.round(k * 0.8), Math.round(k * 1.2)]; }
     if (d.ranged) m.ranged = Object.assign({}, d.ranged, { dmg: [Math.round(b.atk * d.ranged.dmg * 0.45), Math.round(b.atk * d.ranged.dmg * 1.3)] });
     if (d.poison) m.poison = Object.assign({}, d.poison, { dmg: Math.max(1, Math.round(b.atk * d.poison.dmg)) });
     if (d.heal) m.heal = Object.assign({}, d.heal, { amt: Math.round(b.hp * d.heal.amt) });
-    if (d.aoe) m.aoe = Object.assign({}, d.aoe, { dmg: [Math.round(b.atk * d.aoe.dmg * 0.6), Math.round(b.atk * d.aoe.dmg * 1.3)] });
+    if (d.aoe) { const k = b.atk * d.aoe.dmg * BAL.mobSkillDmg; m.aoe = Object.assign({}, d.aoe, { dmg: [Math.round(k * 0.6), Math.round(k * 1.3)] }); }
     if (d.junk) {
       const jid = 'j_' + id;
       ITEMS[jid] = { id: jid, name: d.junk[0], junk: true, value: Math.max(2, Math.round(b.gold * d.hp * 1.5)), icon: [d.junk[1], { p: d.junk[2], P: d.junk[3], y: d.junk[2], Y: d.junk[3], m: d.junk[2], M: d.junk[3], b: d.junk[2], B: d.junk[3] }] };

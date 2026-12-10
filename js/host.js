@@ -45,6 +45,9 @@ const itemPrice = (id, sv) => ITEMS[id].rune ? runePrice(id, sv) : ITEMS[id].pri
 const WALL_OCC = { wall: true };
 const DIRN = (dx, dy) => dx > 0 ? 'e' : dx < 0 ? 'w' : dy < 0 ? 'n' : 's';
 const MON_CAP = 70;
+// per-player combat stats for the wave/hunt report: damage dealt, damage taken, healing on self, healing on others
+const newStats = () => ({ d: 0, t: 0, hs: 0, ho: 0 });
+const DIR8 = (dx, dy) => [Math.sign(dx), Math.sign(dy)];
 
 const Host = {
   S: null, save: null, saveAcc: 0, snapAcc: 0, metaAcc: 0, metaDirty: true, lastSaveAt: 0, headless: false, hooks: null,
@@ -53,7 +56,7 @@ const Host = {
     this.save = migrateSave(save);
     this.S = { phase: 'lobby', map: 'temple', time: 0, players: new Map(), monsters: [], nextMid: 1, occ: new Map(),
       wave: 0, waveState: 'break', timer: 0, waveMax: 1, queue: [], spawnT: 0, zone: 0, tier: 0, selZone: 0, selTier: 0, counting: false, startT: 0, fx: [], runStats: null,
-      fields: [], selQuest: null, quest: null, q: null };
+      fields: [], tele: [], selQuest: null, quest: null, q: null };
     this.S.selZone = unlockedZones(this.save) - 1;
     if (!this.headless) {
       addEventListener('beforeunload', () => this.doSave());
@@ -105,7 +108,8 @@ const Host = {
     let C = this.save.chars[name];
     if (!C) { C = newChar(name); this.save.chars[name] = C; }
     const P = { id: pid, name, char: C, x: 0, y: 0, dir: 's', inDir: [0, 0], stepT: 0, target: null, hp: 1, mp: 0, dead: false,
-      atkCd: 0, cds: {}, buffs: {}, regT: 1, potCd: 0, ready: false, st: null, poison: null, ally: null, runeCd: 0, shield: null, hot: null, reviveAt: 0 };
+      atkCd: 0, cds: {}, buffs: {}, regT: 1, potCd: 0, ready: false, st: null, poison: null, ally: null, runeCd: 0, shield: null, hot: null, reviveAt: 0,
+      ws: newStats(), rs: newStats() };
     this.refresh(P); P.hp = P.st.maxHp; P.mp = P.st.maxMp;
     this.S.players.set(pid, P);
     this.rebuildOcc(); this.place(P);
@@ -158,7 +162,7 @@ const Host = {
     for (const P of S.players.values()) this.updatePlayer(P, dt);
     if (S.phase === 'hunt') {
       if (S.quest) this.updateQuest(dt); else this.updateWave(dt);
-      this.updateFields();
+      this.updateFields(); this.updateTele();
       for (const M of S.monsters.slice()) if (M.hp > 0) this.updateMonster(M, dt);
     }
     else if (S.phase === 'lobby') this.updateLobby(dt);
@@ -186,10 +190,10 @@ const Host = {
       if (S.phase !== 'hunt') { P.hp = Math.min(P.st.maxHp, P.hp + P.st.maxHp * 0.15); P.mp = Math.min(P.st.maxMp, P.mp + P.st.maxMp * 0.15); P.poison = null; }
       else {
         P.hp = Math.min(P.st.maxHp, P.hp + P.st.hpR); P.mp = Math.min(P.st.maxMp, P.mp + P.st.mpR);
-        if (P.hot) { if (P.hot.until <= S.time) P.hot = null; else this.healPlayer(P, P.hot.per); }
+        if (P.hot) { if (P.hot.until <= S.time) P.hot = null; else this.healPlayer(P, P.hot.per, false, S.players.get(P.hot.by)); }
         if (P.poison) {
           if (P.poison.until <= S.time) P.poison = null;
-          else { const d = P.poison.dmg; P.hp -= d; this.fx({ k: 'num', x: P.x, y: P.y, v: d, c: '#60e030' }); if (P.hp <= 0) return this.killPlayer(P); }
+          else { const d = P.poison.dmg; P.hp -= d; this.stat(P, 't', d); this.fx({ k: 'num', x: P.x, y: P.y, v: d, c: '#60e030' }); if (P.hp <= 0) return this.killPlayer(P); }
         }
       }
     }
@@ -230,7 +234,7 @@ const Host = {
   startHunt() {
     const S = this.S, sv = this.save;
     if (S.selQuest && QUESTS[S.selQuest] && questOpen(sv, S.selQuest)) return this.startQuest(S.selQuest);
-    S.quest = null; S.fields = [];
+    S.quest = null; S.fields = []; S.tele = []; this.resetStats(true);
     S.zone = clamp(S.selZone | 0, 0, unlockedZones(sv) - 1);
     const zone = ZONES[S.zone], pr = sv.prog[zone.id];
     S.tier = clamp(S.selTier | 0, 0, pr.maxTier);
@@ -258,6 +262,7 @@ const Host = {
     const S = this.S, total = WAVE_TPL.length;
     S.wave++;
     const carry = S.queue; S.queue = this.buildQueue(S.wave).concat(carry);
+    this.resetStats(false);
     S.waveState = 'fight'; S.timer = S.waveMax = WAVE_TIME[S.wave - 1]; S.spawnT = 0.3;
     S.spawnGap = clamp(S.waveMax * 0.35 / Math.max(1, S.queue.length), 0.2, 0.8);
     this.save.run.wave = S.wave - 1;
@@ -282,6 +287,7 @@ const Host = {
       const best = this.save.prog[ZONES[S.zone].id];
       if (!S.queue.length && !S.monsters.length) {
         best.best = Math.max(best.best, S.wave); this.save.run.wave = S.wave;
+        this.report('Wave ' + S.wave + ' report', 'ws');
         if (S.wave >= total) return this.endRun(true);
         const left = Math.max(0, S.timer), z = zoneBase(S.zone), bonus = Math.round(left * z.gold * tierMul(S.tier).gold * 0.6);
         if (bonus > 0) { this.save.gold += bonus; if (S.runStats) S.runStats.gold += bonus; }
@@ -291,6 +297,7 @@ const Host = {
       } else if (S.timer <= 0 && S.wave < total) {
         best.best = Math.max(best.best, S.wave);
         this.log("Time's up — the next wave is already here!", '#ff9060');
+        this.report('Wave ' + S.wave + ' report (time ran out)', 'ws');
         this.nextWave();
       }
     }
@@ -313,7 +320,8 @@ const Host = {
     const d = MONS[type], tm = tierMul(S.tier), n = Math.max(1, S.players.size);
     const hp = Math.round(d.hp * tm.hp * (d.boss ? BAL.bossHp(n) : 1));
     const M = { id: S.nextMid++, type, x, y, hp, mhp: hp, dir: 's', stepT: 0.4, atkCd: 1, spCd: (d.aoe ? d.aoe.cd * 0.6 : 3), sumCd: d.summon ? d.summon.cd * 0.5 : 0, healCd: 2, rCd: 1,
-      threat: {}, target: null, slowUntil: 0, paraUntil: 0, burnT: 0, dm: tm.dmg, summoned };
+      threat: {}, target: null, slowUntil: 0, paraUntil: 0, burnT: 0, dm: tm.dmg, summoned,
+      mT: d.mech ? d.mech.gap * 0.6 : 0, mi: 0, ph: 0, inv: false, castUntil: 0, fixUntil: 0, marks: null };
     S.monsters.push(M); S.occ.set(y * m.W + x, M);
     if (d.boss) this.log(d.name + ' has appeared!', '#ff6060');
     return true;
@@ -330,8 +338,10 @@ const Host = {
       this.fx({ k: 'ban', s: 'VICTORY!', sub: zone.name + ' cleared · +' + bonus + ' gold' + (unlocked ? ' · ' + unlocked + ' unlocked!' : newTier ? ' · Tier ' + (S.tier + 1) + ' unlocked!' : '') });
       if (unlocked) this.log('A new hunting ground is open: ' + unlocked + '! New gear is in the shop.', '#ffe080');
     } else {
+      this.report('Wave ' + S.wave + ' report', 'ws');
       this.fx({ k: 'ban', s: 'DEFEATED', sub: 'The party fell on wave ' + S.wave + '. You keep all exp & loot.' });
     }
+    this.report('Hunt total', 'rs');
     this.log('Run summary: +' + rs.exp + ' exp each, +' + rs.gold + ' gold, ' + rs.items + ' items looted.', '#ffe080');
     sv.run = null;
     S.phase = 'summary'; S.timer = 6;
@@ -342,7 +352,7 @@ const Host = {
   startQuest(id) {
     const S = this.S, sv = this.save, q = QUESTS[id], m = MAPS[q.map], n = Math.max(1, S.players.size);
     S.quest = id; S.zone = q.z; S.tier = 0; S.map = q.map; S.phase = 'hunt';
-    S.monsters = []; S.queue = []; S.fields = []; S.wave = 0; S.waveState = 'fight'; S.timer = S.waveMax = q.limit;
+    S.monsters = []; S.queue = []; S.fields = []; S.tele = []; S.wave = 0; S.waveState = 'fight'; S.timer = S.waveMax = q.limit; this.resetStats(true);
     S.runStats = { exp: 0, gold: 0, items: 0, startWave: 0, kills: 0, t0: S.time };
     S.q = { t: 0, spawnT: 3, charge: 0, boss: false, prog: 0, held: false, alt: 0 };
     S.occ.clear();
@@ -425,6 +435,7 @@ const Host = {
         this.fx({ k: 'ban', s: 'QUEST COMPLETE!', sub: '+' + g + ' gold (the reward was claimed before)' });
       }
     } else this.fx({ k: 'ban', s: 'QUEST FAILED', sub: 'Train up and try again. You keep the exp.' });
+    this.report('Quest total', 'rs');
     this.log('Quest summary: +' + rs.exp + ' exp each, +' + rs.gold + ' gold.', '#ffe080');
     S.phase = 'summary'; S.timer = 6;
     this.hook('quest', S.quest, win, S.time - rs.t0);
@@ -447,7 +458,7 @@ const Host = {
   },
   toLobby() {
     const S = this.S;
-    S.phase = 'lobby'; S.map = 'temple'; S.monsters = []; S.queue = []; S.counting = false; S.fields = []; S.quest = null; S.q = null;
+    S.phase = 'lobby'; S.map = 'temple'; S.monsters = []; S.queue = []; S.counting = false; S.fields = []; S.tele = []; S.quest = null; S.q = null;
     S.occ.clear();
     for (const P of S.players.values()) {
       P.dead = false; P.target = null; P.ready = false; P.poison = null; P.hp = P.st.maxHp; P.mp = P.st.maxMp; P.buffs = {}; P.inDir = [0, 0];
@@ -456,10 +467,134 @@ const Host = {
     this.markMeta();
   },
 
+  // ---------------------------------------------------------- combat report
+  stat(P, k, v) { if (P && P.ws) { P.ws[k] += v; P.rs[k] += v; } },
+  resetStats(all) { for (const P of this.S.players.values()) { P.ws = newStats(); if (all) P.rs = newStats(); } },
+  report(title, key) {
+    const rows = [...this.S.players.values()].filter(p => p.char.voc && p[key]).map(p => [p.name, Math.round(p[key].d), Math.round(p[key].t), Math.round(p[key].hs), Math.round(p[key].ho)]);
+    if (rows.length) this.fx({ k: 'rep', s: title, r: rows });
+  },
+
+  // ---------------------------------------------------------- telegraphed attacks
+  // A warning appears on the floor; `delay` seconds later every player still standing on it is hit.
+  // Clients get the tiles once (fx 'tele') and animate the countdown themselves, so this costs no per-tick bandwidth.
+  shape(k, cx, cy, a = {}) {
+    const out = [], [dx, dy] = a.dir || [0, 1];
+    const disc = (r, r0) => { for (let y = -r; y <= r; y++) for (let x = -r; x <= r; x++) { const q = x * x + y * y; if (q <= (r + 0.5) ** 2 && (r0 == null || q > (r0 + 0.5) ** 2)) out.push([cx + x, cy + y]); } };
+    if (k === 'nova' || k === 'circle') disc(a.r);
+    else if (k === 'ring') disc(a.r2, a.r1);
+    else if (k === 'cross' || k === 'xcross') {
+      out.push([cx, cy]);
+      const ds = k === 'cross' ? [[1, 0], [-1, 0], [0, 1], [0, -1]] : [[1, 1], [1, -1], [-1, 1], [-1, -1]];
+      for (const [ex, ey] of ds) for (let s = 1; s <= a.len; s++) out.push([cx + ex * s, cy + ey * s]);
+    } else if (k === 'line') {
+      const w = a.w || 0;
+      for (let s = 1; s <= a.len; s++) for (let o = -w; o <= w; o++) out.push(dx && dy ? [cx + dx * s + (o > 0 ? o : 0), cy + dy * s + (o < 0 ? -o : 0)] : [cx + dx * s + (dx ? 0 : o), cy + dy * s + (dy ? 0 : o)]);
+    } else if (k === 'cone') { // frontal wave: 1, 3, 3, 5, 5... tiles wide
+      for (let s = 1; s <= a.len; s++) {
+        const sp = Math.floor(s / 2);
+        if (dx && dy) { for (let i = 0; i <= s; i++) for (let j = 0; j <= s; j++) if (Math.max(i, j) === s && Math.abs(i - j) <= sp * 2) out.push([cx + dx * i, cy + dy * j]); }
+        else for (let o = -sp; o <= sp; o++) out.push([cx + dx * s + (dx ? 0 : o), cy + dy * s + (dy ? 0 : o)]);
+      }
+    }
+    return out;
+  },
+  addTele(M, tiles, delay, dmg, color, extra) {
+    const S = this.S, m = this.map(), set = new Set(), t = [];
+    for (const [x, y] of tiles) {
+      if (x < 1 || y < 1 || x >= m.W - 1 || y >= m.H - 1) continue;
+      const i = y * m.W + x; if (set.has(i) || !m.walk[i]) continue;
+      set.add(i); t.push(x, y);
+    }
+    if (!t.length) return null;
+    const T = Object.assign({ t, set, at: S.time + delay, born: S.time, dmg, mid: M ? M.id : null, c: color }, extra || {});
+    S.tele.push(T);
+    this.fx({ k: 'tele', tl: t, d: Math.round(delay * 100) / 100, c: color });
+    return T;
+  },
+  updateTele() {
+    const S = this.S; if (!S.tele.length) return;
+    const W = this.map().W, due = S.tele.filter(T => T.at <= S.time);
+    if (!due.length) return;
+    S.tele = S.tele.filter(T => T.at > S.time);
+    for (const T of due) {
+      const M = T.mid != null ? this.mon(T.mid) : null;
+      this.fx({ k: 'boom', tl: T.t, c: T.c });
+      for (const P of this.alivePlayers()) if (T.set.has(P.y * W + P.x)) this.hurtPlayer(P, ri(T.dmg[0], T.dmg[1]), false, M, true);
+      if (T.leap && M) { // the boss lands where the warning was, then hunts the player it leapt at
+        const ox = M.x, oy = M.y; this.rebuildOcc(); S.occ.delete(oy * W + ox);
+        if (!this.place(M, T.leap[0], T.leap[1])) { M.x = ox; M.y = oy; S.occ.set(oy * W + ox, M); }
+        else {
+          M.threat = {}; const F = S.players.get(T.victim);
+          if (F && !F.dead) { M.target = F.id; M.threat[F.id] = 1; M.fixUntil = S.time + 4; }
+        }
+      }
+    }
+  },
+  // Boss script (MONS[type].mech): shield phases at HP thresholds, then the attack sequence in a fixed order.
+  bossMech(M, d, dt) {
+    const S = this.S, mc = d.mech, z = d.z, dmg = [Math.round(d.mdmg[0] * M.dm), Math.round(d.mdmg[1] * M.dm)];
+    const alive = this.alivePlayers(); if (!alive.length) return;
+    // repeating marks under every player
+    if (M.marks && S.time >= M.marks.next) {
+      for (const P of alive) this.addTele(M, this.shape('circle', P.x, P.y, { r: M.marks.r }), teleDelay(M.marks.r + 1, z), dmg, '#ff40a0');
+      if (--M.marks.left > 0) M.marks.next = S.time + M.marks.gap; else M.marks = null;
+    }
+    if (M.inv) { // shield phase: ends when the adds are dead (or after 20s)
+      const adds = S.monsters.filter(o => M.adds.includes(o.id));
+      if (!adds.length || S.time >= M.invUntil) {
+        M.inv = false; M.threat = {}; M.mT = mc.gap;
+        let best = null, bd = 1e9; for (const P of alive) { const q = Math.hypot(P.x - M.x, P.y - M.y); if (q < bd) { bd = q; best = P; } }
+        if (best) { M.target = best.id; M.threat[best.id] = 1; M.fixUntil = S.time + 2; }
+        this.fx({ k: 'say', mid: M.id, s: 'My shield breaks... you, come here!', c: '#ffb040' });
+        this.log(d.name + "'s shield is down — it turns on the closest player!", '#ffb040');
+        return;
+      }
+      M.mT -= dt;
+      if (M.mT <= 0 && !M.marks) { M.mT = 3; M.marks = { r: 1, left: 1, gap: 1, next: S.time }; }
+      return;
+    }
+    if (mc.phases && M.ph < mc.phases.length && M.hp <= M.mhp * mc.phases[M.ph]) {
+      M.ph++; M.inv = true; M.invUntil = S.time + 20; M.mT = 1.5; M.adds = [];
+      const n = Math.max(1, Math.round(mc.addN * BAL.partyCount(Math.max(1, S.players.size))));
+      for (let i = 0; i < n && S.monsters.length < MON_CAP; i++) if (this.spawn(mc.adds, M)) M.adds.push(S.monsters[S.monsters.length - 1].id);
+      this.fx({ k: 'say', mid: M.id, s: 'You cannot touch me!', c: '#ffe080' });
+      this.log(d.name + ' is shielded! Kill its servants to break the shield.', '#ffe080');
+      return;
+    }
+    M.mT -= dt;
+    if (M.mT > 0 || M.castUntil > S.time) return;
+    M.mT = mc.gap;
+    this.mechStep(M, d, mc.seq[M.mi++ % mc.seq.length], dmg);
+  },
+  mechStep(M, d, st, dmg) {
+    const S = this.S, z = d.z, tgt = S.players.get(M.target), alive = this.alivePlayers();
+    const aim = tgt && !tgt.dead ? tgt : alive[0]; if (!aim) return;
+    const dir = DIR8(aim.x - M.x, aim.y - M.y); if (!dir[0] && !dir[1]) dir[1] = 1;
+    const col = { nova: '#ff5020', ring: '#ffa020', cone: '#ff3010', line: '#ff3060', cross: '#ffd020', xcross: '#ffd020', leap: '#c040ff' }[st.k] || '#ff4040';
+    const tele = (k, a, tiles) => this.addTele(M, this.shape(k, M.x, M.y, Object.assign({ dir }, a)), teleDelay(tiles, z), dmg, col);
+    switch (st.k) {
+      case 'nova': tele('nova', st, st.r + 0.5); break;
+      case 'ring': tele('ring', st, st.r2 - st.r1); break;
+      case 'cone': case 'line': M.castUntil = S.time + teleDelay(2, z); M.dir = DIRN(dir[0], dir[1]); tele(st.k, st, 2); break;
+      case 'cross': case 'xcross': tele(st.k, st, 1.5); break;
+      case 'mark': M.marks = { r: st.r, left: st.n || 1, gap: st.gap || 1.2, next: S.time }; this.fx({ k: 'say', mid: M.id, s: 'Run!', c: '#ff40a0' }); return;
+      case 'leap': {
+        let far = null, fd = -1; for (const P of alive) { const q = Math.hypot(P.x - M.x, P.y - M.y); if (q > fd) { fd = q; far = P; } }
+        this.addTele(M, this.shape('circle', far.x, far.y, { r: st.r }), teleDelay(st.r + 1, z), dmg, '#c040ff', { leap: [far.x, far.y], victim: far.id });
+        this.fx({ k: 'say', mid: M.id, s: 'Leap!', c: '#c040ff' }); return;
+      }
+      case 'combo': for (const s of st.s) this.mechStep(M, d, s, dmg); return;
+    }
+    if (d.boss) this.fx({ k: 'say', mid: M.id, s: { nova: 'Feel my wrath!', ring: 'Come closer...', cone: 'Burn!', line: 'Strike!', cross: 'Nowhere to hide!', xcross: 'Nowhere to hide!' }[st.k] || '!', c: '#ff6060' });
+  },
+
   // ---------------------------------------------------------- monsters
   updateMonster(M, dt) {
     const S = this.S, d = MONS[M.type];
     M.atkCd -= dt; M.stepT -= dt; M.spCd -= dt; M.sumCd -= dt; M.healCd -= dt; M.rCd -= dt;
+    if (d.mech) this.bossMech(M, d, dt);
+    const casting = M.castUntil > S.time;
     // --- support: shamans & witches heal the most wounded ally in range
     if (d.heal && M.healCd <= 0) {
       const hurt = S.monsters.filter(o => o.hp > 0 && o.hp < o.mhp * 0.8 && cheb(o, M) <= d.heal.r).sort((a, b) => a.hp / a.mhp - b.hp / b.mhp)[0];
@@ -483,7 +618,8 @@ const Host = {
       if (!p || p.dead) { delete M.threat[pid]; continue; }
       if (M.threat[pid] > bt) { bt = M.threat[pid]; best = p; }
     }
-    if (best && best !== tgt && (!tgt || bt > (M.threat[tgt.id] || 0) * 1.15)) tgt = best;
+    const fixed = tgt && M.fixUntil > S.time; // after a shield phase or a leap the boss sticks to its pick for a moment
+    if (!fixed && best && best !== tgt && (!tgt || bt > (M.threat[tgt.id] || 0) * 1.15)) tgt = best;
     if (!tgt) {
       let bd = 1e9;
       for (const p of this.alivePlayers()) { const dd = Math.hypot(p.x - M.x, p.y - M.y); if (dd < bd) { bd = dd; tgt = p; } }
@@ -492,21 +628,18 @@ const Host = {
     if (!tgt) return;
     const dist = cheb(M, tgt);
 
-    // --- area attacks (boss stomps, dragon breath, hydra spit)
-    if (d.aoe && M.spCd <= 0) {
-      const c = d.aoe.at === 'self' ? M : tgt, reach = d.aoe.at === 'self' ? 0 : 4;
-      if (dist <= reach || d.aoe.at === 'self') {
-        const hit = this.alivePlayers().filter(p => cheb(p, c) <= d.aoe.r);
-        if (hit.length) {
-          M.spCd = d.aoe.cd;
-          if (d.boss) this.fx({ k: 'say', mid: M.id, s: 'GRAAAH!', c: '#ff4040' });
-          if (c !== M) this.fx({ k: 'proj', x1: M.x, y1: M.y, x2: c.x, y2: c.y, c: d.aoe.color, s: 8 });
-          this.fx({ k: 'area', x: c.x, y: c.y, r: d.aoe.r, c: d.aoe.color });
-          for (const p of hit) this.hurtPlayer(p, ri(d.aoe.dmg[0], d.aoe.dmg[1]) * M.dm, false, M);
-        }
+    // --- telegraphed skills (breath cones, beams, stomps): a floor warning first, the monster stands still while it winds up
+    if (d.aoe && M.spCd <= 0 && !casting) {
+      const a = d.aoe, sh = a.shape || 'circle', reach = sh === 'circle' ? (a.at === 'self' ? a.r : 4) : a.len;
+      if (dist <= reach) {
+        M.spCd = a.cd;
+        const dir = DIR8(tgt.x - M.x, tgt.y - M.y), dmg = [Math.round(a.dmg[0] * M.dm), Math.round(a.dmg[1] * M.dm)];
+        const c = a.at === 'self' || sh !== 'circle' ? M : tgt, esc = sh === 'circle' ? a.r + (c === M ? 0.5 : 1) : 1.5, delay = teleDelay(esc, d.z);
+        this.addTele(M, this.shape(sh, c.x, c.y, { r: a.r, len: a.len, dir }), delay, dmg, a.color);
+        M.castUntil = S.time + Math.min(delay, 0.9); M.dir = DIRN(dir[0], dir[1]);
       }
-    }
-    // --- attacks: melee when adjacent, ranged attackers shoot on their own clock
+    }    // --- attacks: melee when adjacent, ranged attackers shoot on their own clock
+    if (casting) return;
     if (dist <= 1 && M.atkCd <= 0) {
       M.atkCd = 2; M.dir = DIRN(Math.sign(tgt.x - M.x), Math.sign(tgt.y - M.y));
       const dmg = this.hurtPlayer(tgt, ri(d.atk[0], d.atk[1]) * M.dm, true, M);
@@ -523,8 +656,16 @@ const Host = {
       if (dist > range) {
         const spd = this.monSpeed(M), m = this.map();
         const blocked = new Set(S.occ.keys());
-        let step = bfsStep(m, blocked, M.x, M.y, (x, y) => Math.max(Math.abs(x - tgt.x), Math.abs(y - tgt.y)) <= range);
-        if (!step) { // path blocked by creatures: greedy fallback
+        const goal = p => (x, y) => Math.max(Math.abs(x - p.x), Math.abs(y - p.y)) <= range;
+        let step = bfsStep(m, blocked, M.x, M.y, goal(tgt));
+        if (!step) { // no way through to this target: go for the nearest player it CAN reach instead of standing still
+          const others = this.alivePlayers().filter(p => p !== tgt).sort((a, b) => cheb(a, M) - cheb(b, M));
+          for (const p of others) {
+            const st = bfsStep(m, blocked, M.x, M.y, goal(p));
+            if (st) { step = st; M.target = p.id; M.fixUntil = S.time + 3; break; }
+          }
+        }
+        if (!step) { // everyone is walled off by creatures: greedy fallback
           const dx = Math.sign(tgt.x - M.x), dy = Math.sign(tgt.y - M.y);
           for (const [ax, ay] of [[dx, dy], [dx, 0], [0, dy]]) if ((ax || ay) && this.free(M.x + ax, M.y + ay)) { step = [M.x + ax, M.y + ay]; break; }
         }
@@ -540,11 +681,12 @@ const Host = {
   hitMon(M, raw, P, o = {}) {
     const d = MONS[M.type];
     if (M.hp <= 0) return;
+    if (M.inv) { this.fx({ k: 'num', x: M.x, y: M.y, v: 'shielded', c: '#ffe080', up: 1 }); return; }
     if (P.buffs.power > this.S.time) raw *= 1.25;
     let dmg = Math.round(raw - (o.phys ? ri(0, d.arm) : ri(0, d.arm) * 0.3));
     if (dmg <= 0) { this.fx({ k: 'puff', x: M.x, y: M.y }); M.threat[P.id] = (M.threat[P.id] || 0) + 1; return; }
     dmg = Math.min(dmg, M.hp);
-    M.hp -= dmg;
+    M.hp -= dmg; this.stat(P, 'd', dmg);
     M.threat[P.id] = (M.threat[P.id] || 0) + dmg + 1;
     const rs = this.S.runStats;
     if (rs) { rs.dmg = (rs.dmg || 0) + dmg; if (o.rune) rs.runeDmg = (rs.runeDmg || 0) + dmg; }
@@ -605,6 +747,7 @@ const Host = {
       if (src.target == null) src.target = P.id;
     }
     if (d <= 0) { this.fx({ k: 'puff', x: P.x, y: P.y }); return 0; }
+    this.stat(P, 't', d);
     if (P.shield) { // Holy Aegis absorbs first
       if (P.shield.until <= this.S.time) P.shield = null;
       else {
@@ -642,9 +785,10 @@ const Host = {
     else if (S.quest) this.log(P.name + ' has fallen and is out of this quest.', '#ff6060');
     else this.log(P.name + ' has fallen! They return when the next wave starts.', '#ff6060');
   },
-  healPlayer(P, amt, cure) {
+  healPlayer(P, amt, cure, by) {
     if (P.dead) return;
     const h = Math.min(Math.round(amt), Math.round(P.st.maxHp - P.hp));
+    if (h > 0) { by = by || P; this.stat(by, by === P ? 'hs' : 'ho', h); }
     P.hp = Math.min(P.st.maxHp, P.hp + amt);
     if (cure) P.poison = null;
     this.fx({ k: 'num', x: P.x, y: P.y, v: '+' + Math.max(0, h), c: '#60ff60' });
@@ -677,19 +821,19 @@ const Host = {
     this.fx({ k: 'say', id: P.id, s: sp.words, c: '#ffa040' });
     const cellsAround = (cx, cy, r) => S.monsters.filter(m => Math.max(Math.abs(m.x - cx), Math.abs(m.y - cy)) <= r);
     switch (sp.kind) {
-      case 'heal': this.healPlayer(P, roll(), true); this.fx({ k: 'area', x: P.x, y: P.y, r: 0, c: sp.color }); break;
+      case 'heal': this.healPlayer(P, roll(), true, P); this.fx({ k: 'area', x: P.x, y: P.y, r: 0, c: sp.color }); break;
       case 'healAlly': case 'allyBuff': case 'shieldAlly': case 'hotAlly': {
-        if (sp.kind === 'healAlly') this.healPlayer(A, roll(), id === 'soothe');
+        if (sp.kind === 'healAlly') this.healPlayer(A, roll(), id === 'soothe', P);
         else if (sp.kind === 'allyBuff') A.buffs[sp.buff] = S.time + sp.dur + (lv - 1) * (sp.durLv || 0);
         else if (sp.kind === 'shieldAlly') { A.shield = { amt: roll(), until: S.time + 8 }; this.fx({ k: 'num', x: A.x, y: A.y, v: 'shield ' + A.shield.amt, c: sp.color, up: 1 }); }
-        else A.hot = { per: Math.max(1, Math.round(roll() / 6)), until: S.time + 6.5 };
+        else A.hot = { per: Math.max(1, Math.round(roll() / 6)), until: S.time + 6.5, by: P.id };
         this.fx({ k: 'area', x: A.x, y: A.y, r: 0, c: sp.color });
         if (A !== P) this.fx({ k: 'proj', x1: P.x, y1: P.y, x2: A.x, y2: A.y, c: sp.color, s: 5 });
         break;
       }
       case 'massHeal':
         this.fx({ k: 'area', x: P.x, y: P.y, r: sp.r, c: sp.color });
-        for (const q of this.alivePlayers()) if (cheb(q, P) <= sp.r) this.healPlayer(q, roll(), sp.cure);
+        for (const q of this.alivePlayers()) if (cheb(q, P) <= sp.r) this.healPlayer(q, roll(), sp.cure, P);
         break;
       case 'target':
         if (sp.range > 1) this.fx({ k: 'proj', x1: P.x, y1: P.y, x2: M.x, y2: M.y, c: sp.color, s: 7 });
@@ -773,7 +917,7 @@ const Host = {
     const [lo, hi] = runeRange(id, C, unlockedZones(this.save) - 1) || [0, 0], roll = () => ri(lo, hi);
     switch (r.kind) {
       case 'heal':
-        this.healPlayer(A, roll()); this.fx({ k: 'area', x: A.x, y: A.y, r: 0, c: r.color });
+        this.healPlayer(A, roll(), false, P); this.fx({ k: 'area', x: A.x, y: A.y, r: 0, c: r.color });
         if (A !== P) this.fx({ k: 'proj', x1: P.x, y1: P.y, x2: A.x, y2: A.y, c: r.color, s: 5 });
         break;
       case 'target':
@@ -943,7 +1087,7 @@ const Host = {
   // Data channels are reliable & ordered, so deltas can't get lost. A full keyframe goes out on map change,
   // when someone joins, and every 10s as a safety net.
   // Player row: [id, name, voc, level, x, y, hp, maxHp, mp, maxMp, dir, target, dead, speed, ready, weapon, shield, buffs]
-  // Monster row: [id, type, x, y, hp, maxHp, dir, speed]
+  // Monster row: [id, type, x, y, hp, maxHp, dir, speed, invulnerable]
   sendSnap() {
     const S = this.S, r1 = v => Math.round(v * 10) / 10;
     if (!this.prev) this.prev = { p: new Map(), m: new Map(), me: new Map(), h: '', key: -99, map: '' };
@@ -970,7 +1114,7 @@ const Host = {
       return [P.id, P.name, P.char.voc, P.char.level, P.x, P.y, Math.ceil(P.hp), P.st.maxHp, Math.floor(P.mp), P.st.maxMp, P.dir, P.target,
         P.dead ? 1 : 0, r1(this.speedOf(P)), P.ready ? 1 : 0, P.char.equip.weapon || '', P.char.equip.shield || '', bf];
     }), 'p');
-    diff(pv.m, S.monsters.map(M => [M.id, M.type, M.x, M.y, M.hp, M.mhp, M.dir, r1(this.monSpeed(M))]), 'm');
+    diff(pv.m, S.monsters.map(M => [M.id, M.type, M.x, M.y, M.hp, M.mhp, M.dir, r1(this.monSpeed(M)), M.inv ? 1 : 0]), 'm');
     if (S.fx.length) out.fx = S.fx.splice(0);
     // cooldowns are only interesting to the player who owns them
     for (const P of S.players.values()) {
