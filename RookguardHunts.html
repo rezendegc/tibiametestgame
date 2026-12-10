@@ -379,10 +379,10 @@ const gearPrice = (base, t) => Math.round(base * (t <= 10 ? Math.pow(BAL.gearPri
 const ITEMS = {};
 // Item rarity for dropped gear: stats x mul (armour/defence/wand damage also +add), chance per gear drop (bosses x3), sell value x val.
 const RARITY = [
-  { key: 'u', name: 'Uncommon', mul: 1.08, add: 0, ch: 0.18, val: 1.5, color: '#60d060' },
-  { key: 'r', name: 'Rare', mul: 1.15, add: 1, ch: 0.07, val: 2.5, color: '#4090ff' },
-  { key: 'e', name: 'Epic', mul: 1.25, add: 1, ch: 0.02, val: 5, color: '#b060ff' },
-  { key: 'l', name: 'Legendary', mul: 1.4, add: 2, ch: 0.005, val: 10, color: '#ff9020' },
+  { key: 'u', name: 'Uncommon', mul: 1.08, add: 0, next: 0.97, jewel: 1.0, ch: 0.18, val: 1.5, color: '#60d060' },
+  { key: 'r', name: 'Rare', mul: 1.15, add: 1, next: 1.05, jewel: 1.08, ch: 0.07, val: 2.5, color: '#4090ff' },
+  { key: 'e', name: 'Epic', mul: 1.25, add: 1, next: 1.13, jewel: 1.16, ch: 0.02, val: 5, color: '#b060ff' },
+  { key: 'l', name: 'Legendary', mul: 1.4, add: 2, next: 1.27, jewel: 1.3, ch: 0.005, val: 10, color: '#ff9020' },
 ];
 for (const fam in GEAR) {
   const g = GEAR[fam];
@@ -410,11 +410,24 @@ for (const fam in GEAR) {
     else icon = [g.icon, { a: a[0], A: a[1] }];
     it.icon = icon;
     ITEMS[fam + t] = it;
-    // dropped copies can roll a rarity with better stats than the shop version (ids like robe12_l, see RARITY)
+  }
+}
+// Dropped copies can roll a rarity with better stats than the shop version (ids like robe12_l).
+// Each stat is the larger of: shop stat x R.mul (+R.add on armour/defence/wand damage), and the NEXT tier's shop stat x R.next.
+// The second rule applies in zones 1-10 only, where tiers are far apart: there a rarity item lands just shy of where it lands late
+// (late vs next tier: ~1.02 / 1.09 / 1.18 / 1.33). Rings and amulets use R.jewel (a touch above R.next, rounded up, so even early ones beat the next tier).
+// Every family gets a small fixed +-4% twist (famTwist) so not all items follow the same pattern.
+const famTwist = fam => { let h = 7; for (const c of fam) h = (h * 31 + c.charCodeAt(0)) % 997; return 0.96 + (h % 9) / 100; };
+for (const fam in GEAR) {
+  const tw = famTwist(fam), jewel = fam === 'ring' || fam === 'amulet';
+  for (let t = 0; t < GEAR_TIERS; t++) {
+    const it = ITEMS[fam + t], nx = ITEMS[fam + (t + 1)];
     for (const R of RARITY) {
       const v = Object.assign({}, it, { name: R.name + ' ' + it.name, rarity: R.key, base: fam + t, price: 0, value: Math.round(it.value * R.val) });
-      for (const k of ['atk', 'arm', 'def', 'hp', 'mp', 'hpR', 'mpR']) if (it[k]) v[k] = Math.round(it[k] * R.mul) + (k === 'arm' || k === 'def' ? R.add : 0);
-      if (it.dmg) v.dmg = it.dmg.map(x => Math.round(x * R.mul) + R.add);
+      const f = (jewel ? R.jewel : R.next) * tw, rnd = jewel ? Math.ceil : Math.round;
+      const up = (x, xn, add) => Math.max(Math.round(x * R.mul) + add, nx && xn && t < 10 ? rnd(xn * f) : 0, jewel && R.key !== 'u' ? x + 1 : 0);
+      for (const k of ['atk', 'arm', 'def', 'hp', 'mp', 'hpR', 'mpR']) if (it[k]) v[k] = up(it[k], nx && nx[k], k === 'arm' || k === 'def' ? R.add : 0);
+      if (it.dmg) v.dmg = it.dmg.map((x, i) => up(x, nx && nx.dmg && nx.dmg[i], R.add));
       ITEMS[fam + t + '_' + R.key] = v;
     }
   }

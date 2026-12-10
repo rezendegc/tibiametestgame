@@ -49,7 +49,7 @@ Sources: Eric Guan, *Idle Game Design Principles*; Game Developer, *The Math of 
 | `BAL.healMul` / `BAL.wardShare` | 0.75 / 0.5 | Self-heals only ×0.75 (heals on others full); Mana Ward soaks half of each hit |
 | `BAL.catchUp` | min(2, 1 + max(0, 0.9 − r) × 1.33) | Exp multiplier from level / party top level |
 | `BAL.runeDrop` | 0.015 | Chance per kill for 1-2 runes (bosses 50% for 2-4); was 0.04 / 2-5, too many |
-| `RARITY` | u/r/e/l: ch 18/7/2/0.5%, stats ×1.08/1.15/1.25/1.4 | Drop rarity per gear drop, bosses ×3 chance |
+| `RARITY` | u/r/e/l: ch 18/7/2/0.5%, mul 1.08/1.15/1.25/1.4, next 0.97/1.05/1.13/1.27, jewel 1.0/1.08/1.16/1.3 | Drop rarity per gear drop (bosses ×3 chance). Zones 1–10: stat ≥ next tier × next (jewel for rings/amulets); `famTwist` ±4% per family |
 | `SPELL_CD` / `SPELL_GROUP_CD` | 2–40 s / attack 2, heal 2, support 1 | Own cooldown per spell plus a shared group cooldown |
 | `BAL.spellAtkMul` | 1.5 | All attack spells (on top of ×(new cd / old cd)^0.6 for spells whose cooldown went up) |
 | `SPELL_MANA_PCT` | 3–15% | Knight spells cost max(flat cost, % of max mana) |
@@ -160,5 +160,6 @@ Wave-1 danger on a fresh character:
     - Result (40h, quests on): all 50 zones at ~2384 min (40h; level ~2400), all 10 quests done. Zone 9 (The Nameless Hunger) is the biggest wall: zone 8 at 497 min, zone 9 at 946. Deaths: knight 326, druid 426, paladin 411, sorcerer 523, so the knight is now the tankiest.
 13. **Self-heal-only nerf, Battle Cry, item rarity.** Heals on others back to full strength; rarity drops added. 40h run: all 50 zones at ~2342 min (level ~2600-2900), zone 9 at 746 min, all 10 quests. Bots end in mostly rare/epic/legendary tier 47-49 gear.
 14. **Heal group cooldown 1s → 2s, rune drops, catch-up exp.** Owner could still Mend and heal a friend at once. The 2s heal group slowed the bots: 40h run reached zone 44 (zone 9 at 939 min, run-to-run noise there is ±150 min), so a full clear is now ~44h. Accepted: the owner wants it hard.
+15. **Rarity vs next tier.** Test: rarity item of tier t vs shop item of tier t+1. Before: in zones 1–10 uncommon was ~0.8×, rare ~0.9×, and rings ≤0.86× even at legendary (an older check claimed amulets were 2–4× better, but it measured their tiny armour, not HP). Late: 1.02/1.09/1.18/1.33×. Now early ≈ 0.93–1.03 / 1.0–1.18 / 1.08–1.29 / 1.22–1.66× by family, rings and amulets 1.03–1.40×. 40h sim: zone 47, all quests (pacing unchanged within noise).
 
 Re-run the simulator after any change to costs, monster stats, waves, loot or spells, and update the tables above.
