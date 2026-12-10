@@ -31,6 +31,8 @@ const BAL = {
   partyExp: n => Math.pow(4 / n, 0.35),       // small parties fight fewer monsters, so each kill is worth a bit more
   tier: t => ({ hp: 1 + 0.6 * t, dmg: 1 + 0.35 * t, exp: 1 + 0.5 * t, gold: 1 + 0.5 * t, loot: 1 + 0.2 * t }),
   gearPrice: 2.7,                             // shop price multiplier per gear tier
+  runePrice: 1.9,                             // rune price multiplier per unlocked hunting ground (gold income grows 2.6x)
+  runePow: 0.3,                               // rune power +30% per unlocked hunting ground (spells grow with spell levels instead)
 };
 const tierMul = t => BAL.tier(t);
 
@@ -73,10 +75,14 @@ const SLOTS = ['head', 'neck', 'body', 'weapon', 'shield', 'legs', 'ring', 'feet
 const SLOT_NAMES = { head: 'Head', neck: 'Amulet', body: 'Armor', weapon: 'Weapon', shield: 'Shield', legs: 'Legs', ring: 'Ring', feet: 'Boots' };
 
 // ===================== Items =====================
-// Gear is generated in 7 tiers (0-6). Tier t is sold in the shop once zone t is unlocked; tier 6 only drops.
-const TIER_METAL = [['#d8dce4', '#8a92a0'], ['#f0f4fa', '#a8b4c8'], ['#9ca0b0', '#50545e'], ['#a8c8ff', '#4060b0'], ['#a8f0b0', '#2a8a4a'], ['#ffb090', '#b03020'], ['#fff0a0', '#c89020']];
-const TIER_ARMOR = [['#a0703a', '#6b4423'], ['#8a6a4a', '#c0c0c0'], ['#c8ccd4', '#80848c'], ['#e0e4ec', '#9098a8'], ['#6080d0', '#2a3a80'], ['#d04030', '#601a10'], ['#f0c840', '#8a6010']];
-const TIER_CLOTH = [['#6a5a90', '#3a2a60'], ['#4050c0', '#202870'], ['#2a7a8a', '#104050'], ['#8030a0', '#401060'], ['#30a060', '#105030'], ['#e06020', '#702010'], ['#202030', '#c0a0ff']];
+// Gear is generated in 11 tiers (0-10). Tier t is sold in the shop once zone t is unlocked; the last tier only drops.
+// Tiers 0-6 are hand-written below; tiers 7-10 are extrapolated from the last two (see the loop after GEAR).
+const TIER_METAL = [['#d8dce4', '#8a92a0'], ['#f0f4fa', '#a8b4c8'], ['#9ca0b0', '#50545e'], ['#a8c8ff', '#4060b0'], ['#a8f0b0', '#2a8a4a'], ['#ffb090', '#b03020'], ['#fff0a0', '#c89020'],
+  ['#e0f8ff', '#6090c0'], ['#9a9ab0', '#2a2a40'], ['#ff7050', '#701008'], ['#d0a0ff', '#4a1080']];
+const TIER_ARMOR = [['#a0703a', '#6b4423'], ['#8a6a4a', '#c0c0c0'], ['#c8ccd4', '#80848c'], ['#e0e4ec', '#9098a8'], ['#6080d0', '#2a3a80'], ['#d04030', '#601a10'], ['#f0c840', '#8a6010'],
+  ['#c0e8ff', '#5080b0'], ['#505068', '#1a1a28'], ['#b02010', '#300804'], ['#8040c0', '#200840']];
+const TIER_CLOTH = [['#6a5a90', '#3a2a60'], ['#4050c0', '#202870'], ['#2a7a8a', '#104050'], ['#8030a0', '#401060'], ['#30a060', '#105030'], ['#e06020', '#702010'], ['#202030', '#c0a0ff'],
+  ['#a0d8ff', '#2060a0'], ['#303040', '#a0a0c0'], ['#801010', '#ff8040'], ['#100820', '#e080ff']];
 const GEAR = {
   sword:  { slot: 'weapon', kind: 'sword', icon: 'sword', price: 80, atk: [11, 16, 22, 30, 40, 52, 66],
             names: ['Short Sword', 'Sabre', 'Broadsword', 'Knight Blade', 'Serpent Blade', 'Fire Sword', 'Runeblade'] },
@@ -109,12 +115,24 @@ const GEAR = {
   ring:   { slot: 'ring', icon: 'ring', price: 150, hpR: [1, 2, 4, 7, 11, 16, 24],
             names: ['Copper Ring', 'Life Ring', 'Ring of Healing', 'Vital Ring', 'Ring of Renewal', 'Phoenix Ring', 'Eternal Ring'] },
 };
-const GEAR_TIERS = 7;
+const GEAR_TIERS = 11;
+const TIER_PREFIX = ['Frostforged', 'Shadow', 'Infernal', 'Void'];
+const GEAR_NOUN = { sword: 'Blade', axe: 'Axe', club: 'Hammer', bow: 'Bow', wand: 'Wand', rod: 'Rod', helmet: 'Helm', armor: 'Plate', legs: 'Legs', boots: 'Boots',
+  shield: 'Shield', robe: 'Robe', book: 'Tome', amulet: 'Amulet', ring: 'Ring' };
+for (const fam in GEAR) {
+  const g = GEAR[fam];
+  for (const k of ['atk', 'dmg', 'arm', 'def', 'mp', 'hp', 'hpR', 'range']) {
+    const a = g[k]; if (!a) continue;
+    while (a.length < GEAR_TIERS) { const n = a.length; a.push(k === 'range' ? 7 : Math.round(a[n - 1] * Math.max(1.15, a[n - 1] / Math.max(1, a[n - 2])))); }
+  }
+  if (g.colors) g.colors.push('#a0f0ff', '#a080c0', '#ff4010', '#d060ff');
+  while (g.names.length < GEAR_TIERS) g.names.push(TIER_PREFIX[g.names.length - 7] + ' ' + GEAR_NOUN[fam]);
+}
 const ITEMS = {};
 for (const fam in GEAR) {
   const g = GEAR[fam];
   for (let t = 0; t < GEAR_TIERS; t++) {
-    const it = { name: g.names[t], fam, tier: t, slot: g.slot, price: t < 6 ? Math.round(g.price * Math.pow(BAL.gearPrice, t)) : 0 };
+    const it = { name: g.names[t], fam, tier: t, slot: g.slot, price: t < GEAR_TIERS - 1 ? Math.round(g.price * Math.pow(BAL.gearPrice, t)) : 0 };
     it.value = Math.round(g.price * Math.pow(BAL.gearPrice, t) * 0.3);
     if (g.kind) it.kind = g.kind;
     if (g.atk) it.atk = g.atk[t];
@@ -148,6 +166,18 @@ Object.assign(ITEMS, {
   pharaoh_ankh:   { name: "Pharaoh's Ankh", slot: 'neck', mp: 500, hp: 200, dmg: 0.12, value: 25000, rare: true, icon: ['amulet', { c: '#e0c060', g: '#806010', G: '#40e0ff' }] },
   ashwing_crown:  { name: "Ashwing's Crown", slot: 'head', arm: 9, hp: 500, mp: 500, dmg: 0.15, value: 70000, rare: true, icon: ['helmet', { a: '#ffd040', A: '#a03010' }] },
   swift_boots:    { name: 'Swift Boots', slot: 'feet', arm: 2, spd: 0.4, value: 600, rare: true, icon: ['boots', { a: '#60c0e0', A: '#205070' }] },
+  rimefang_mantle:{ name: "Rimefang's Mantle", slot: 'body', arm: 21, hp: 900, mp: 600, value: 200000, rare: true, icon: ['armor', { a: '#e0f8ff', A: '#4080c0' }] },
+  nightfall_ring: { name: 'Nightfall Ring', slot: 'ring', spd: 0.3, hpR: 45, mpR: 45, dmg: 0.1, value: 500000, rare: true, icon: ['ring', { r: '#303040', G: '#c080ff', g: '#fff' }] },
+  hellheart:      { name: 'Hellheart Amulet', slot: 'neck', hp: 2200, mp: 1200, dmg: 0.2, value: 1300000, rare: true, icon: ['amulet', { c: '#401010', g: '#200404', G: '#ff3000' }] },
+  hunger_eye:     { name: 'Eye of the Hunger', slot: 'ring', hpR: 110, mpR: 110, dmg: 0.25, spd: 0.3, value: 3500000, rare: true, icon: ['ring', { r: '#200840', G: '#ff60ff', g: '#fff' }] },
+  // ---- quest rewards (one-time, see QUESTS)
+  katana:         { name: 'Katana', slot: 'weapon', kind: 'sword', atk: 20, aspd: 0.75, value: 900, rare: true, quest: true, icon: ['sword', { w: '#f4f8ff', W: '#9098b0', g: '#202020', G: '#c02020', h: '#202020', H: '#101010' }] },
+  magic_plate:    { name: 'Magic Plate Armor', slot: 'body', arm: 13, hp: 120, value: 6000, rare: true, quest: true, icon: ['armor', { a: '#ffe070', A: '#a87010' }] },
+  demon_helmet:   { name: 'Demon Helmet', slot: 'head', arm: 9, hp: 200, value: 15000, rare: true, quest: true, icon: ['helmet', { a: '#902018', A: '#300806' }] },
+  annihilator:    { name: 'Annihilator', slot: 'weapon', kind: 'axe', atk: 78, twoHand: true, value: 40000, rare: true, quest: true, icon: ['axe', { w: '#ffd0a0', W: '#a03010', h: '#301008', H: '#100404' }] },
+  doom_bow:       { name: 'Doomstring Bow', slot: 'weapon', kind: 'dist', atk: 80, range: 7, twoHand: true, value: 40000, rare: true, quest: true, icon: ['bow', { h: '#701010', H: '#200404', t: '#ff8040' }] },
+  hellfire_wand:  { name: 'Hellfire Wand', slot: 'weapon', kind: 'wand', dmg: [75, 125], range: 5, color: '#ff3010', value: 40000, rare: true, quest: true, icon: ['wand', { h: '#2a0a0a', G: '#ff3010', g: '#ffe080' }] },
+  hellfire_rod:   { name: 'Rod of the Abyss', slot: 'weapon', kind: 'wand', dmg: [75, 125], range: 5, color: '#60ffb0', value: 40000, rare: true, quest: true, icon: ['wand', { h: '#0a2a1a', G: '#40ff90', g: '#e0fff0' }] },
   health_potion:  { name: 'Health Potion', use: 'hp', value: 12, price: 40, icon: ['potion', { c: '#8a6a4a', g: '#d0d8e0', L: '#d02020', l: '#ff8080' }] },
   mana_potion:    { name: 'Mana Potion', use: 'mp', value: 12, price: 40, icon: ['potion', { c: '#8a6a4a', g: '#d0d8e0', L: '#2040d0', l: '#80a0ff' }] },
 });
@@ -159,13 +189,50 @@ const MIGRATE_ITEMS = { dagger: 'sword0', short_sword: 'sword0', sabre: 'sword1'
   leather_legs: 'legs0', studded_legs: 'legs1', chain_legs: 'legs2', leather_boots: 'boots0', wooden_shield: 'shield0', studded_shield: 'shield1',
   brass_shield: 'shield2', tome: 'book0', bronze_amulet: 'amulet0', garnet_amulet: 'amulet2', life_ring: 'ring1', swift_ring: 'ring2' };
 
+// ===================== Runes =====================
+// Consumables bought with party gold and kept in the shared bag. Any class can use a rune once it has the magic
+// level (and level) for it; a few are class-only. Using any rune puts the user on a shared rune cooldown
+// (RUNE_EXHAUST), so runes add burst and utility on top of spells instead of replacing them. Rune power uses the
+// same formula as spells (spellPow) but never levels up; instead the temple's runes get stronger (BAL.runePow) and
+// pricier (BAL.runePrice, runePrice in host.js) with every hunting ground you open. Runes can't be sold back.
+//   kind: target (monster) | area (tiles around a point) | field (burning tiles) | wall (blocks a tile) | heal (ally or self) | para (slows a monster)
+const RUNE_EXHAUST = 2;
+const RUNE_RANGE = 7;
+const RUNES = {
+  r_hmm:   { name: 'Heavy Missile Rune', ml: 1, lvl: 1, kind: 'target', pow: 'magic', mul: [0.9, 1.5], color: '#ffa040', price: 6, sym: 'arrow', desc: 'Hits one monster.' },
+  r_ih:    { name: 'Intense Healing Rune', ml: 1, lvl: 1, kind: 'heal', pow: 'rheal', base: [20, 35], mul: [1.2, 1.8], color: '#60ff60', price: 8, sym: 'cross', desc: 'Heals your selected ally (right-click them) or yourself.' },
+  r_ff:    { name: 'Fire Field Rune', ml: 1, lvl: 1, kind: 'field', r: 0, dur: 8, pow: 'magic', mul: [0.3, 0.5], color: '#ff7020', price: 5, sym: 'flame', desc: 'One burning tile for 8s; burns monsters on it every second.' },
+  r_gfb:   { name: 'Great Fireball Rune', ml: 4, lvl: 8, kind: 'area', r: 1, pow: 'magic', mul: [0.7, 1.2], color: '#ff5010', price: 12, sym: 'ball', desc: 'Fire blast on a 3×3 area.' },
+  r_fb:    { name: 'Fire Bomb Rune', ml: 5, lvl: 10, kind: 'field', r: 1, dur: 8, pow: 'magic', mul: [0.3, 0.5], color: '#ff7020', price: 15, sym: 'flame', desc: '3×3 burning tiles for 8s.' },
+  r_explo: { name: 'Explosion Rune', ml: 6, lvl: 12, kind: 'area', r: 1, cross: true, phys: true, pow: 'magic', mul: [1.0, 1.6], color: '#ff2020', price: 14, sym: 'star', desc: 'Physical blast in a + shape (armor reduces it).' },
+  r_holy:  { name: 'Holy Missile Rune', ml: 6, lvl: 15, vocs: ['paladin'], kind: 'target', pow: 'holy', mul: [1.3, 2.1], color: '#fff080', price: 18, sym: 'arrow', desc: 'Paladins only. A strong holy bolt.' },
+  r_uh:    { name: 'Ultimate Healing Rune', ml: 8, lvl: 18, kind: 'heal', pow: 'rheal', base: [60, 90], mul: [2.8, 4.0], color: '#40ff80', price: 25, sym: 'cross', desc: 'A big heal on your selected ally or yourself.' },
+  r_mw:    { name: 'Magic Wall Rune', ml: 9, lvl: 20, kind: 'wall', dur: 10, color: '#a0c0ff', price: 40, sym: 'wall', desc: 'Raises an unpassable wall on one tile for 10s. Not on gates.' },
+  r_frost: { name: 'Frost Storm Rune', ml: 12, lvl: 28, kind: 'area', r: 2, pow: 'magic', mul: [0.6, 1.0], slow: 3, color: '#a0e0ff', price: 30, sym: 'ball', desc: 'Ice storm on a 5×5 area that slows monsters for 3s.' },
+  r_para:  { name: 'Paralyze Rune', ml: 14, lvl: 30, vocs: ['druid'], kind: 'para', dur: 6, mana: 120, color: '#e0e0ff', price: 60, sym: 'wall', desc: 'Druids only (120 mana). The monster barely moves for 6s (2s on bosses).' },
+  r_sd:    { name: 'Sudden Death Rune', ml: 15, lvl: 45, kind: 'target', pow: 'magic', mul: [2.0, 3.2], color: '#e0e0e0', price: 45, sym: 'skull', desc: 'Massive damage to one monster.' },
+};
+for (const id in RUNES) {
+  const r = RUNES[id];
+  ITEMS[id] = { name: r.name, rune: true, price: r.price, value: 0, icon: ['rune', { s: '#8a8070', S: '#4a4438', c: r.color }], sym: r.sym };
+}
+const runeAllowed = (id, voc) => !RUNES[id].vocs || RUNES[id].vocs.includes(voc);
+function runeRange(id, C, tier) { // tier: hunting grounds opened - 1
+  const r = RUNES[id]; if (!r.mul) return null;
+  const pw = spellPow(C, r.pow), k = cstats(C).dmgMul * (1 + BAL.runePow * (tier || 0)), b = r.base || [0, 0];
+  return [Math.round((b[0] + r.mul[0] * pw) * k), Math.round((b[1] + r.mul[1] * pw) * k)];
+}
+
 function itemDesc(it) {
   const p = [];
+  if (it.rune) { const r = RUNES[it.id]; return r.desc + ' Needs magic level ' + r.ml + (r.lvl > 1 ? ', level ' + r.lvl : '') + (r.vocs ? ', ' + r.vocs.map(v => VOCS[v].name).join('/') : '') + '.'; }
+  if (it.quest) p.push('quest reward');
   if (it.tier != null) p.push('tier ' + it.tier);
   if (it.atk) p.push('Atk ' + it.atk);
   if (it.dmg) p.push('Dmg ' + it.dmg[0] + '-' + it.dmg[1]);
   if (it.range) p.push('Range ' + it.range);
   if (it.twoHand) p.push('two-handed');
+  if (it.aspd) p.push(Math.round((1 / it.aspd - 1) * 100) + '% faster attacks');
   if (it.kind) p.push({ sword: 'sword', axe: 'axe', club: 'club', dist: 'distance', wand: 'magic' }[it.kind]);
   if (it.def) p.push('Def ' + it.def);
   if (it.arm) p.push('Arm ' + it.arm);
@@ -192,6 +259,9 @@ const SPELLS = {
   ironskin:  { name: 'Iron Skin', words: 'Iron Skin!', vocs: ['knight'], lvl: 10, mana: 60, cd: 20, price: 1200, kind: 'buff', buff: 'guard', dur: 6, durLv: 1, color: '#c0c8d8', desc: 'Take 40% less damage for 6s (+1s per spell level).' },
   berserk:   { name: 'Berserk', words: 'Berserk!', vocs: ['knight'], lvl: 20, mana: 90, cd: 5, price: 6000, kind: 'aoeSelf', r: 1, pow: 'melee', mul: [1.8, 2.8], phys: true, color: '#ff3020', desc: 'A furious spin that devastates everything next to you.' },
   annihilate:{ name: 'Annihilation', words: 'Annihilate!', vocs: ['knight'], lvl: 35, mana: 120, cd: 6, price: 30000, kind: 'target', range: 1, pow: 'melee', mul: [3.0, 4.5], phys: true, color: '#ff0040', desc: 'Obliterates a single adjacent target.' },
+  guardian:  { name: "Guardian's Oath", words: 'I shall protect you!', vocs: ['knight'], lvl: 25, mana: 80, cd: 18, price: 9000, kind: 'allyBuff', buff: 'guard', range: 4, dur: 5, durLv: 0.5, color: '#d0e0ff', desc: 'Your selected ally (right-click them) takes 40% less damage for 5s (+0.5s per spell level). Without one: the most wounded friend.' },
+  groundslam:{ name: 'Earthshatter', words: 'Earthshatter!', vocs: ['knight'], lvl: 60, mana: 150, cd: 7, price: 150000, kind: 'aoeSelf', r: 2, pow: 'melee', mul: [1.7, 2.7], phys: true, slow: 2, color: '#c09060', desc: 'Smashes the ground: hits and slows everything within 2 sqm.' },
+  executioner:{ name: "Executioner's Strike", words: 'Execute!', vocs: ['knight'], lvl: 95, mana: 220, cd: 7, price: 900000, kind: 'target', range: 1, pow: 'melee', mul: [5.0, 7.5], phys: true, color: '#ff2060', desc: 'A finishing blow on one adjacent monster.' },
   // paladin
   holyshot:  { name: 'Holy Shot', words: 'Holy Shot!', vocs: ['paladin'], lvl: 2, mana: 20, cd: 2, price: 150, kind: 'target', range: 6, pow: 'dist', mul: [1.4, 2.2], color: '#fff080', desc: 'Fires a blessed bolt at your target.' },
   blessed:   { name: 'Blessed Touch', words: 'Bless!', vocs: ['paladin'], lvl: 5, mana: 50, cd: 4, price: 400, kind: 'healAlly', range: 6, pow: 'holy', base: [15, 25], mul: [2, 3], color: '#fff080', desc: 'Heals the most wounded party member within 6 sqm.' },
@@ -199,6 +269,9 @@ const SPELLS = {
   caldera:   { name: 'Divine Caldera', words: 'Caldera!', vocs: ['paladin'], lvl: 20, mana: 110, cd: 6, price: 6000, kind: 'aoeSelf', r: 2, pow: 'holy', mul: [1.4, 2.2], color: '#fff6b0', desc: 'Holy fire bursts around you (2 sqm).' },
   etherspear:{ name: 'Ethereal Spear', words: 'Ethereal Spear!', vocs: ['paladin'], lvl: 30, mana: 90, cd: 3, price: 20000, kind: 'target', range: 7, pow: 'dist', mul: [2.6, 3.8], color: '#d0f0ff', desc: 'A spear of light that pierces your target.' },
   salvation: { name: 'Salvation', words: 'Salvation!', vocs: ['paladin'], lvl: 40, mana: 200, cd: 8, price: 45000, kind: 'massHeal', r: 4, pow: 'holy', base: [30, 50], mul: [2.2, 3.2], color: '#fffad0', desc: 'Heals every party member within 4 sqm.' },
+  aegis:     { name: 'Holy Aegis', words: 'Aegis!', vocs: ['paladin'], lvl: 25, mana: 90, cd: 10, price: 9000, kind: 'shieldAlly', range: 6, pow: 'holy', base: [25, 35], mul: [2.6, 3.6], color: '#fff0a0', desc: 'Your selected ally gets a shield that absorbs damage for 8s. Without one: the most wounded friend.' },
+  divinestorm:{ name: 'Divine Storm', words: 'Divine Storm!', vocs: ['paladin'], lvl: 60, mana: 190, cd: 8, price: 150000, kind: 'aoeTarget', range: 6, r: 3, pow: 'holy', mul: [1.5, 2.4], color: '#fffbe0', desc: 'Holy light rains on everything within 3 sqm of your target.' },
+  starfall:  { name: 'Starfall Shot', words: 'Starfall!', vocs: ['paladin'], lvl: 95, mana: 170, cd: 4, price: 900000, kind: 'target', range: 7, pow: 'dist', mul: [5.0, 7.5], color: '#c0e0ff', desc: 'A falling star strikes your target.' },
   // sorcerer
   firebolt:  { name: 'Fire Bolt', words: 'Fire Bolt!', vocs: ['sorcerer'], lvl: 2, mana: 20, cd: 2, price: 150, kind: 'target', range: 6, pow: 'magic', mul: [1.6, 2.6], color: '#ff8030', desc: 'Hurls a bolt of fire at your target.' },
   arc:       { name: 'Arc Lightning', words: 'Arc!', vocs: ['sorcerer'], lvl: 5, mana: 35, cd: 4, price: 450, kind: 'chain', range: 6, jumps: 2, pow: 'magic', mul: [1.2, 2.0], color: '#c080ff', desc: 'Lightning that jumps to 2 more monsters (+1 jump at spell level 3 and 6).' },
@@ -207,6 +280,9 @@ const SPELLS = {
   meteor:    { name: 'Meteor', words: 'Meteor!', vocs: ['sorcerer'], lvl: 18, mana: 110, cd: 5, price: 5000, kind: 'aoeTarget', range: 6, r: 2, pow: 'magic', mul: [1.6, 2.6], color: '#ff4010', desc: 'Calls a meteor onto your target (2 sqm blast).' },
   thunder:   { name: 'Thunderstorm', words: 'Thunderstorm!', vocs: ['sorcerer'], lvl: 30, mana: 180, cd: 8, price: 20000, kind: 'aoeSelf', r: 3, pow: 'magic', mul: [1.5, 2.5], color: '#a0a0ff', desc: 'Lightning strikes everything within 3 sqm.' },
   skyrage:   { name: 'Rage of the Skies', words: 'Rage of the Skies!', vocs: ['sorcerer'], lvl: 45, mana: 320, cd: 12, price: 60000, kind: 'aoeSelf', r: 4, pow: 'magic', mul: [2.2, 3.4], color: '#e0c0ff', desc: 'The sky itself tears apart everything within 4 sqm.' },
+  empower:   { name: 'Arcane Empowerment', words: 'Empower!', vocs: ['sorcerer'], lvl: 25, mana: 100, cd: 20, price: 9000, kind: 'allyBuff', buff: 'power', range: 6, dur: 8, durLv: 1, color: '#c080ff', desc: 'Your selected ally deals 25% more damage for 8s (+1s per spell level). Without one: yourself.' },
+  hellstorm: { name: 'Hellstorm', words: 'Hellstorm!', vocs: ['sorcerer'], lvl: 60, mana: 230, cd: 7, price: 150000, kind: 'aoeTarget', range: 6, r: 3, pow: 'magic', mul: [1.7, 2.7], color: '#ff3000', desc: 'Fire falls on everything within 3 sqm of your target.' },
+  cataclysm: { name: 'Cataclysm', words: 'Cataclysm!', vocs: ['sorcerer'], lvl: 95, mana: 520, cd: 14, price: 900000, kind: 'aoeSelf', r: 5, pow: 'magic', mul: [2.6, 4.0], color: '#ff80ff', desc: 'Unmakes everything within 5 sqm.' },
   // druid
   iceshard:  { name: 'Ice Shard', words: 'Ice Shard!', vocs: ['druid'], lvl: 2, mana: 20, cd: 2, price: 150, kind: 'target', range: 6, pow: 'magic', mul: [1.5, 2.4], color: '#80e0ff', desc: 'Launches a shard of ice at your target.' },
   soothe:    { name: 'Soothing Light', words: 'Soothe!', vocs: ['druid'], lvl: 3, mana: 40, cd: 3, price: 250, kind: 'healAlly', range: 7, pow: 'magic', base: [15, 25], mul: [2.4, 3.6], color: '#a0ffa0', desc: 'Heals the most wounded party member within 7 sqm and cures poison.' },
@@ -215,11 +291,17 @@ const SPELLS = {
   avalanche: { name: 'Avalanche', words: 'Avalanche!', vocs: ['druid'], lvl: 18, mana: 110, cd: 5, price: 5000, kind: 'aoeTarget', range: 6, r: 2, pow: 'magic', mul: [1.5, 2.5], color: '#c0f0ff', desc: 'Buries your target and everything around it in ice.' },
   terrawave: { name: 'Terra Wave', words: 'Terra Wave!', vocs: ['druid'], lvl: 30, mana: 180, cd: 8, price: 20000, kind: 'aoeSelf', r: 3, pow: 'magic', mul: [1.4, 2.4], slow: 3, color: '#90c060', desc: 'The earth erupts in 3 sqm, slowing survivors.' },
   wrath:     { name: 'Wrath of Nature', words: 'Wrath of Nature!', vocs: ['druid'], lvl: 45, mana: 320, cd: 12, price: 60000, kind: 'aoeSelf', r: 4, pow: 'magic', mul: [2.1, 3.3], color: '#60ff60', desc: 'Nature crushes everything within 4 sqm.' },
+  regrowth:  { name: 'Regrowth', words: 'Regrow!', vocs: ['druid'], lvl: 15, mana: 60, cd: 6, price: 2500, kind: 'hotAlly', range: 7, pow: 'magic', base: [30, 45], mul: [3.0, 4.2], color: '#b0ff60', desc: 'Your selected ally heals this much over 6s. Without one: the most wounded friend.' },
+  lifebloom: { name: 'Lifebloom', words: 'Lifebloom!', vocs: ['druid'], lvl: 60, mana: 260, cd: 8, price: 150000, kind: 'massHeal', r: 5, pow: 'magic', base: [60, 90], mul: [2.6, 3.8], cure: true, color: '#a0ffc0', desc: 'Heals and cures every party member within 5 sqm.' },
+  winter:    { name: 'Eternal Winter', words: 'Eternal Winter!', vocs: ['druid'], lvl: 95, mana: 520, cd: 14, price: 900000, kind: 'aoeSelf', r: 5, pow: 'magic', mul: [2.4, 3.8], slow: 3, color: '#d0f8ff', desc: 'A blizzard hits and slows everything within 5 sqm.' },
 };
-const SPELL_MAX = 10;
+// Spells level to 20: every level is +15% power; the cooldown shrinks 5% per level up to level 10.
+const SPELL_MAX = 20;
+const ALLY_KINDS = ['healAlly', 'allyBuff', 'shieldAlly', 'hotAlly'];
+const HEAL_KINDS = ['heal', 'healAlly', 'massHeal', 'hotAlly'];
 const spellAllowed = (id, voc) => SPELLS[id].vocs === 'all' || SPELLS[id].vocs.includes(voc);
 function spellUpCost(id, lv) { const s = SPELLS[id]; return Math.round(Math.max(s.price, 100) * 0.6 * Math.pow(lv, 1.6)); }
-function spellCd(id, lv) { return SPELLS[id].cd * (1 - 0.05 * (lv - 1)); }
+function spellCd(id, lv) { return SPELLS[id].cd * (1 - 0.05 * Math.min(9, lv - 1)); }
 
 // ===================== Progression formulas =====================
 function levelCost(L) { const [a, b, c] = BAL.lvl; return Math.round(a + b * Math.pow(L, c)); }
@@ -256,6 +338,7 @@ function autoDmgRange(C) {
 function spellPow(C, p) {
   const L = C.level * 0.3, s = C.skills, w = ITEMS[C.equip.weapon], watk = (w && w.atk) || (w && w.dmg ? w.dmg[1] * 0.6 : 5);
   if (p === 'holy') return L + s.ml * 1.4 + s.dist * 0.4 + 5;
+  if (p === 'rheal') return C.level * 0.6 + s.ml + 8; // healing runes lean on level so knights get use out of them
   if (p === 'dist') return L + s.dist * 0.8 + watk * 0.6;
   if (p === 'melee') { const k = w && ['sword', 'axe', 'club'].includes(w.kind) ? w.kind : 'club'; return L + s[k] * 0.8 + watk * 0.6; }
   return L + s.ml * 1.6 + 5; // magic
@@ -321,6 +404,43 @@ const MON_DEFS = {
   dragon:    { z: 5, name: 'Dragon', hp: 2.6, atk: 1.6, arm: 1.8, spd: 2.3, aoe: { r: 1, dmg: 1.2, cd: 6, color: '#ff5020', at: 'target' }, junk: ['Dragon Scale', 'pelt', '#60a040', '#204010'] },
   dragon_lord:{ z: 5, name: 'Dragon Lord', hp: 3.4, atk: 1.9, arm: 2, spd: 2.4, aoe: { r: 2, dmg: 1.3, cd: 6, color: '#ff3010', at: 'target' }, junk: ['Red Dragon Scale', 'pelt', '#d03020', '#601010'] },
   ashwing:   { z: 5, name: 'Ashwing the Elder', boss: true, hp: 55, atk: 2.8, arm: 2.4, spd: 2.2, aoe: { r: 2, dmg: 1.5, cd: 5, color: '#ff4000', at: 'target' }, summon: { type: 'hatchling', n: 2, cd: 12 }, unique: 'ashwing_crown' },
+  // ---- Frostpeak Glacier (zone 6)
+  ice_wolf:  { z: 6, name: 'Ice Wolf', hp: .9, atk: .9, spd: 3, junk: ['Frost Pelt', 'pelt', '#e0f0ff', '#8090b0'] },
+  frost_wisp:{ z: 6, name: 'Frost Wisp', hp: .7, atk: .8, spd: 2.8, ranged: { r: 4, dmg: 1.1, cd: 2.2, color: '#a0e0ff', magic: true }, junk: ['Frozen Spark', 'bone', '#c0f0ff', '#6090c0'] },
+  yeti:      { z: 6, name: 'Yeti', hp: 2, atk: 1.5, arm: 1.4, spd: 2.2, aoe: { r: 1, dmg: .9, cd: 7, color: '#e0f8ff', at: 'self' }, junk: ['Yeti Fur', 'pelt', '#f0f0f0', '#a0a0b0'] },
+  ice_golem: { z: 6, name: 'Ice Golem', hp: 2.2, atk: 1.3, arm: 2.6, spd: 1.7, junk: ['Glacial Core', 'bone', '#a0e0ff', '#3060a0'] },
+  frost_witch:{ z: 6, name: 'Frost Witch', hp: 1.2, atk: 1, spd: 2.2, ranged: { r: 4, dmg: 1.2, cd: 2.4, color: '#80c0ff', magic: true }, heal: { r: 3, amt: .4, cd: 6 }, junk: ['Frost Charm', 'pelt', '#80a0e0', '#203060'] },
+  rimefang:  { z: 6, name: 'Rimefang the Frost Wyrm', boss: true, hp: 55, atk: 2.8, arm: 2.4, spd: 2.2, aoe: { r: 2, dmg: 1.5, cd: 5, color: '#a0e0ff', at: 'target' }, summon: { type: 'ice_wolf', n: 2, cd: 12 }, unique: 'rimefang_mantle' },
+  // ---- Shadow Crypt (zone 7)
+  shade:     { z: 7, name: 'Shade', hp: .7, atk: .9, spd: 3, ranged: { r: 4, dmg: 1.1, cd: 2.2, color: '#8060a0', magic: true }, junk: ['Shadow Wisp', 'bone', '#a080c0', '#402060'] },
+  bone_knight:{ z: 7, name: 'Bone Knight', hp: 1.6, atk: 1.2, arm: 2.2, spd: 2.1, junk: ['Cursed Bone', 'bone', '#e0e0d0', '#606050'] },
+  vampire:   { z: 7, name: 'Vampire', hp: 1.5, atk: 1.3, spd: 2.6, drain: .6, junk: ['Vampire Fang', 'bone', '#ffffff', '#a02020'] },
+  banshee:   { z: 7, name: 'Banshee', hp: 1, atk: .9, spd: 2.4, ranged: { r: 4, dmg: 1.2, cd: 2.4, color: '#e0e0ff', magic: true }, aoe: { r: 1, dmg: .8, cd: 7, color: '#c0c0ff', at: 'target' }, junk: ['Ghostly Veil', 'pelt', '#e0e0ff', '#8080a0'] },
+  necromancer:{ z: 7, name: 'Necromancer', hp: 1.2, atk: 1, spd: 2.2, ranged: { r: 4, dmg: 1.1, cd: 2.4, color: '#60ff60', magic: true }, summon: { type: 'shade', n: 1, cd: 10 }, junk: ['Dark Tome', 'pelt', '#403040', '#101010'] },
+  pale_count:{ z: 7, name: 'The Pale Count', boss: true, hp: 55, atk: 2.8, arm: 2.2, spd: 2.4, drain: .5, aoe: { r: 2, dmg: 1.4, cd: 6, color: '#a02040', at: 'target' }, summon: { type: 'vampire', n: 1, cd: 12 }, unique: 'nightfall_ring' },
+  // ---- Demon Citadel (zone 8)
+  hellhound: { z: 8, name: 'Hellhound', hp: 1.1, atk: 1.1, spd: 3, aoe: { r: 1, dmg: .8, cd: 6, color: '#ff6020', at: 'target' }, junk: ['Hellhound Fang', 'bone', '#ff8040', '#801010'] },
+  fire_devil:{ z: 8, name: 'Fire Devil', hp: .8, atk: .9, spd: 2.8, ranged: { r: 4, dmg: 1.1, cd: 2, color: '#ff4020', magic: true }, junk: ['Devil Horn', 'bone', '#ff4020', '#601008'] },
+  demon_skel:{ z: 8, name: 'Demon Skeleton', hp: 1.6, atk: 1.3, arm: 1.8, spd: 2.2, junk: ['Charred Bone', 'bone', '#c08070', '#402018'] },
+  brute:     { z: 8, name: 'Hell Brute', hp: 2.6, atk: 1.8, arm: 2, spd: 2.3, junk: ['Brute Hide', 'pelt', '#a04030', '#401008'] },
+  demon:     { z: 8, name: 'Demon', hp: 3.2, atk: 1.9, arm: 2, spd: 2.3, aoe: { r: 2, dmg: 1.2, cd: 7, color: '#ff3010', at: 'target' }, junk: ['Demon Horn', 'bone', '#802010', '#200404'] },
+  azgaroth:  { z: 8, name: 'Azgaroth the Demon Prince', boss: true, hp: 60, atk: 3, arm: 2.4, spd: 2.3, aoe: { r: 2, dmg: 1.5, cd: 5, color: '#ff2000', at: 'self' }, summon: { type: 'fire_devil', n: 2, cd: 12 }, unique: 'hellheart' },
+  // ---- The Abyss (zone 9)
+  voidling:  { z: 9, name: 'Voidling', hp: .9, atk: .9, spd: 2.4, pierce: true, junk: ['Void Gel', 'meat', '#a060ff', '#301060'] },
+  void_worm: { z: 9, name: 'Void Worm', hp: 1.4, atk: 1.2, spd: 2, poison: { ch: .4, dmg: .15, t: 5 }, junk: ['Void Scale', 'pelt', '#6040a0', '#201040'] },
+  stalker:   { z: 9, name: 'Abyss Stalker', hp: 1.1, atk: 1.2, spd: 3.1, junk: ['Stalker Leg', 'bone', '#8060c0', '#201030'] },
+  star_eye:  { z: 9, name: 'Star Eye', hp: .8, atk: 1, spd: 2.6, ranged: { r: 4, dmg: 1.2, cd: 2.2, color: '#ff80ff', magic: true }, aoe: { r: 1, dmg: .8, cd: 7, color: '#ff60ff', at: 'target' }, junk: ['Star Shard', 'bone', '#ffe0ff', '#a040c0'] },
+  abyss_dragon:{ z: 9, name: 'Abyss Dragon', hp: 3, atk: 1.8, arm: 2, spd: 2.3, aoe: { r: 2, dmg: 1.3, cd: 6, color: '#c040ff', at: 'target' }, junk: ['Abyssal Scale', 'pelt', '#6020a0', '#100420'] },
+  hunger:    { z: 9, name: 'The Nameless Hunger', boss: true, hp: 70, atk: 3, arm: 2.6, spd: 2, drain: .3, aoe: { r: 3, dmg: 1.4, cd: 6, color: '#a020ff', at: 'self' }, summon: { type: 'voidling', n: 3, cd: 10 }, unique: 'hunger_eye' },
+  // ---- quest-only monsters (no creature products, see QUESTS)
+  ronin:     { z: 1, name: 'Ronin', quest: true, hp: 1.3, atk: 1.3, arm: 1.3, spd: 2.6 },
+  ronin_master:{ z: 1, name: 'The Ronin Master', quest: true, boss: true, hp: 30, atk: 2.4, arm: 2, spd: 2.6, aoe: { r: 1, dmg: 1.5, cd: 5, color: '#ffffff', at: 'self' } },
+  sentinel:  { z: 3, name: 'Mirror Sentinel', quest: true, hp: 14, atk: 1.6, arm: 2.5, spd: 1.8, immuneAuto: true, ranged: { r: 4, dmg: 1.1, cd: 3, color: '#c0e0ff', magic: true } },
+  stone_guard:{ z: 3, name: 'Stone Guard', quest: true, hp: 1.5, atk: 1.2, arm: 2.5, spd: 2 },
+  vault_imp: { z: 4, name: 'Vault Imp', quest: true, hp: .8, atk: .9, spd: 3, ranged: { r: 4, dmg: 1, cd: 2.2, color: '#ff4020', magic: true } },
+  vault_fiend:{ z: 4, name: 'Horned Fiend', quest: true, hp: 2.2, atk: 1.6, arm: 1.6, spd: 2.4 },
+  chamber_demon:{ z: 5, name: 'Chamber Demon', quest: true, hp: 5, atk: 2, arm: 2.2, spd: 2.3, aoe: { r: 2, dmg: 1.2, cd: 7, color: '#ff3010', at: 'target' } },
+  chamber_flame:{ z: 5, name: 'Living Flame', quest: true, hp: 1.4, atk: 1.2, spd: 2.6, ranged: { r: 4, dmg: 1.1, cd: 2.2, color: '#ff8020', magic: true } },
 };
 // Compute absolute stats per monster from the zone baseline.
 const MONS = {};
@@ -368,20 +488,47 @@ const WAVE_TPL = [
 ];
 const WAVE_TIME = [40, 42, 45, 45, 48, 50, 52, 55, 58, 120];
 const ZONES = [
-  { id: 'rook', name: 'Rookguard', theme: 'meadow', lvl: '1-12', desc: 'A small island meadow. Rats, wolves and trolls pour in from every road — and a minotaur warlord lurks in the north.',
+  { id: 'rook', name: 'Rookguard', theme: 'meadow', lvl: '1-5', desc: 'A small island meadow. Rats, wolves and trolls pour in from every road — and a minotaur warlord lurks in the north.',
     slots: [['rat', 'snake'], ['cave_rat', 'spider', 'bug'], ['wolf', 'goblin'], ['troll', 'skeleton'], ['orc', 'minotaur']], boss: 'gorehorn' },
-  { id: 'sewers', name: 'Old Sewers', theme: 'sewer', lvl: '12-24', desc: 'Beneath the mainland city: vermin, poisonous grubs, acid slimes and bandits — ruled by the Rat King.',
+  { id: 'sewers', name: 'Old Sewers', theme: 'sewer', lvl: '5-10', desc: 'Beneath the mainland city: vermin, poisonous grubs, acid slimes and bandits — ruled by the Rat King.',
     slots: [['sewer_rat'], ['rot_grub'], ['slime', 'bandit'], ['bandit', 'slime'], ['ghoul']], boss: 'rat_king' },
-  { id: 'fort', name: 'Orc Fortress', theme: 'fort', lvl: '24-36', desc: 'A palisade fort full of orcs. Shamans heal their allies — kill them first! Warlord Grukk calls reinforcements.',
+  { id: 'fort', name: 'Orc Fortress', theme: 'fort', lvl: '10-17', desc: 'A palisade fort full of orcs. Shamans heal their allies — kill them first! Warlord Grukk calls reinforcements.',
     slots: [['orc_grunt'], ['orc_spear', 'warg'], ['orc_shaman', 'warg'], ['warg', 'orc_spear'], ['berserker']], boss: 'grukk' },
-  { id: 'swamp', name: 'Mirewood Swamp', theme: 'swamp', lvl: '36-50', desc: 'Poison everywhere. Witches heal, wisps snipe from afar, and the Hydra Matriarch spits venom.',
+  { id: 'swamp', name: 'Mirewood Swamp', theme: 'swamp', lvl: '17-25', desc: 'Poison everywhere. Witches heal, wisps snipe from afar, and the Hydra Matriarch spits venom.',
     slots: [['swamp_troll'], ['pspider'], ['wisp', 'witch'], ['croc'], ['croc', 'witch']], boss: 'hydra' },
-  { id: 'desert', name: 'Sunscorch Ruins', theme: 'desert', lvl: '50-65', desc: 'Ancient ruins in the dunes. Mummies drain life, scarabs shrug off blows, the Pharaoh raises the dead.',
+  { id: 'desert', name: 'Sunscorch Ruins', theme: 'desert', lvl: '25-40', desc: 'Ancient ruins in the dunes. Mummies drain life, scarabs shrug off blows, the Pharaoh raises the dead.',
     slots: [['scorpion'], ['nomad'], ['mummy', 'wraith'], ['scarab'], ['wraith', 'mummy']], boss: 'pharaoh' },
-  { id: 'roost', name: "Dragon's Roost", theme: 'cave', lvl: '65+', desc: 'A volcanic cave. Dragons breathe fire in wide cones; Ashwing the Elder rules them all. Endless tiers await.',
+  { id: 'roost', name: "Dragon's Roost", theme: 'cave', lvl: '40-70', desc: 'A volcanic cave. Dragons breathe fire in wide cones; Ashwing the Elder rules them all.',
     slots: [['hatchling'], ['imp'], ['golem', 'imp'], ['dragon'], ['dragon_lord']], boss: 'ashwing' },
+  { id: 'glacier', name: 'Frostpeak Glacier', theme: 'ice', lvl: '70-110', desc: 'A frozen mountain pass. Yetis shake the ground, witches mend their pack, and Rimefang circles overhead.',
+    slots: [['ice_wolf'], ['frost_wisp'], ['frost_witch', 'ice_golem'], ['yeti'], ['ice_golem', 'yeti']], boss: 'rimefang' },
+  { id: 'crypt', name: 'Shadow Crypt', theme: 'crypt', lvl: '110-175', desc: 'Catacombs under a ruined abbey. Vampires drink your blood, necromancers raise shades, the Pale Count waits below.',
+    slots: [['shade'], ['bone_knight'], ['banshee', 'necromancer'], ['vampire'], ['necromancer', 'vampire']], boss: 'pale_count' },
+  { id: 'citadel', name: 'Demon Citadel', theme: 'hell', lvl: '175-290', desc: 'A fortress of black iron over a lava sea. Demons, hellhounds and brutes guard Prince Azgaroth.',
+    slots: [['hellhound'], ['fire_devil'], ['demon_skel', 'fire_devil'], ['brute'], ['demon']], boss: 'azgaroth' },
+  { id: 'abyss', name: 'The Abyss', theme: 'void', lvl: '290+', desc: 'The edge of the world, where the stars watch back. The Nameless Hunger devours all. Endless tiers await.',
+    slots: [['voidling'], ['star_eye'], ['stalker', 'void_worm'], ['void_worm', 'stalker'], ['abyss_dragon']], boss: 'hunger' },
 ];
 const ZONE_IDX = {}; ZONES.forEach((z, i) => { ZONE_IDX[z.id] = i; z.idx = i; });
+// ===================== Quests =====================
+// Optional one-off challenges with their own rules (Host.startQuest / updateQuest). The first clear gives the
+// reward items to the shared bag; later clears give gold. `open`: the hunting ground whose unlock opens the quest.
+// `z`: the zone whose monster strength the quest uses (one step above where it opens, so it is hard when it opens).
+const QUESTS = {
+  ronin: { name: "The Ronin's Trial", open: 'sewers', z: 1, map: 'q_dojo', reward: ['katana'], limit: 180,
+    rule: 'No healing at all: potions, healing spells and healing runes are sealed. Dead players stay down.',
+    desc: 'Ronin pour through the dojo gates without end. The Ronin Master joins after 20 seconds — defeat him before the party falls.' },
+  sentinels: { name: 'The Mirror Sentinels', open: 'swamp', z: 3, map: 'q_hall', reward: ['magic_plate'], limit: 240,
+    rule: 'Sentinels ignore weapon attacks: only spells and runes hurt them. A broken sentinel rebuilds itself after 10s unless all four are broken together. Dead players stay down.',
+    desc: 'Four sentinels guard the hall while stone guards keep coming. Wear them all down, then break them within 10 seconds of each other.' },
+  vault: { name: 'The Horned Vault', open: 'desert', z: 4, map: 'q_vault', reward: ['demon_helmet'], limit: 300,
+    rule: 'One altar per player lights up. The seal only breaks while every lit altar has a living player on it; it slips back when you step off. Fallen players return after 15s.',
+    desc: 'Hold the altars in the far corners of the vault while horned fiends and imps swarm you, until the seal breaks.' },
+  annihilation: { name: 'The Annihilation Chamber', open: 'roost', z: 5, map: 'q_chamber', reward: ['annihilator', 'doom_bow', 'hellfire_wand', 'hellfire_rod'], limit: 600,
+    rule: 'Everything attacks at once in a sealed room. No waves, no timer pressure — but deaths are permanent.',
+    desc: 'Six chamber demons and their flames wake together. Survive and kill them all. Four reward chests wait behind them.' },
+};
+const QUEST_IDS = Object.keys(QUESTS);
 function zoneWaves(zi) {
   const z = ZONES[zi];
   return WAVE_TPL.map((w, wi) => w.map(([slot, n], j) => slot === 'B' ? [z.boss, n] : [z.slots[slot][(wi + j) % z.slots[slot].length], n]));

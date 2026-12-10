@@ -186,9 +186,47 @@ const MON_PAL = {
   dragon:    ['dragon', { w: '#4a8a30', W: '#2a5018', g: '#3a7a28', G: '#c0c060', h: '#f0f0e0', e: '#ffd020', t: '#2a5018', f: '#1a3010' }],
   dragon_lord:['dragon', { w: '#c03020', W: '#601010', g: '#b02818', G: '#ffc040', h: '#fff0d0', e: '#ffff40', t: '#601010', f: '#300808' }],
   ashwing:   ['dragon', { w: '#3a3a40', W: '#ff4010', g: '#2a2a30', G: '#ff8020', h: '#ffffff', e: '#ff2000', t: '#1a1a20', f: '#100808' }],
+  // ---- frostpeak glacier
+  ice_wolf:  ['wolf', { g: '#e0ecf8', G: '#90a8c8', e: '#40c0ff', n: '#203040', f: '#607890' }],
+  frost_wisp:['wisp', { w: '#c0f0ff', W: '#4090d0', Y: '#ffffff' }],
+  yeti:      ['human:minotaur', { x: '#c0d0e0', h: '#f0f4f8', s: '#c8d4e0', e: '#2060ff', a: '#a0b0c0', b: '#e8eef4', B: '#8898a8', l: '#d0dae4', f: '#707c88' }],
+  ice_golem: ['human:knight', { h: '#80b0e0', s: '#c0e8ff', e: '#ffffff', a: '#e0f8ff', b: '#90c0e8', B: '#4070a0', l: '#80b0d8', f: '#305880' }],
+  frost_witch:['human:sorcerer', { h: '#e0f0ff', s: '#c0d8f0', e: '#40a0ff', a: '#80c0ff', b: '#3060a0', B: '#102850', l: '#204070', f: '#102040' }],
+  rimefang:  ['dragon', { w: '#e0f8ff', W: '#60a0d0', g: '#c0e0f8', G: '#ffffff', h: '#ffffff', e: '#2080ff', t: '#6090c0', f: '#305070' }],
+  // ---- shadow crypt
+  shade:     ['wisp', { w: '#6a5080', W: '#2a1840', Y: '#e0c0ff' }],
+  bone_knight:['human:skeleton', { h: '#e0e0d0', s: '#e8e8d8', e: '#ff3030', a: '#6a6a7a', b: '#4a4a58', B: '#202028', l: '#d8d8c8', f: '#a0a090' }],
+  vampire:   ['human', { h: '#101018', s: '#e0d8e0', e: '#ff1010', a: '#a01020', b: '#2a1020', B: '#100408', l: '#201018', f: '#100808' }],
+  banshee:   ['human:sorcerer', { h: '#f0f0ff', s: '#d0d0e8', e: '#000000', a: '#c0c0e0', b: '#a0a0c8', B: '#606088', l: '#9090b8', f: '#606080' }],
+  necromancer:['human:druid', { h: '#202020', s: '#c0c8b0', e: '#40ff40', a: '#40a040', b: '#2a2a30', B: '#101014', l: '#20202a', f: '#101010' }],
+  pale_count:['human:sorcerer', { h: '#101010', s: '#f0e8f0', e: '#ff0020', a: '#c0a040', b: '#5a0a18', B: '#200408', l: '#300810', f: '#100204' }],
+  // ---- demon citadel
+  hellhound: ['wolf', { g: '#702010', G: '#3a0804', e: '#ffff40', n: '#ff6020', f: '#200404' }],
+  fire_devil:['human:goblin', { h: '#300404', s: '#e04020', e: '#ffff60', a: '#ffa020', b: '#801008', B: '#400404', l: '#601008', f: '#200202' }],
+  demon_skel:['human:skeleton', { h: '#d0a090', s: '#d8a898', e: '#ff4000', a: '#a05040', b: '#c09080', B: '#402018', l: '#c09080', f: '#806050' }],
+  brute:     ['human:minotaur', { x: '#e0d0c0', h: '#401008', s: '#a04030', e: '#ffff40', a: '#606060', b: '#702818', B: '#300804', l: '#501808', f: '#200404' }],
+  demon:     ['human:minotaur', { x: '#f0e0b0', h: '#200404', s: '#c02010', e: '#ffe020', a: '#ff6010', b: '#801008', B: '#300404', l: '#601008', f: '#200202' }],
+  azgaroth:  ['human:minotaur', { x: '#ffd040', h: '#100202', s: '#600808', e: '#40ff40', a: '#ffd040', b: '#300404', B: '#ff3000', l: '#200202', f: '#ff6000' }],
+  // ---- the abyss
+  voidling:  ['blob', { g: '#8040e0', G: '#3a1080', e: '#ff80ff' }],
+  void_worm: ['worm', { w: '#6040a0', W: '#2a1060', e: '#ff60ff' }],
+  stalker:   ['spider', { b: '#3a2060', B: '#a060ff', L: '#1a0830', r: '#ff40ff' }],
+  star_eye:  ['wisp', { w: '#ffc0ff', W: '#a040c0', Y: '#ffffff' }],
+  abyss_dragon:['dragon', { w: '#6030a0', W: '#200840', g: '#4a2080', G: '#ff80ff', h: '#f0e0ff', e: '#ff40ff', t: '#200840', f: '#100420' }],
+  hunger:    ['blob', { g: '#300860', G: '#ff40ff', e: '#ffffff' }],
+  // ---- quest monsters
+  ronin:     ['human:knight', { h: '#202020', s: '#e0b890', e: '#101010', a: '#e0e0e8', b: '#3a3a5a', B: '#1a1a2a', l: '#2a2a40', f: '#101010' }],
+  ronin_master:['human:knight', { h: '#f0f0f0', s: '#e0b890', e: '#ff2020', a: '#ffffff', b: '#a01010', B: '#400404', l: '#202020', f: '#101010' }],
+  sentinel:  ['human:knight', { h: '#c0e0ff', s: '#e0f0ff', e: '#ffffff', a: '#ffffff', b: '#a0c8e8', B: '#6088b0', l: '#90b8d8', f: '#506880' }],
+  stone_guard:['human:knight', { h: '#6a6a70', s: '#8a8a90', e: '#ffd040', a: '#a0a0a8', b: '#7a7a80', B: '#4a4a50', l: '#6a6a70', f: '#3a3a40' }],
+  vault_imp: ['human:goblin', { h: '#300404', s: '#c03020', e: '#ffff40', a: '#ff6020', b: '#701008', B: '#300404', l: '#501008', f: '#200202' }],
+  vault_fiend:['human:minotaur', { x: '#e0d0b0', h: '#300404', s: '#902018', e: '#ffd020', a: '#a0a0a0', b: '#601008', B: '#200404', l: '#401008', f: '#200202' }],
+  chamber_demon:['human:minotaur', { x: '#fff0c0', h: '#200404', s: '#d02818', e: '#ffff40', a: '#ff8020', b: '#901008', B: '#300404', l: '#701008', f: '#200202' }],
+  chamber_flame:['wisp', { w: '#ffa040', W: '#e03010', Y: '#fff0a0' }],
 };
 // sprite scale (pixels per art pixel): 2 = normal 32px creature, bosses bigger
-const MON_SCALE = { dragon: 2.5, dragon_lord: 2.5, golem: 2.25, croc: 2.25, berserker: 2.25 };
+const MON_SCALE = { dragon: 2.5, dragon_lord: 2.5, golem: 2.25, croc: 2.25, berserker: 2.25, yeti: 2.25, ice_golem: 2.25, brute: 2.25, demon: 2.5,
+  abyss_dragon: 2.5, chamber_demon: 2.5, sentinel: 2.5, vault_fiend: 2.25 };
 const MSPR = {};
 function buildMonsterSprites() {
   for (const t in MON_PAL) {
@@ -245,11 +283,29 @@ const ICON_ART = {
   coin: ['................', '................', '................', '.....gggggg.....', '....gYYYYYYg....', '...gYYgggYYYg...', '...gYgYYYYYYg...',
     '...gYgYYYYYYg...', '...gYYgggYYYg...', '....gYYYYYYg....', '.....gggggg.....', '................', '................', '................', '................', '................'],
 };
+// rune: a stone tablet with an 8x8 symbol in the middle
+const RUNE_SYM = {
+  arrow: ['.....ccc', '......cc', '.....c.c', '....c...', '.c.c....', '..c.....', '.c.c....', 'c.......'],
+  cross: ['...cc...', '...cc...', '...cc...', 'cccccccc', 'cccccccc', '...cc...', '...cc...', '...cc...'],
+  flame: ['...c....', '..cc....', '..ccc.c.', '.cccccc.', '.cccccc.', 'cccccccc', '.cccccc.', '..cccc..'],
+  ball:  ['..cccc..', '.cccccc.', 'cccccccc', 'cccccccc', 'cccccccc', 'cccccccc', '.cccccc.', '..cccc..'],
+  star:  ['c..cc..c', '.c.cc.c.', '..cccc..', 'cccccccc', 'cccccccc', '..cccc..', '.c.cc.c.', 'c..cc..c'],
+  wall:  ['cccccccc', 'c..c...c', 'cccccccc', 'c...c..c', 'cccccccc', 'c..c...c', 'cccccccc', '........'],
+  skull: ['.cccccc.', 'cccccccc', 'c..cc..c', 'c..cc..c', 'cccccccc', '.cc..cc.', '.cccccc.', '.c.cc.c.'],
+};
+function runeRows(sym) {
+  const rows = ['................', '...ssssssssss...'];
+  for (let y = 2; y < 14; y++) rows.push('..sSSSSSSSSSSs..');
+  rows.push('...ssssssssss...', '................');
+  const s = RUNE_SYM[sym] || RUNE_SYM.ball;
+  for (let j = 0; j < 8; j++) { const r = rows[4 + j].split(''); for (let i = 0; i < 8; i++) if (s[j][i] === 'c') r[4 + i] = 'c'; rows[4 + j] = r.join(''); }
+  return rows;
+}
 const ICON = {}, ICONC = {};
 function buildIcons() {
   for (const id in ITEMS) {
     const [tpl, pal] = ITEMS[id].icon;
-    ICONC[id] = art(ICON_ART[tpl], pal);
+    ICONC[id] = art(tpl === 'rune' ? runeRows(ITEMS[id].sym) : ICON_ART[tpl], pal);
     ICON[id] = ICONC[id].toDataURL();
   }
   ICONC.gold = art(ICON_ART.coin, { g: '#a07010', Y: '#ffd040' });
@@ -271,6 +327,14 @@ const THEMES = {
             pool: ['#2a7aa0', '#40a0c8', '#80d0f0'], wall: ['#c8a868', '#a88a50', '#e8cc90', '#7a6030'], deco: ['cactus', 'ruin', 'rock'] },
   cave:   { floor: ['#3e3436', ['#463a3c', '#342c2e', '#4e4244']], path: ['#4a3a30', ['#564434', '#3e3028']],
             pool: ['#c03008', '#ff6010', '#ffc040'], lava: true, wall: ['#5a4a4a', '#3e3232', '#7a6464', '#241c1c'], deco: ['crystal', 'rock', 'rock'] },
+  ice:    { floor: ['#d8e8f4', ['#e8f2fa', '#c4d8ea', '#f4faff', '#b8cce0']], path: ['#a8bcd0', ['#b4c8dc', '#98acc0']],
+            pool: ['#2a5a8a', '#4080b0', '#a0d8ff'], wall: ['#9ab4cc', '#7088a4', '#d0e4f4', '#4a607a'], deco: ['icecrystal', 'rock', 'deadtree'] },
+  crypt:  { floor: ['#3a3a40', ['#444450', '#30303a', '#4a4a54']], path: ['#4a4650', ['#54505a', '#403c46']], tiles: true,
+            pool: ['#203a20', '#2e5a2a', '#70c050'], wall: ['#4a4a54', '#34343c', '#6a6a74', '#1e1e24'], deco: ['grave', 'pillar', 'grave', 'rock'] },
+  hell:   { floor: ['#4a2420', ['#562a24', '#3e1e1a', '#62322a']], path: ['#2e2224', ['#3a2a2c', '#241a1c']], tiles: true,
+            pool: ['#c03008', '#ff6010', '#ffc040'], lava: true, wall: ['#2e2628', '#1e181a', '#4a3e40', '#100c0c'], deco: ['obelisk', 'crystal', 'rock'] },
+  void:   { floor: ['#1c1428', ['#241a34', '#16101e', '#2c2040']], path: ['#2a2038', ['#342844', '#221a2e']],
+            pool: ['#05030a', '#2a1050', '#ffffff'], wall: ['#3a2a50', '#24183a', '#5a4478', '#100a1a'], deco: ['voidcrystal', 'obelisk', 'rock'] },
 };
 const TILES = {};
 function speckle(x, r, base, cols, n) {
@@ -377,11 +441,27 @@ function buildTiles() {
     p.fillStyle = '#c8b080'; p.fillRect(6, 14, 22, 38); p.fillStyle = '#e0cc9c'; p.fillRect(8, 14, 6, 38); p.fillStyle = '#9a8458'; p.fillRect(24, 14, 4, 38);
     p.fillStyle = '#d8c090'; p.fillRect(2, 46, 30, 6); p.beginPath(); p.moveTo(6, 14); p.lineTo(14, 6); p.lineTo(20, 12); p.lineTo(28, 8); p.lineTo(28, 14); p.fill();
   }, '#2a2010');
-  TILES.crystal = obj(40, 48, -4, -18, p => {
-    p.fillStyle = 'rgba(255,80,20,0.25)'; p.beginPath(); p.ellipse(20, 40, 14, 5, 0, 0, 7); p.fill();
+  const crystal = (glow, a, b, c, d, line) => obj(40, 48, -4, -18, p => {
+    p.fillStyle = glow; p.beginPath(); p.ellipse(20, 40, 14, 5, 0, 0, 7); p.fill();
     const sh = (x0, h, w, c1, c2) => { p.fillStyle = c1; p.beginPath(); p.moveTo(x0, 42); p.lineTo(x0 + w / 2, 42 - h); p.lineTo(x0 + w, 42); p.fill(); p.fillStyle = c2; p.beginPath(); p.moveTo(x0 + w / 2, 42 - h); p.lineTo(x0 + w, 42); p.lineTo(x0 + w / 2, 42); p.fill(); };
-    sh(6, 22, 10, '#ff7040', '#b03010'); sh(14, 34, 12, '#ff9060', '#c04020'); sh(24, 18, 10, '#ff7040', '#a02808');
-  }, '#200808');
+    sh(6, 22, 10, a, b); sh(14, 34, 12, c, d); sh(24, 18, 10, a, b);
+  }, line);
+  TILES.crystal = crystal('rgba(255,80,20,0.25)', '#ff7040', '#b03010', '#ff9060', '#c04020', '#200808');
+  TILES.icecrystal = crystal('rgba(120,200,255,0.25)', '#c0ecff', '#5090c0', '#e8f8ff', '#70a8d8', '#102030');
+  TILES.voidcrystal = crystal('rgba(200,80,255,0.3)', '#c070ff', '#5a1890', '#e0a0ff', '#7a30b0', '#10041a');
+  TILES.grave = obj(40, 44, -6, -12, g => {
+    g.fillStyle = 'rgba(0,0,0,0.3)'; g.fillRect(8, 36, 28, 6);
+    g.fillStyle = '#6a6a72'; g.fillRect(10, 12, 18, 26); g.beginPath(); g.arc(19, 13, 9, Math.PI, 0); g.fill();
+    g.fillStyle = '#8a8a94'; g.fillRect(12, 12, 4, 26);
+    g.fillStyle = '#3a3a40'; g.fillRect(18, 14, 2, 12); g.fillRect(14, 18, 10, 2);
+    g.fillStyle = '#4a3a2a'; g.fillRect(6, 36, 28, 4);
+  }, '#141418');
+  TILES.obelisk = obj(40, 64, -6, -34, o => {
+    o.fillStyle = 'rgba(0,0,0,0.35)'; o.fillRect(8, 56, 28, 6);
+    o.fillStyle = '#2a2230'; o.beginPath(); o.moveTo(8, 58); o.lineTo(13, 10); o.lineTo(19, 2); o.lineTo(25, 10); o.lineTo(30, 58); o.fill();
+    o.fillStyle = '#463a50'; o.beginPath(); o.moveTo(13, 58); o.lineTo(15, 10); o.lineTo(19, 2); o.lineTo(19, 58); o.fill();
+    o.fillStyle = '#ff3060'; o.fillRect(18, 20, 2, 3); o.fillRect(18, 30, 2, 3); o.fillRect(18, 40, 2, 3);
+  }, '#0a060e');
   TILES.pillar = obj(40, 72, -6, -40, p => {
     p.fillStyle = 'rgba(0,0,0,0.3)'; p.fillRect(10, 62, 28, 8);
     p.fillStyle = '#b8b0a0'; p.fillRect(6, 8, 22, 58); p.fillStyle = '#d8d0c0'; p.fillRect(8, 8, 6, 58); p.fillStyle = '#8a8274'; p.fillRect(24, 8, 4, 58);

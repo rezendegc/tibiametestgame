@@ -34,6 +34,11 @@ Sources: Eric Guan, *Idle Game Design Principles*; Game Developer, *The Math of 
 | `BAL.bossHp(n)` | 0.4 + 0.15n | Boss HP multiplier |
 | `BAL.partyExp(n)` | (4/n)^0.35 | Exp per kill for small parties (1p: ×1.62) |
 | `BAL.gearPrice` | 2.7 | Shop price multiplier per gear tier |
+| `BAL.runePrice` | 1.9 | Rune price × 1.9^(hunting grounds opened − 1); base prices 5–60g in `RUNES` |
+| `BAL.runePow` | 0.3 | Rune damage and healing +30% per hunting ground opened (runes don't level) |
+| `RUNE_EXHAUST` / `RUNE_RANGE` | 2 s / 7 | Shared rune cooldown and range |
+| `SPELL_MAX` | 20 | Spell levels: +15% power each, cooldown −5% each up to level 10 |
+| `GEAR_TIERS` | 11 | Tiers 7–10 extrapolate the last two tiers' growth (at least ×1.15) |
 | `WAVE_TIME` | 40, 42, 45, 45, 48, 50, 52, 55, 58, 120 s | Per-wave clock |
 | Loot | 45% junk, 3.5% potion, 2.2%·relHp·tierLoot gear | Gear tier = zone (12% chance +1); bosses: 2 gear (50% +1), unique 35% + 10%/tier, 3+3 potions |
 | Speed bonus | seconds left × zoneGold × tierGold × 0.6 | When a wave is cleared before its timer |
@@ -46,7 +51,10 @@ Derived monster stats (`buildMonsters`):
 
 ## Simulator
 
-Serve the repo (`tools/serve.ps1`) and open `http://localhost:8765/sim.html?players=4&hours=6`. Optionally add `&voc=knight` to make every bot the same class.
+Serve the repo (`tools/serve.ps1`) and open `http://localhost:8765/sim.html?players=4&hours=6`. Options:
+- `&voc=knight` makes every bot the same class.
+- `&quests=1` lets bots try each open, unfinished quest every 5th lobby; `summary.quests` records open/done minutes, tries and levels.
+- `&runes=0` disables runes; `&runeBudget=0.3` sets the share of gold bots spend per rune type (default 0.05). Per-run `rune` and `summary.runeDmgPct` give rune damage as % of the party's damage.
 - Six game-hours take a few seconds.
 - Results go to `window.SIM` (`summary`, `runs[]`, `lobbies[]`), and a JSON summary is printed on the page.
 - In a hidden or background tab, use top-level navigation, not iframes, because timers get throttled.
@@ -62,6 +70,7 @@ How the bots (`js/sim.js`) play:
   - Healers are targeted first.
   - The knight charges; the others kite when hurt.
   - Heal and use potions at thresholds; taunt; use area spells when 2+ monsters are in range.
+  - Use runes and the ally spells (everyone's ally is the knight). In quests: skip dormant sentinels and spread damage, walk (BFS) to their vault altar, respect the no-healing rule.
 - Bots are decent but not human, so treat the absolute times as approximate. The **shape** of the curve is what matters.
 
 Metrics in `summary`:
@@ -74,10 +83,17 @@ Each run also logs `w1`: the lowest HP fraction any player reached during wave 1
 
 ## Current results (2026-12-10)
 
-| Setup | Rookguard | Sewers | Fort | Swamp | Desert | Roost | Notes |
-|---|---|---|---|---|---|---|---|
-| 4 bots, 6h (2 runs) | 12–14 min | 32–70 | 52–92 | 71–104 | 92–132 | 175–212 | Then +1 Roost tier per ~30 min; levels ~150–190 at 6h; 0–1 runs with no upgrade out of ~70 |
-| 1 knight bot, 3h | 57 min | 109 | — | — | — | — | Level 18 at 3h; 2 of 34 runs with no upgrade |
+First tier-0 clear, in minutes, with 4 bots, 14h, quests on (3 runs after the 10-zone expansion):
+
+| Zone | 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 |
+|---|---|---|---|---|---|---|---|---|---|---|
+| Minute | 12–14 | 34–40 | 47–60 | 66–82 | 88–111 | 139–169 | 163–196 | 213–262 | 332–408 | 436–559 |
+| Party levels | 4–5 | 8–12 | 12–17 | 19–25 | 32–43 | 62–83 | 82–109 | 130–174 | 248–316 | 358–495 |
+
+- The whole map takes about 7.5–9 hours, then endless tiers (levels ~700–870 at 14h). Average run 3.7–3.8 min; max dry streak 1 for every bot; up to 5 lobbies without an upgrade out of ~190.
+- Quests: Ronin cleared at minute 41–51, Sentinels 68–83, Vault 85–103, Annihilation 122–142, each in 1–3 tries. That is about 20–35 minutes after each one opens.
+- Runes: 1–3% of party damage at a 5% gold budget. At a 30% budget, 3–9% of damage, and the first clears come a little later (Roost 190 vs 151 min), so buying runes heavily is not a shortcut.
+- Older (6 zones): 1 knight bot, 3h: Rookguard at 57 min, Sewers at 109; level 18 at 3h; 2 of 34 runs with no upgrade.
 
 Wave-1 danger on a fresh character:
 - With 4 players, the lowest player reaches about 44% HP; the first run is lost around wave 7.
@@ -96,5 +112,8 @@ Wave-1 danger on a fresh character:
 4. **Wave 1 too easy (owner feedback).** Raised wave 1 from 12 to 16 monsters (4p) and wave 2 to 12+6.
 5. **Solo about 4× slower.** Added `partyExp`.
 6. **The Rat King boss blocked the Sewers for up to 1h.** Reduced him to 2 summons every 11s (was 3 every 9s), hp ×36 (was ×42), atk ×2.2.
+7. **Long-term expansion (owner: "not a 1-hour game").** Added zones 6–9, gear tiers 7–10, spell levels to 20, 12 late spells, runes and 4 quests. The map now takes about 8h for 4 players instead of about 3h.
+8. **Runes.** At first prices scaled ×2.3 per zone and runes never grew, so they cost 1–6% of a run's gold each and did almost nothing late (0% of damage in the sim). Now prices are ×1.9 per zone, with cheaper bases, and power grows +30% per zone. A shared 2s cooldown keeps them from replacing spells.
+9. **Quest-only bugs found by the sim.** Vault bots got stuck on obstacles (greedy movement; now BFS). Retreat during a quest used the hunt ending (now `endQuest`). Stale quest header keys stayed on clients after a quest (now always sent).
 
 Re-run the simulator after any change to costs, monster stats, waves, loot or spells, and update the tables above.

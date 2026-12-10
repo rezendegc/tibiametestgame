@@ -2,7 +2,7 @@
 // ============================================================
 // Client view state (used by host and clients alike) + canvas renderer
 // ============================================================
-const V = { myId: null, myName: '', ph: 'lobby', map: 'temple', snap: null, meta: null, ps: new Map(), ms: new Map(), fx: [], says: [], time: 0, priv: { cd: {}, pc: 0 } };
+const V = { myId: null, myName: '', ph: 'lobby', map: 'temple', snap: null, meta: null, ps: new Map(), ms: new Map(), fx: [], says: [], time: 0, priv: { cd: {}, pc: 0, al: null, rc: 0 } };
 
 const Client = {
   onMsg(m) {
@@ -40,7 +40,7 @@ const Client = {
       for (const id of [...V.ps.keys()]) if (!pSeen.has(id)) V.ps.delete(id);
       for (const id of [...V.ms.keys()]) if (!mSeen.has(id)) V.ms.delete(id);
     }
-    if (s.me) V.priv = { cd: s.me[0], pc: s.me[1] };
+    if (s.me) V.priv = { cd: s.me[0], pc: s.me[1], al: s.me[2], rc: s.me[3] || 0 };
     for (const f of s.fx || []) this.addFx(f);
     UI.onSnap();
   },
@@ -107,7 +107,7 @@ const R = {
     for (let yy = 0; yy < m.H; yy++) for (let xx = 0; xx < m.W; xx++) {
       const i = yy * m.W + xx, set = TILES[m.floor[i]];
       x.drawImage(set[m.fv[i] % set.length], xx * T, yy * T);
-      if (m.theme === 'cave' && isPool(m.floor[i])) { x.fillStyle = 'rgba(255,200,60,' + (0.12 + 0.1 * Math.sin(V.time * 3 + xx + yy * 2)) + ')'; x.fillRect(xx * T, yy * T, T, T); }
+      if (THEMES[m.theme] && THEMES[m.theme].lava && isPool(m.floor[i])) { x.fillStyle = 'rgba(255,200,60,' + (0.12 + 0.1 * Math.sin(V.time * 3 + xx + yy * 2)) + ')'; x.fillRect(xx * T, yy * T, T, T); }
     }
     // ---- field edge: darken the ring just inside the walls, and mark the gates monsters come through
     if (m.gates.length) {
@@ -124,6 +124,16 @@ const R = {
         x.lineTo(mx - ix * 4 + iy * 7, my - iy * 4 + ix * 7); x.lineTo(mx - ix * 4 - iy * 7, my - iy * 4 - ix * 7); x.fill();
       }
     }
+    // ---- quest altars (Horned Vault): red when empty, gold when the whole seal is held
+    const sn = V.snap;
+    if (sn.qa) for (const [ax, ay] of sn.qa) {
+      const on = [...V.ps.values()].some(p => !p.dd && p.x === ax && p.y === ay), k = 0.6 + 0.3 * Math.sin(V.time * 5);
+      x.strokeStyle = sn.qh ? 'rgba(255,220,80,' + k + ')' : on ? 'rgba(120,255,120,' + k + ')' : 'rgba(255,40,40,' + k + ')'; x.lineWidth = 3;
+      x.beginPath(); x.arc(ax * T + 16, ay * T + 16, 13, 0, 7); x.stroke();
+      x.beginPath(); for (let j = 0; j < 5; j++) { const a = -Math.PI / 2 + j * Math.PI * 4 / 5; x[j ? 'lineTo' : 'moveTo'](ax * T + 16 + Math.cos(a) * 11, ay * T + 16 + Math.sin(a) * 11); } x.closePath(); x.stroke();
+    }
+    // ---- fire fields (rune)
+    for (const [fx2, fy2, k] of sn.fl || []) if (k === 'f') this.fire(fx2 * T, fy2 * T);
     // ---- ground effects (blood, corpses)
     for (const f of V.fx) {
       if (f.k === 'blood') { x.globalAlpha = 1 - f.t / f.life; x.fillStyle = '#a01010'; x.fillRect(f.x * T + 10, f.y * T + 16, 8, 5); x.fillRect(f.x * T + 16, f.y * T + 12, 5, 4); x.globalAlpha = 1; }
@@ -143,6 +153,18 @@ const R = {
     // ---- target marker (drawn on the floor of the target)
     const P = me();
     if (P && P.tg != null) { const t = V.ms.get(P.tg); if (t) { x.strokeStyle = '#ff2020'; x.lineWidth = 2; x.strokeRect(t.rx * T - 7, t.ry * T - 7, 31, 31); } }
+    // selected ally (right-click): green dashed box, only you see it
+    const al = V.priv.al != null ? V.ps.get(V.priv.al) : null;
+    if (al && !al.dd) { x.strokeStyle = '#40ff60'; x.lineWidth = 2; x.setLineDash([5, 3]); x.strokeRect(al.rx * T - 7, al.ry * T - 7, 31, 31); x.setLineDash([]); }
+    // rune aim: highlight the hovered tile
+    if (UI.aim && UI.mouseTile) {
+      const [hx, hy] = UI.mouseTile, ru = RUNES[UI.aim], r = ru.r || 0;
+      x.fillStyle = 'rgba(255,255,255,0.18)'; x.strokeStyle = ru.color; x.lineWidth = 1.5;
+      for (let dy = -r; dy <= r; dy++) for (let dx = -r; dx <= r; dx++) {
+        if (ru.cross && dx && dy) continue;
+        x.fillRect((hx + dx) * T, (hy + dy) * T, T, T); x.strokeRect((hx + dx) * T + 1, (hy + dy) * T + 1, T - 2, T - 2);
+      }
+    }
     // ---- rows: objects then creatures (classic up-left elevation of 8px)
     const rows = Array.from({ length: m.H + 2 }, () => []);
     for (const c of V.ps.values()) rows[clamp(Math.round(c.ry), 0, m.H + 1)].push(['p', c]);
@@ -154,6 +176,7 @@ const R = {
         if (t) x.drawImage(t.img, xx * T + t.ox, yy * T + t.oy);
       }
       for (const [tx, ty] of m.torches) if (ty === yy) this.torch(tx * T + 8, ty * T - 2);
+      for (const [wx2, wy2, k] of sn.fl || []) if (k === 'w' && wy2 === yy) this.mwall(wx2 * T, wy2 * T);
       rows[yy].sort((a, b) => a[1].rx - b[1].rx);
       for (const [k, c] of rows[yy]) k === 'p' ? this.drawPlayer(c) : this.drawMon(c);
     }
@@ -167,6 +190,7 @@ const R = {
       } else if (f.k === 'area') {
         x.globalAlpha = 0.55 * (1 - p);
         for (let dy = -f.r; dy <= f.r; dy++) for (let dx = -f.r; dx <= f.r; dx++) {
+          if (f.cross && dx && dy) continue;
           const cx = (f.x + dx) * T, cy = (f.y + dy) * T;
           x.fillStyle = f.c; x.fillRect(cx + 2, cy + 2, 28, 28);
           x.fillStyle = '#ffffff';
@@ -194,6 +218,23 @@ const R = {
       this.text(s.s, c.rx * T + 8, c.ry * T - 26 - (s.mid != null ? this.big(c) : 0), s.c, 10);
     }
   },
+  fire(px, py) {
+    const x = this.ctx, t = V.time;
+    x.fillStyle = 'rgba(255,90,10,0.35)'; x.fillRect(px + 1, py + 1, T - 2, T - 2);
+    for (let k = 0; k < 5; k++) {
+      const fx = px + 4 + k * 6, h = 8 + 6 * Math.abs(Math.sin(t * 9 + k * 1.7 + px * 0.13 + py * 0.07));
+      x.fillStyle = '#ff5010'; x.fillRect(fx, py + 28 - h, 5, h);
+      x.fillStyle = '#ffd040'; x.fillRect(fx + 1, py + 30 - h * 0.6, 3, h * 0.6);
+    }
+  },
+  mwall(px, py) { // magic wall: a glowing block, drawn up-left like other objects
+    const x = this.ctx, k = 0.55 + 0.2 * Math.sin(V.time * 6 + px);
+    x.fillStyle = 'rgba(40,70,160,0.75)'; x.fillRect(px, py, T, T);
+    x.fillStyle = 'rgba(140,190,255,' + k + ')'; x.fillRect(px - 8, py - 8, T, T);
+    x.strokeStyle = '#e0f0ff'; x.lineWidth = 1.5; x.strokeRect(px - 7, py - 7, T - 2, T - 2);
+    x.fillStyle = '#ffffff';
+    for (let j = 0; j < 4; j++) { const a = V.time * 3 + j * 1.6; x.fillRect(px + 6 + Math.cos(a) * 8, py + 6 + Math.sin(a) * 8, 2, 2); }
+  },
   torch(px, py) {
     const x = this.ctx, f = Math.sin(V.time * 14 + px) * 1.5;
     x.fillStyle = '#5a3a1a'; x.fillRect(px + 6, py + 6, 4, 10);
@@ -213,16 +254,27 @@ const R = {
     const bf = c.bf || '';
     if (bf.includes('h')) { x.fillStyle = 'rgba(255,255,255,0.5)'; x.fillRect(c.rx * T - 12, c.ry * T + 10 + bob, 4, 2); x.fillRect(c.rx * T - 14, c.ry * T + 16, 5, 2); }
     if (bf.includes('p')) { x.fillStyle = 'rgba(120,255,60,0.85)'; const k = Math.floor(V.time * 3) % 3; x.fillRect(c.rx * T - 4 + k * 6, c.ry * T - 2 - k * 3, 3, 3); x.fillRect(c.rx * T + 14 - k * 4, c.ry * T + 4 - k * 2, 2, 2); }
-    if (bf.includes('g') || bf.includes('w')) { x.strokeStyle = bf.includes('g') ? 'rgba(200,210,230,0.8)' : 'rgba(80,120,255,0.8)'; x.lineWidth = 1.5; x.beginPath(); x.arc(c.rx * T + 8, c.ry * T + 8, 17, 0, 7); x.stroke(); }
+    const ring = (col, r) => { x.strokeStyle = col; x.lineWidth = 1.5; x.beginPath(); x.arc(c.rx * T + 8, c.ry * T + 8, r, 0, 7); x.stroke(); };
+    if (bf.includes('g')) ring('rgba(200,210,230,0.8)', 17);
+    if (bf.includes('w')) ring('rgba(80,120,255,0.8)', 17);
+    if (bf.includes('a')) ring('rgba(255,230,120,0.9)', 19);
+    if (bf.includes('e')) ring('rgba(200,120,255,0.8)', 15);
+    if (bf.includes('r')) { x.fillStyle = 'rgba(160,255,90,0.85)'; const k = (V.time * 2) % 1; x.fillRect(c.rx * T - 2, c.ry * T + 14 - k * 18, 2, 2); x.fillRect(c.rx * T + 16, c.ry * T + 18 - k * 18, 2, 2); }
   },
   drawMon(c) {
     const s = MSPR[c.ty]; if (!s) return;
     const x = this.ctx, bob = c.moving ? (Math.floor(V.time * 7) % 2) : 0;
     const big = s.ext;
-    const px = c.rx * T - 9 - big, py = c.ry * T - 9 - big - bob;
-    if (c.d === 'w') { x.save(); x.translate(px + s.img.width, py); x.scale(-1, 1); x.drawImage(s.img, 0, 0); x.restore(); }
-    else x.drawImage(s.img, px, py);
+    const px = c.rx * T - 9 - big, py = c.ry * T - 9 - big - bob, img = c.hp <= 0 ? s.dead : s.img; // hp 0 = a broken sentinel
+    if (c.d === 'w') { x.save(); x.translate(px + s.img.width, py); x.scale(-1, 1); x.drawImage(img, 0, 0); x.restore(); }
+    else x.drawImage(img, px, py);
   },
+  pickPlayer(cx, cy) {
+    const [wx, wy] = this.toWorld(cx, cy); let best = null, bd = 22;
+    for (const c of V.ps.values()) { if (c.dd || !c.v) continue; const d = Math.hypot(wx - (c.rx * T + 8), wy - (c.ry * T + 8)); if (d < bd) { bd = d; best = c; } }
+    return best;
+  },
+  tileAt(cx, cy) { const [wx, wy] = this.toWorld(cx, cy); return [Math.floor(wx / T), Math.floor(wy / T)]; },
   big(c) { const s = MSPR[c.ty]; return s ? s.ext : 0; },
   hpCol(r) { return r > 0.75 ? '#00c000' : r > 0.5 ? '#60c000' : r > 0.25 ? '#c0c000' : r > 0.1 ? '#c03000' : '#c00000'; },
   nameBar(cx, top, name, r, mine, mr) {

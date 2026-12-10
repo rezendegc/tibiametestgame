@@ -58,20 +58,54 @@ Rookguard Hunts is Tibia-flavoured co-op wave survival with incremental progress
 | Sorcerer | Area damage, glass cannon | magic level | Fire Bolt, Arc Lightning (chain), Mana Ward, Inferno, Meteor (18), Thunderstorm (30), Rage of the Skies (45) |
 | Druid | Healer and control | magic level | Ice Shard, Soothing Light, Earthquake (slow), Grove Blessing (party heal), Avalanche (18), Terra Wave (30), Wrath of Nature (45) |
 
+Late spells (2026-12-10 expansion), giving every class goals up to level ~100:
+
+| Class | Lvl 15–25 (support) | Lvl 60 | Lvl 95 |
+|---|---|---|---|
+| Knight | Guardian (−40% damage on an ally, 'guard') | Ground Slam | Executioner |
+| Paladin | Aegis (damage shield on an ally) | Divine Storm | Starfall |
+| Sorcerer | Empower (ally +25% damage, 'power') | Hellstorm | Cataclysm |
+| Druid | Regrowth (heal over time on an ally, lvl 15) | Lifebloom (party heal + cure) | Winter's Grasp |
+
 All classes also get Mend (self-heal, free) and Swiftness.
 - Spells are bought with party gold.
-- Spells level up to 10: +15% power and −5% cooldown per level.
-- The hotbar keys 1–9 follow the spells' required level.
+- Spells level up to 20 (`SPELL_MAX`): +15% power per level; cooldown −5% per level until level 10. Levels 11–20 are the long gold sink.
+- The hotbar keys 1–9, 0, -, = follow the spells' required level.
+- **Ally targeting.** Right-click a friend on the map (or click their row in the Party panel) to select them as your ally: a green dashed box. Every ally spell (heals, Guardian, Aegis, Empower, Regrowth) and the healing runes go to that ally. With no ally, heals go to the most wounded party member in range (Empower: yourself). Right-click them again to clear.
+
+## Runes (`RUNES` in data.js)
+
+Single-use items bought in the temple shop, used from the rune hotbar (Shift+1…). Aimed runes go on the tile under the mouse (or click a rune, then click a tile; right-click cancels).
+- **Not broken by design:**
+  - All runes share one 2s cooldown (`RUNE_EXHAUST`), separate from spell cooldowns, and range 7.
+  - Power uses the same formula as spells (`spellPow`) but never levels; it grows +30% per opened hunting ground (`BAL.runePow`).
+  - Prices grow ×1.9 per opened hunting ground (`BAL.runePrice`) and runes can't be sold, so they are a gold sink competing with gear and spells.
+  - Each rune has a magic level and level requirement, and some are class-locked.
+- **The runes:** Heavy Missile, Intense Healing, Fire Field, Great Fireball (3×3), Fire Bomb (3×3 burning fields for 8s), Explosion (cross, physical), Holy Missile (paladin), Ultimate Healing, Magic Wall (blocks one tile for 10s, not on gates), Frost Burst (slow), Paralyze (druid, 120 mana) and Sudden Death.
+- Simulator: rune damage is 1–3% of a party's damage at a 5% gold budget, and 3–9% when bots spend 30% of their gold on runes, which also slows overall progress. Runes are a tactical tool, not a replacement for spells.
+
+## Quests (`QUESTS`, `Host.startQuest / updateQuest / endQuest`)
+
+Optional, hard, one-time challenges with a unique reward on the first clear (later clears only give gold). The host picks a quest in the Hunts panel instead of a zone. Each has its own map and one twist:
+
+| Quest | Opens with | Twist | Reward |
+|---|---|---|---|
+| The Ronin's Trial | Old Sewers | Endless ronin; the Ronin Master arrives at 20s. **No healing at all** (spells, heal runes, health potions). 3 min. | Katana (fast sword, 0.75× attack interval) |
+| The Mirror Sentinels | Mirewood Swamp | 4 sentinels immune to auto-attacks; a broken one rebuilds after 10s unless all 4 are down together. Dead players stay down. 4 min. | Magic Plate Armor |
+| The Horned Vault | Sunscorch Ruins | One altar lights up per player; the seal charges only while every lit altar holds a living player and decays otherwise. Fallen players return after 15s. 5 min. | Demon Helmet |
+| The Annihilation Chamber | Dragon's Roost | Sealed room, everything at once (6 demons and flames, boss-scaled HP). Deaths are permanent. 10 min. | Annihilator, Doom Bow, Hellfire Wand, Hellfire Rod (one each) |
+
+Quest monsters give gold and exp but no loot. Simulated 4-bot parties need 1–3 tries per quest.
 
 ## Items
 
-- **Generated gear:** 15 families × 7 tiers, with ids `<family><tier>` such as `sword0` to `sword6`.
+- **Generated gear:** 15 families × 11 tiers (`GEAR_TIERS`), with ids `<family><tier>` such as `sword0` to `sword10`. Tiers 7–10 (Frostforged, Shadow, Infernal, Void) belong to the four late zones.
   - Weapons: sword, axe, club, bow (tier 0 is a one-handed spear; tiers 1+ are two-handed bows), wand, rod.
   - Armour and accessories: helmet, armor, legs, boots, shield, robe, book, amulet, ring.
 - **Where gear comes from:**
-  - Tier t is sold once zone t is unlocked. The shop shows the newest two tiers; tier 6 only drops.
+  - Tier t is sold once zone t is unlocked. The shop shows the newest two tiers; tier 10 only drops.
   - Monsters drop gear of the zone's tier, sometimes one tier higher.
-- **Each boss** drops 2 gear pieces, potions, and a chance at a **unique** item: Gorehorn's Helm, Rat King's Ring, Warlord's Amulet, Hydra Scale Armor (poison immunity), Pharaoh's Ankh, Ashwing's Crown.
+- **Each boss** drops 2 gear pieces, potions, and a chance at a **unique** item: Gorehorn's Helm, Rat King's Ring, Warlord's Amulet, Hydra Scale Armor (poison immunity), Pharaoh's Ankh, Ashwing's Crown, Rimefang Mantle, Nightfall Ring, Hellheart, Eye of Hunger. Quest rewards are listed under Quests.
 - **Creature products** (junk such as Rat Tail, Dragon Scale) exist only to be sold. There is a one-click "sell all".
 - **Potions:** a health potion heals 60 + 5×level and a mana potion restores 50 + 4×level. Both cost 40g, come from the shared bag, and are used with Q and E.
 
@@ -87,6 +121,12 @@ Each zone has 5 monster "slots" plus a boss. `WAVE_TPL` mixes the slots into 10 
 | 3 | Mirewood Swamp | swamp | swamp troll, poison spider, bog wisp (magic ranged), bog crocodile, mire witch (heals) | Hydra Matriarch (spit AoE, poison) |
 | 4 | Sunscorch Ruins | desert | scorpion (poison), nomad (ranged), mummy (drain), ancient scarab (armour), sand wraith (magic) | The Sand Pharaoh (AoE, summons mummies) |
 | 5 | Dragon's Roost | cave/lava | dragon hatchling, fire imp, lava golem, dragon (breath), dragon lord | Ashwing the Elder |
+| 6 | Frostfang Glacier | ice | ice wolf, frost wisp, yeti, ice golem, frost witch | Rimefang |
+| 7 | Nightfall Crypt | crypt | shade, bone knight, vampire (drain), banshee, necromancer (summons) | The Pale Count |
+| 8 | Infernal Citadel | hell/lava | hellhound, fire devil, demon skeleton, brute, demon | Azgaroth |
+| 9 | The Abyss | void | voidling, void worm, stalker, star eye, abyss dragon | The Nameless Hunger |
+
+Level labels (`ZONES[].lvl`) come from simulator levels at the first clear. The full 10 zones take about 8 hours of play for a 4-player bot party, then endless tiers.
 
 - **Monster abilities** (fields in `MON_DEFS`): `ranged`, `poison`, `heal`, `aoe` (at self or target), `summon` (summoned monsters give 30% exp and no loot), `drain`, `pierce`.
 - **Arena:**

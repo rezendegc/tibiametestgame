@@ -27,19 +27,21 @@
   - It sends `{t:'hello', name}` and then only intents.
   - Its character is keyed by **name** in the host's save, so the same name gets the same character back.
 - **Intents** (handled in `Host.act`):
-  - Movement and combat: `dir` (held direction), `target`, `cast`, `pot`.
+  - Movement and combat: `dir` (held direction), `target`, `cast`, `pot`, `rune` (`{r, x, y}`; target runes use the current target), `ally` (`{id}` or `id: null`).
   - Character: `class`, `spend`, `learn`, `upspell`, `equip`, `unequip`.
   - Shop and lobby: `buy`, `sell`, `sellJunk`, `ready`, `chat`.
-  - Host only: `zone`, `tier`, `retreat`, `abandon`.
+  - Host only: `zone`, `tier`, `quest` (select or toggle a quest instead of a zone), `retreat`, `abandon`.
   - Lobby-only actions are rejected during a hunt.
 - **Host → clients:**
   - **Snapshots** `{t:'s'}` at 10/s (`SNAP_EVERY`) as **deltas**:
     - `h`: a header (phase, map, zone, wave, wave state, timer and its max, monsters left, tier, countdown), sent only when it changed.
-    - `p`: player rows that changed. Layout: `[id, name, voc, level, x, y, hp, maxHp, mp, maxMp, dir, target, dead, speed, ready, weapon, shield, buffs]`. `buffs` is a string of `h`/`g`/`w`/`p` (haste, guard, ward, poison).
+      - `fl`: fire fields and magic walls as `[x, y, 'f'|'w']`.
+      - `q`, `qp`, `qa`, `qh`: quest id, progress (0–1), vault altars, whether all altars are held. Always present (0 when unused) because clients merge header keys.
+    - `p`: player rows that changed. Layout: `[id, name, voc, level, x, y, hp, maxHp, mp, maxMp, dir, target, dead, speed, ready, weapon, shield, buffs]`. `buffs` is a string of `h`/`g`/`w`/`p`/`e`/`a`/`r` (haste, guard, ward, poison, empower, aegis shield, regrowth).
     - `m`: monster rows that changed. Layout: `[id, type, x, y, hp, maxHp, dir, speed]`.
     - `gp`/`gm`: ids of players or monsters that are gone.
     - `fx`: events (damage numbers, projectiles, areas, deaths, logs, banners, speech).
-    - `me`: the receiving player's own cooldowns.
+    - `me`: the receiving player's private data `[spellCooldowns, potionCd, allyId, runeCd]`.
     - `f: 1` marks a full keyframe, sent on map change, on join, and every 10s.
   - **Meta** `{t:'m'}`: characters in the room, bag, gold, progress, current run, selected zone and tier, room code, online flag, last save time.
     - Sent when something changed (`markMeta()`).
@@ -67,8 +69,12 @@
                      equip: { head, neck, body, weapon, shield, legs, ring, feet }, spells: { id: level }, kills, deaths } },
   prog: { [zoneId]: { maxTier, clears, best } },   // a key exists only when the zone is unlocked
   run: null | { zone, tier, wave },                // resume point of an interrupted hunt
+  quests: { [questId]: { done, tries } },          // added 2026-12-10; migrateSave adds {} when missing
   created, updated }
 ```
+
+- Runes are ordinary bag items (`bag.r_sd = 12`). Quests are never resumed: an interrupted quest just ends.
+- Quest maps (`q_dojo`, `q_hall`, `q_vault`, `q_chamber`) are built by `buildMaps()` from fixed seeds like the zones.
 
 - `migrateSave()` turns v1 saves (Rookguard only, handmade item ids) into v2 using `MIGRATE_ITEMS`. Unknown items are dropped.
 - The player's name is stored under `rookguard_name`.
@@ -79,6 +85,6 @@
 When `Host.headless = true`:
 - No `fx` events are queued.
 - No snapshots or meta are sent, no localStorage writes happen, and no window listeners are added.
-- `Host.hooks.{start, end, upgrade}` let the simulator observe runs.
+- `Host.hooks.{start, end, upgrade, quest}` let the simulator observe runs.
 
 `sim.html` defines a stub `Net = {code, online}` and calls `buildMaps()` without `buildArt()`.

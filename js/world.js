@@ -1,6 +1,7 @@
 'use strict';
 // Maps are generated deterministically so every peer builds the identical map locally.
-const BLOCKING = { wall: 1, tree: 1, rock: 1, bush: 1, pillar: 1, altar: 1, deadtree: 1, barrel: 1, crate: 1, cactus: 1, ruin: 1, crystal: 1 };
+const BLOCKING = { wall: 1, tree: 1, rock: 1, bush: 1, pillar: 1, altar: 1, deadtree: 1, barrel: 1, crate: 1, cactus: 1, ruin: 1, crystal: 1,
+  icecrystal: 1, voidcrystal: 1, grave: 1, obelisk: 1 };
 const DIRS8 = [[0, -1], [1, 0], [0, 1], [-1, 0], [1, -1], [1, 1], [-1, 1], [-1, -1]];
 
 function makeMap(W, H, name, theme) {
@@ -81,10 +82,41 @@ function buildTemple() {
   return finalizeMap(m);
 }
 
+// Quest maps. Spots that quest logic needs (sentinel posts, altars) are cleared of obstacles and pools.
+function clearSpots(m, spots, theme) {
+  for (const [x, y] of spots) for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+    const i = (y + dy) * m.W + x + dx;
+    if (m.obj[i] && m.obj[i] !== 'wall') m.obj[i] = null;
+    if (isPool(m.floor[i])) m.floor[i] = theme + '_p';
+  }
+  return finalizeMap(m);
+}
+function buildChamber() {
+  // sealed room: no gates, the party starts on the left, the demons sleep on the right
+  const W = 19, H = 11, m = makeMap(W, H, 'Annihilation Chamber', 'hell');
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+    const i = y * W + x; m.fv[i] = (x * 7 + y * 3) % 4;
+    if (x === 0 || y === 0 || x === W - 1 || y === H - 1) m.obj[i] = 'wall';
+    else if (x <= 3) m.floor[i] = 'hell_p';
+  }
+  for (const [x, y] of [[6, 2], [6, 8], [11, 3], [11, 7]]) m.obj[y * W + x] = 'obelisk';
+  m.torches = [[4, 0], [9, 0], [14, 0], [4, H - 1], [9, H - 1], [14, H - 1]];
+  m.spawn = [2, 5];
+  m.mspots = [[15, 2], [16, 5], [15, 8], [13, 4], [13, 6], [17, 3], [17, 7], [12, 5]];
+  return finalizeMap(m);
+}
 const MAPS = {};
 function buildMaps() {
   ZONES.forEach((z, i) => { MAPS[z.id] = buildArena(z, 1337 + i * 101); });
   MAPS.temple = buildTemple();
+  MAPS.q_dojo = buildArena({ name: 'Ronin Dojo', theme: 'fort' }, 4242);
+  const hall = buildArena({ name: 'Hall of Mirrors', theme: 'crypt' }, 5151);
+  hall.mspots = [[6, 4], [18, 4], [6, 12], [18, 12]];
+  MAPS.q_hall = clearSpots(hall, hall.mspots, 'crypt');
+  const vault = buildArena({ name: 'The Horned Vault', theme: 'hell' }, 6161);
+  vault.altars = [[3, 3], [21, 13], [21, 3], [3, 13]];
+  MAPS.q_vault = clearSpots(vault, vault.altars, 'hell');
+  MAPS.q_chamber = buildChamber();
 }
 
 // BFS: first step from (sx,sy) toward any tile satisfying goal(x,y). occ: Set of blocked indices.

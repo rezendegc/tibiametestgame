@@ -50,7 +50,9 @@ There is no Node or Python on the owner's machine. Run JS through the browser, f
 | Stats, costs, curves | `BAL` at the top of `js/data.js` |
 | Classes | `VOCS` in `js/data.js` |
 | Items and gear tiers | `GEAR` (generated as `<family><tier>`, e.g. `sword3`), uniques and potions in `ITEMS` (`js/data.js`) |
-| Spells | `SPELLS` (`js/data.js`); spell behaviour in `Host.cast` (`js/host.js`) |
+| Spells | `SPELLS` (`js/data.js`); spell behaviour in `Host.cast` (`js/host.js`); ally targeting `Host.allyOf / mostWounded` |
+| Runes | `RUNES`, `runeRange` (`js/data.js`); `Host.useRune`, fields and walls in `Host.updateFields`; aiming in `UI.useRune` |
+| Quests | `QUESTS` (`js/data.js`); `Host.startQuest / updateQuest / endQuest`; maps `q_*` in `buildMaps` (`js/world.js`) |
 | Monsters | `MON_DEFS` (`js/data.js`); art in `MON_ART` / `MON_PAL` (`js/sprites.js`); AI in `Host.updateMonster` |
 | Zones and waves | `ZONES`, `WAVE_TPL`, `WAVE_TIME` (`js/data.js`); arena generator `buildArena` (`js/world.js`); themes `THEMES` (`js/sprites.js`) |
 | Wave flow and timers | `Host.startHunt / nextWave / updateWave / endRun` |

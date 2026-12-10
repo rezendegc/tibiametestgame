@@ -3,8 +3,9 @@
 // DOM user interface: side panel, hotbar, chat, panels, input
 // ============================================================
 const $ = id => document.getElementById(id);
+const HOTKEYS = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '0', '-', '='];
 const UI = {
-  tab: null, sideT: 0, keys: new Set(), lastDir: '0,0', hotbar: [], banT: null, classShown: false,
+  tab: null, sideT: 0, keys: new Set(), lastDir: '0,0', hotbar: [], runebar: [], banT: null, classShown: false, aim: null, mouseTile: null,
 
   init() {
     // ---- clicks on anything with data-a send an action
@@ -14,6 +15,9 @@ const UI = {
       if (a === 'tab') return this.open(v);
       if (a === 'close') return this.close();
       if (a === 'cast') return Net.send({ t: 'cast', s: v });
+      if (a === 'rune') return this.useRune(v, false);
+      if (a === 'ally') return Net.send({ t: 'ally', id: V.priv.al === v ? null : v });
+      if (a === 'quest') return Net.send({ t: 'quest', q: v });
       if (a === 'pot') return Net.send({ t: 'pot', i: v });
       if (a === 'ready') return Net.send({ t: 'ready', v: !(me() && me().r) });
       if (a === 'class') { Net.send({ t: 'class', v }); $('classSel').hidden = true; return; }
@@ -25,12 +29,24 @@ const UI = {
       else msg.i = v;
       Net.send(msg);
     });
-    $('cv').addEventListener('mousedown', e => {
+    const cv = $('cv');
+    cv.addEventListener('mousedown', e => {
       if (e.button !== 0) return;
+      if (this.aim) { const [x, y] = R.tileAt(e.offsetX, e.offsetY); Net.send({ t: 'rune', r: this.aim, x, y }); this.setAim(null); return; }
       const m = R.pick(e.offsetX, e.offsetY);
       Net.send({ t: 'target', id: m ? m.id : null });
     });
-    $('cv').addEventListener('contextmenu', e => e.preventDefault());
+    // right-click: cancel rune aiming, otherwise pick (or clear) the ally your support spells and healing runes go to
+    cv.addEventListener('contextmenu', e => {
+      e.preventDefault();
+      if (this.aim) return this.setAim(null);
+      const p = R.pickPlayer(e.offsetX, e.offsetY);
+      const id = p && p.id !== V.myId && p.id !== V.priv.al ? p.id : null;
+      Net.send({ t: 'ally', id });
+      if (id) this.log('Ally selected: ' + p.n + ' — your support spells and healing runes now go to them. Right-click again to clear.', '#80ff90');
+    });
+    cv.addEventListener('mousemove', e => { this.mouseTile = R.tileAt(e.offsetX, e.offsetY); this.overCanvas = true; });
+    cv.addEventListener('mouseleave', () => { this.overCanvas = false; });
     addEventListener('keydown', e => this.key(e, true));
     addEventListener('keyup', e => this.key(e, false));
     addEventListener('blur', () => { this.keys.clear(); this.sendDir(); });
@@ -50,9 +66,13 @@ const UI = {
     if (mv) { e.preventDefault(); down ? this.keys.add(mv) : this.keys.delete(mv); this.sendDir(); return; }
     if (!down) return;
     if (k === 'enter') { e.preventDefault(); $('chatIn').focus(); return; }
-    if (k === 'escape') { if (this.tab) this.close(); else Net.send({ t: 'target', id: null }); return; }
+    if (k === 'escape') { if (this.aim) this.setAim(null); else if (this.tab) this.close(); else Net.send({ t: 'target', id: null }); return; }
     if (k === ' ') { e.preventDefault(); this.cycleTarget(); return; }
-    if (/^[1-9]$/.test(k)) { const id = this.hotbar[+k - 1]; if (id) Net.send({ t: 'cast', s: id }); return; }
+    // Shift+1..9: runes (aimed at the tile under the mouse); 1-9, 0, -, =: spells
+    const dig = /^Digit([0-9])$/.exec(e.code);
+    if (e.shiftKey && dig) { e.preventDefault(); const id = this.runebar[(+dig[1] + 9) % 10]; if (id) this.useRune(id, true); return; }
+    const si = HOTKEYS.indexOf(k);
+    if (si >= 0) { const id = this.hotbar[si]; if (id) Net.send({ t: 'cast', s: id }); return; }
     if (k === 'q') return Net.send({ t: 'pot', i: 'health_potion' });
     if (k === 'e') return Net.send({ t: 'pot', i: 'mana_potion' });
     if (k === 'c') return this.toggle('char');
@@ -66,9 +86,19 @@ const UI = {
     const s = dx + ',' + dy; if (s === this.lastDir) return; this.lastDir = s;
     Net.send({ t: 'dir', d: [dx, dy] });
   },
+  // Runes that need a spot (area, field, wall) use the tile under the mouse when you press the hotkey over the map;
+  // clicked from the hotbar they enter aim mode: the next left click on the map places them (right-click or Esc cancels).
+  useRune(id, fromKey) {
+    const r = RUNES[id]; if (!r) return;
+    const spot = r.kind === 'area' || r.kind === 'field' || r.kind === 'wall';
+    if (fromKey && this.overCanvas && this.mouseTile && r.kind !== 'heal') { const [x, y] = this.mouseTile; return Net.send({ t: 'rune', r: id, x, y }); }
+    if (spot) return this.setAim(this.aim === id ? null : id);
+    Net.send({ t: 'rune', r: id });
+  },
+  setAim(id) { this.aim = id; $('cv').style.cursor = id ? 'crosshair' : ''; document.querySelectorAll('.hk.rn').forEach(el => el.classList.toggle('on', el.dataset.v === id)); },
   cycleTarget() {
     const P = me(); if (!P) return;
-    const list = [...V.ms.values()].sort((a, b) => Math.hypot(a.x - P.x, a.y - P.y) - Math.hypot(b.x - P.x, b.y - P.y));
+    const list = [...V.ms.values()].filter(m => m.hp > 0).sort((a, b) => Math.hypot(a.x - P.x, a.y - P.y) - Math.hypot(b.x - P.x, b.y - P.y));
     if (!list.length) return;
     const i = list.findIndex(m => m.id === P.tg);
     const next = i < 0 || i + 1 >= Math.min(list.length, 4) ? list[0] : list[i + 1];
@@ -123,7 +153,8 @@ const UI = {
     const list = [...V.ps.values()];
     $('sParty').innerHTML = list.map(p => {
       const r = p.mhp ? p.hp / p.mhp : 0;
-      return '<div class="pm' + (p.id === V.myId ? ' me' : '') + '"><div class="pn">' + (p.dd ? '☠ ' : '') + esc(p.n) +
+      const mine = p.id === V.myId;
+      return '<div class="pm' + (mine ? ' me' : '') + (p.id === V.priv.al ? ' ally' : '') + '"' + (mine ? '' : ' data-a="ally" data-v="' + esc(p.id) + '" title="Click (or right-click them on the map) to make them your ally target"') + '><div class="pn">' + (p.dd ? '☠ ' : '') + esc(p.n) +
         ' <small>' + (p.v ? VOCS[p.v].name + ' ' + p.l : '…choosing class') + '</small>' + (V.ph === 'lobby' ? (p.r ? '<span class="rdy">READY</span>' : '<span class="nrdy">not ready</span>') : '') + '</div>' +
         '<div class="mini"><i style="width:' + (r * 100) + '%;background:' + R.hpCol(r) + '"></i></div></div>';
     }).join('') + '<div class="hint">' + list.length + '/' + MAX_PLAYERS + ' in room</div>';
@@ -133,7 +164,13 @@ const UI = {
     let h = '';
     if (s.ph === 'lobby') {
       const ps = [...V.ps.values()], rd = ps.filter(p => p.r).length;
-      h = '<b>The Temple</b> · train, shop and get ready · ' + rd + '/' + ps.length + ' ready' + (s.st ? ' · <span class="glow">Hunt starts in ' + s.st + '…</span>' : '');
+      const nxt = V.meta && V.meta.selQ ? 'Quest: ' + QUESTS[V.meta.selQ].name : V.meta ? ZONES[V.meta.selZ || 0].name + (V.meta.sel ? ' tier ' + V.meta.sel : '') : '';
+      h = '<b>The Temple</b> · next: ' + esc(nxt) + ' · ' + rd + '/' + ps.length + ' ready' + (s.st ? ' · <span class="glow">Hunt starts in ' + s.st + '…</span>' : '');
+    } else if (s.ph === 'hunt' && s.q) {
+      const q = QUESTS[s.q], urgent = s.tm <= 20;
+      const st = { ronin: s.qp ? 'Ronin Master hurt: ' + s.qp + '%' : 'The Ronin Master comes soon…', sentinels: 'Sentinels broken: ' + s.qp + '/4',
+        vault: 'Seal: ' + s.qp + '% ' + (s.qh ? '<span class="glow">— holding!</span>' : '— stand on every lit altar!'), annihilation: 'Enemies left: ' + s.qp }[s.q];
+      h = '<b>' + q.name + '</b> · ' + st + ' · <span class="wtime' + (urgent ? ' urgent' : '') + '">' + Math.floor(s.tm / 60) + ':' + String(s.tm % 60).padStart(2, '0') + ' left</span>';
     } else if (s.ph === 'hunt') {
       const z = ZONES[s.z || 0], last = s.w >= s.wt && s.ws === 'fight', r = clamp(s.tm / Math.max(1, s.tmx), 0, 1);
       const urgent = s.ws === 'fight' && !last && s.tm <= 10;
@@ -162,10 +199,14 @@ const UI = {
     const C = myChar(); if (!C || !C.voc) { $('hotbar').innerHTML = ''; return; }
     this.hotbar = Object.keys(SPELLS).filter(id => C.spells[id]).sort((a, b) => SPELLS[a].lvl - SPELLS[b].lvl);
     const bag = V.meta.bag;
+    // runes the party owns that this character can use, in RUNES order (Shift+1..9)
+    this.runebar = Object.keys(RUNES).filter(id => bag[id] && runeAllowed(id, C.voc) && C.skills.ml >= RUNES[id].ml && C.level >= RUNES[id].lvl).slice(0, 10);
     $('hotbar').innerHTML = this.hotbar.map((id, i) => '<div class="hk" data-a="cast" data-v="' + id + '" title="' + esc(SPELLS[id].name + ' (lv ' + C.spells[id] + ') — ' + SPELLS[id].mana + ' mana — ' + SPELLS[id].desc) + '">' +
-      '<img src="' + SPELL_ICON[id] + '"><i class="cd" id="cd_' + id + '"></i><b>' + (i + 1) + '</b></div>').join('') +
+      '<img src="' + SPELL_ICON[id] + '"><i class="cd" id="cd_' + id + '"></i><b>' + (HOTKEYS[i] || '') + '</b></div>').join('') +
       '<div class="sep"></div>' +
-      ['health_potion', 'mana_potion'].map((id, i) => '<div class="hk" data-a="pot" data-v="' + id + '" title="' + ITEMS[id].name + ' (shared bag)"><img src="' + ICON[id] + '"><i class="cd" id="cd_' + id + '"></i><b>' + (i ? 'E' : 'Q') + '</b><em>' + (bag[id] || 0) + '</em></div>').join('');
+      ['health_potion', 'mana_potion'].map((id, i) => '<div class="hk" data-a="pot" data-v="' + id + '" title="' + ITEMS[id].name + ' (shared bag)"><img src="' + ICON[id] + '"><i class="cd" id="cd_' + id + '"></i><b>' + (i ? 'E' : 'Q') + '</b><em>' + (bag[id] || 0) + '</em></div>').join('') +
+      (this.runebar.length ? '<div class="sep"></div>' + this.runebar.map((id, i) => '<div class="hk rn' + (this.aim === id ? ' on' : '') + '" data-a="rune" data-v="' + id + '" title="' +
+        esc(RUNES[id].name + ' — ' + RUNES[id].desc + ' Hotkey Shift+' + ((i + 1) % 10) + ' uses it on the tile under the mouse.') + '"><img src="' + ICON[id] + '"><i class="cd rcd"></i><b>⇧' + ((i + 1) % 10) + '</b><em>' + bag[id] + '</em></div>').join('') : '');
   },
   updateHotbarCd() {
     const P = me(), C = myChar(); if (!P || !C) return;
@@ -176,6 +217,8 @@ const UI = {
       el.parentElement.classList.toggle('nomana', P.mp < SPELLS[id].mana);
     }
     for (const id of ['health_potion', 'mana_potion']) { const el = $('cd_' + id); if (el) el.style.height = (V.priv.pc > 0 ? V.priv.pc * 100 : 0) + '%'; }
+    const rc = (V.priv.rc > 0 ? clamp(V.priv.rc / RUNE_EXHAUST, 0, 1) * 100 : 0) + '%';
+    document.querySelectorAll('.rcd').forEach(el => el.style.height = rc);
   },
 
   // ---------------------------------------------------------- panels
@@ -223,14 +266,15 @@ const UI = {
   pSpells(C, lobby) {
     const gold = V.meta.gold;
     const ids = Object.keys(SPELLS).filter(id => spellAllowed(id, C.voc)).sort((a, b) => SPELLS[a].lvl - SPELLS[b].lvl);
-    return '<p class="hint">Spells are bought and upgraded with <b>party gold</b>. Each spell level: +15% power, −5% cooldown. Hotkeys 1-9 follow the order below.</p>' +
+    return '<p class="hint">Spells are bought and upgraded with <b>party gold</b> up to level ' + SPELL_MAX + '. Each level: +15% power; −5% cooldown per level up to level 10. ' +
+      'Hotkeys 1-9, 0, -, = follow the order below. <b>Right-click a friend</b> on the map (or click them in the party list) to make them your ally: support spells and healing runes go to them.</p>' +
       ids.map(id => {
         const s = SPELLS[id], lv = C.spells[id] || 0, rng2 = spellRange(id, C, Math.max(1, lv));
         let btn;
         if (!lv) btn = C.level < s.lvl ? '<button disabled>Needs level ' + s.lvl + '</button>' : '<button ' + (!lobby || gold < s.price ? 'disabled' : '') + ' data-a="learn" data-v="' + id + '">Learn · ' + s.price + 'g</button>';
         else if (lv >= SPELL_MAX) btn = '<button disabled>Max level</button>';
         else { const c = spellUpCost(id, lv); btn = '<button ' + (!lobby || gold < c ? 'disabled' : '') + ' data-a="upspell" data-v="' + id + '">Upgrade to ' + (lv + 1) + ' · ' + c + 'g</button>'; }
-        const eff = rng2 ? (s.kind.includes('eal') ? 'Heals ' : 'Damage ') + rng2[0] + '-' + rng2[1] : s.dur ? 'Duration ' + (s.dur + (Math.max(1, lv) - 1) * (s.durLv || 0)) + 's' : '';
+        const eff = rng2 ? (s.kind === 'shieldAlly' ? 'Absorbs ' : HEAL_KINDS.includes(s.kind) ? 'Heals ' : 'Damage ') + rng2[0] + '-' + rng2[1] : s.dur ? 'Duration ' + (s.dur + (Math.max(1, lv) - 1) * (s.durLv || 0)) + 's' : '';
         return '<div class="spell' + (lv ? ' known' : '') + '"><img src="' + SPELL_ICON[id] + '"><div class="sd"><b>' + s.name + '</b> ' + (lv ? '<span class="lv">Lv ' + lv + '/' + SPELL_MAX + '</span>' : '<span class="lv dim">not learned · req. level ' + s.lvl + '</span>') +
           '<div>' + s.desc + '</div><small>' + s.mana + ' mana · ' + spellCd(id, Math.max(1, lv)).toFixed(1) + 's cooldown' + (s.range ? ' · range ' + s.range : '') + (eff ? ' · ' + eff : '') + '</small></div>' + btn + '</div>';
       }).join('');
@@ -251,11 +295,18 @@ const UI = {
   },
   pShop(lobby) {
     const bag = V.meta.bag, gold = V.meta.gold;
-    let h = '<div class="cols"><div><h3>Buy <small>· party gold: ' + gold.toLocaleString() + '</small></h3><div class="shop">' +
-      shopList(V.meta).map(id => { const it = ITEMS[id]; return '<div class="srow">' + this.itemCell(id, 1, '') + '<span>' + it.name + '<br><small>' + itemDesc(it) + '</small></span><b>' + it.price + 'g</b>' +
-        '<button ' + (!lobby || gold < it.price ? 'disabled' : '') + ' data-a="buy" data-v="' + id + '">Buy</button>' +
-        (it.use ? '<button ' + (!lobby || gold < it.price * 10 ? 'disabled' : '') + ' data-a="buy" data-v="' + id + '" data-n="10">×10</button>' : '') + '</div>'; }).join('') + '</div></div>';
-    const ids = Object.keys(bag).sort((a, b) => ITEMS[b].value * bag[b] - ITEMS[a].value * bag[a]);
+    const C = myChar();
+    let h = '<div class="cols"><div><h3>Buy <small>· party gold: ' + gold.toLocaleString() + '</small></h3><p class="hint">Runes: any class can use one once it has the magic level. ' +
+      'Shift+1..9 uses them on the tile under the mouse; clicking one on the hotbar lets you aim. Each use is a 2s rune cooldown. Rune prices rise as you open new hunting grounds; runes can\'t be sold.</p><div class="shop">' +
+      shopList(V.meta).map(id => {
+        const it = ITEMS[id], price = itemPrice(id, V.meta), r = RUNES[id];
+        const can = !r || (C && runeAllowed(id, C.voc) && C.skills.ml >= r.ml && C.level >= r.lvl);
+        return '<div class="srow' + (can ? '' : ' dim') + '">' + this.itemCell(id, 1, '') + '<span>' + it.name + (bag[id] ? ' <small>(have ' + bag[id] + ')</small>' : '') + '<br><small>' + itemDesc(it) + '</small></span><b>' + price.toLocaleString() + 'g</b>' +
+          '<button ' + (!lobby || gold < price ? 'disabled' : '') + ' data-a="buy" data-v="' + id + '">Buy</button>' +
+          (it.use || r ? '<button ' + (!lobby || gold < price * 10 ? 'disabled' : '') + ' data-a="buy" data-v="' + id + '" data-n="10">×10</button>' : '') +
+          (r ? '<button ' + (!lobby || gold < price * 50 ? 'disabled' : '') + ' data-a="buy" data-v="' + id + '" data-n="50">×50</button>' : '') + '</div>';
+      }).join('') + '</div></div>';
+    const ids = Object.keys(bag).filter(id => ITEMS[id].value > 0).sort((a, b) => ITEMS[b].value * bag[b] - ITEMS[a].value * bag[a]);
     const junk = ids.filter(id => ITEMS[id].junk).reduce((s, id) => s + ITEMS[id].value * bag[id], 0);
     h += '<div><h3>Sell</h3><button ' + (!lobby || !junk ? 'disabled' : '') + ' data-a="sellJunk">Sell all creature products (' + junk + 'g)</button><div class="shop">' +
       ids.map(id => { const it = ITEMS[id]; return '<div class="srow">' + this.itemCell(id, bag[id], '') + '<span>' + it.name + ' <small>×' + bag[id] + '</small></span><b>' + it.value + 'g</b>' +
@@ -270,7 +321,7 @@ const UI = {
     ZONES.forEach((z, zi) => {
       const pr = M.prog[z.id];
       if (!pr) { h += '<div class="zone locked"><h3>' + z.name + ' <small>· levels ' + z.lvl + '</small></h3><p>Locked — clear ' + ZONES[zi - 1].name + ' to open it.</p></div>'; return; }
-      const on = zi === selZ;
+      const on = zi === selZ && !M.selQ;
       h += '<div class="zone' + (on ? ' sel' : '') + '"><h3>' + z.name + ' <small>· levels ' + z.lvl + ' · best wave ' + pr.best + '/' + WAVE_TPL.length + ' · cleared ' + pr.clears + '×</small></h3><p>' + z.desc + '</p><div class="tiers">';
       for (let t = 0; t <= pr.maxTier; t++) {
         const m = tierMul(t);
@@ -280,6 +331,15 @@ const UI = {
       if (on) h += '<ol class="waves">' + zoneWaves(zi).map((w, wi) => '<li>' + w.map(([t, c]) => (MONS[t].boss ? '<b class="boss">' + MONS[t].name + '</b>' : Math.max(1, Math.round(c * BAL.partyCount(n))) + '× ' + MONS[t].name)).join(', ') + ' <small class="dim">· ' + WAVE_TIME[wi] + 's</small></li>').join('') + '</ol>';
       h += '</div>';
     });
+    h += '<h3 class="qhead">Quests <small>· optional, hard, one-time rewards</small></h3>';
+    for (const id of QUEST_IDS) {
+      const q = QUESTS[id], st = (M.quests || {})[id] || { done: 0, tries: 0 }, open = !!M.prog[q.open], on = M.selQ === id;
+      const rew = q.reward.map(r => '<img class="ico16" src="' + ICON[r] + '" title="' + esc(ITEMS[r].name + ' — ' + itemDesc(ITEMS[r])) + '">').join('');
+      if (!open) { h += '<div class="zone locked"><h3>' + q.name + ' ' + rew + '</h3><p>Locked — opens with ' + ZONES[ZONE_IDX[q.open]].name + '.</p></div>'; continue; }
+      h += '<div class="zone quest' + (on ? ' sel' : '') + '"><h3>' + q.name + ' ' + rew + ' <small>· ' + (st.done ? '✔ completed ' + st.done + '× (repeat for gold)' : st.tries ? st.tries + ' attempts' : 'not attempted') + '</small></h3>' +
+        '<p>' + q.desc + '</p><p class="rule">⚠ ' + q.rule + '</p><div class="tiers"><button class="' + (on ? 'on' : '') + '" ' + (host ? 'data-a="quest" data-v="' + id + '"' : 'disabled') + '>' +
+        (on ? 'Selected — press Ready' : 'Select quest') + '</button> <small class="dim">' + Math.floor(q.limit / 60) + ' min limit · monsters like ' + ZONES[q.z].name + '</small></div></div>';
+    }
     if (run) h += '<div class="note">Run in progress: ' + ZONES[ZONE_IDX[run.zone]].name + ' tier ' + run.tier + ', ' + run.wave + ' waves cleared — the next hunt there resumes from wave ' + (run.wave + 1) + '.' + (host ? ' <button data-a="abandon">Abandon run</button>' : '') + '</div>';
     h += '<p class="hint">Clearing tier 0 of a hunting ground unlocks the next one and its gear in the shop. Clearing any tier unlocks the next tier (stronger monsters, more exp, gold and loot). Monsters attack the closest player first, then whoever hurts them most (knights can taunt with Challenge).</p>';
     return h;

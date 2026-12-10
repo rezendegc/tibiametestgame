@@ -35,3 +35,7 @@ Decisions, owner preferences and context that the code doesn't show. Add a dated
   - Timed waves, party-size scaling (4p baseline), a clearer arena border.
   - Bot simulator, rebalance to polynomial costs, save migration v1→v2.
 - 2026-12-10: AI-first docs (CLAUDE.md, docs/), plus tools/build.ps1 and tools/serve.ps1.
+- 2026-12-10: v3, long-term content. The owner asked for runes that aren't broken, right-click ally targeting for ally spells, enough content that it's "not a 1-hour game", and hard optional quests "like katana, demon helmet, annihilator" with different mechanics.
+  - 10 hunting grounds (about 8h for 4 players), gear tiers to 10, spell levels to 20, 12 late spells.
+  - 12 runes (shared 2s cooldown, scale per opened zone), magic wall and fire fields.
+  - 4 quests with unique rewards. The generic Tibia item names (Katana, Demon Helmet, Annihilator, Magic Plate Armor) were requested by the owner; quest monsters and bosses use original names.

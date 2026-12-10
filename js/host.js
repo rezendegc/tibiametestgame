@@ -7,7 +7,7 @@
 const newProg = () => ({ maxTier: 0, clears: 0, best: 0 });
 function newSave(code) {
   return { v: 2, code, chars: {}, bag: { health_potion: 8, mana_potion: 8 }, gold: 150,
-    prog: { rook: newProg() }, run: null, created: Date.now(), updated: Date.now() };
+    prog: { rook: newProg() }, quests: {}, run: null, created: Date.now(), updated: Date.now() };
 }
 function newChar(name) {
   return { name, voc: null, level: 1, exp: 0, totalExp: 0, skills: { sword: 10, axe: 10, club: 10, dist: 10, shield: 10, ml: 0 },
@@ -27,16 +27,22 @@ function migrateSave(sv) {
     if (sv.prog.rook.maxTier > 0 && !sv.prog.sewers) sv.prog.sewers = newProg();
     sv.run = null; sv.v = 2;
   }
+  if (!sv.quests) sv.quests = {}; // added with quests; additive, no version bump needed
   for (const c of Object.values(sv.chars)) for (const id in c.spells) if (!SPELLS[id]) delete c.spells[id];
   return sv;
 }
 const unlockedZones = sv => ZONES.filter(z => sv.prog[z.id]).length;
-// The shop sells gear up to the highest unlocked zone's tier (it shows that tier and the one below).
+const questOpen = (sv, id) => !!sv.prog[QUESTS[id].open];
+// The shop sells gear up to the highest unlocked zone's tier (it shows that tier and the one below), plus runes.
 function shopList(sv) {
-  const top = Math.min(5, unlockedZones(sv) - 1), out = ['health_potion', 'mana_potion'];
+  const top = Math.min(GEAR_TIERS - 2, unlockedZones(sv) - 1), out = ['health_potion', 'mana_potion'];
+  for (const id in RUNES) out.push(id);
   for (const fam in GEAR) for (let t = Math.max(0, top - 1); t <= top; t++) out.push(fam + t);
   return out;
 }
+const runePrice = (id, sv) => Math.round(RUNES[id].price * Math.pow(BAL.runePrice, unlockedZones(sv) - 1));
+const itemPrice = (id, sv) => ITEMS[id].rune ? runePrice(id, sv) : ITEMS[id].price;
+const WALL_OCC = { wall: true };
 const DIRN = (dx, dy) => dx > 0 ? 'e' : dx < 0 ? 'w' : dy < 0 ? 'n' : 's';
 const MON_CAP = 70;
 
@@ -46,7 +52,8 @@ const Host = {
   init(save) {
     this.save = migrateSave(save);
     this.S = { phase: 'lobby', map: 'temple', time: 0, players: new Map(), monsters: [], nextMid: 1, occ: new Map(),
-      wave: 0, waveState: 'break', timer: 0, waveMax: 1, queue: [], spawnT: 0, zone: 0, tier: 0, selZone: 0, selTier: 0, counting: false, startT: 0, fx: [], runStats: null };
+      wave: 0, waveState: 'break', timer: 0, waveMax: 1, queue: [], spawnT: 0, zone: 0, tier: 0, selZone: 0, selTier: 0, counting: false, startT: 0, fx: [], runStats: null,
+      fields: [], selQuest: null, quest: null, q: null };
     this.S.selZone = unlockedZones(this.save) - 1;
     if (!this.headless) {
       addEventListener('beforeunload', () => this.doSave());
@@ -98,7 +105,7 @@ const Host = {
     let C = this.save.chars[name];
     if (!C) { C = newChar(name); this.save.chars[name] = C; }
     const P = { id: pid, name, char: C, x: 0, y: 0, dir: 's', inDir: [0, 0], stepT: 0, target: null, hp: 1, mp: 0, dead: false,
-      atkCd: 0, cds: {}, buffs: {}, regT: 1, potCd: 0, ready: false, st: null, poison: null };
+      atkCd: 0, cds: {}, buffs: {}, regT: 1, potCd: 0, ready: false, st: null, poison: null, ally: null, runeCd: 0, shield: null, hot: null, reviveAt: 0 };
     this.refresh(P); P.hp = P.st.maxHp; P.mp = P.st.maxMp;
     this.S.players.set(pid, P);
     this.rebuildOcc(); this.place(P);
@@ -116,6 +123,7 @@ const Host = {
     const o = this.S.occ, W = this.map().W; o.clear();
     for (const P of this.S.players.values()) if (!P.dead) o.set(P.y * W + P.x, P);
     for (const M of this.S.monsters) o.set(M.y * W + M.x, M);
+    for (const f of this.S.fields) if (f.k === 'w') o.set(f.y * W + f.x, WALL_OCC); // magic walls block like creatures do
   },
   free(x, y) { const m = this.map(); return x >= 0 && y >= 0 && x < m.W && y < m.H && m.walk[y * m.W + x] && !this.S.occ.has(y * m.W + x); },
   place(c, ox, oy) {
@@ -148,7 +156,11 @@ const Host = {
     const S = this.S; S.time += dt;
     this.rebuildOcc();
     for (const P of S.players.values()) this.updatePlayer(P, dt);
-    if (S.phase === 'hunt') { this.updateWave(dt); for (const M of S.monsters.slice()) if (M.hp > 0) this.updateMonster(M, dt); }
+    if (S.phase === 'hunt') {
+      if (S.quest) this.updateQuest(dt); else this.updateWave(dt);
+      this.updateFields();
+      for (const M of S.monsters.slice()) if (M.hp > 0) this.updateMonster(M, dt);
+    }
     else if (S.phase === 'lobby') this.updateLobby(dt);
     else if (S.phase === 'summary') { S.timer -= dt; if (S.timer <= 0) this.toLobby(); }
     if (this.headless) return;
@@ -165,7 +177,8 @@ const Host = {
   updatePlayer(P, dt) {
     const S = this.S;
     for (const k in P.cds) { P.cds[k] -= dt; if (P.cds[k] <= 0) delete P.cds[k]; }
-    P.potCd -= dt;
+    P.potCd -= dt; P.runeCd -= dt;
+    if (P.dead && P.reviveAt && S.time >= P.reviveAt) this.revive(P, 0.5);
     if (P.dead || !P.char.voc) return;
     P.regT -= dt;
     if (P.regT <= 0) {
@@ -173,6 +186,7 @@ const Host = {
       if (S.phase !== 'hunt') { P.hp = Math.min(P.st.maxHp, P.hp + P.st.maxHp * 0.15); P.mp = Math.min(P.st.maxMp, P.mp + P.st.maxMp * 0.15); P.poison = null; }
       else {
         P.hp = Math.min(P.st.maxHp, P.hp + P.st.hpR); P.mp = Math.min(P.st.maxMp, P.mp + P.st.mpR);
+        if (P.hot) { if (P.hot.until <= S.time) P.hot = null; else this.healPlayer(P, P.hot.per); }
         if (P.poison) {
           if (P.poison.until <= S.time) P.poison = null;
           else { const d = P.poison.dmg; P.hp -= d; this.fx({ k: 'num', x: P.x, y: P.y, v: d, c: '#60e030' }); if (P.hp <= 0) return this.killPlayer(P); }
@@ -188,7 +202,8 @@ const Host = {
       else if (P.atkCd <= 0 && S.phase === 'hunt') {
         const w = P.st.weapon;
         if (cheb(P, M) <= weaponRange(w)) {
-          P.atkCd = ATK_SPEED;
+          P.atkCd = ATK_SPEED * ((w && w.aspd) || 1);
+          if (MONS[M.type].immuneAuto) { this.fx({ k: 'num', x: M.x, y: M.y, v: 'immune', c: '#a0a0b0', up: 1 }); return; }
           const [a, b] = autoDmgRange(P.char);
           const raw = ri(a, b);
           if (w && (w.kind === 'dist' || w.kind === 'wand')) this.fx({ k: 'proj', x1: P.x, y1: P.y, x2: M.x, y2: M.y, c: w.kind === 'wand' ? w.color : '#e0e0d0', s: w.kind === 'wand' ? 5 : 3 });
@@ -214,6 +229,8 @@ const Host = {
   // if the timer runs out the next wave pours in on top of whatever is still alive.
   startHunt() {
     const S = this.S, sv = this.save;
+    if (S.selQuest && QUESTS[S.selQuest] && questOpen(sv, S.selQuest)) return this.startQuest(S.selQuest);
+    S.quest = null; S.fields = [];
     S.zone = clamp(S.selZone | 0, 0, unlockedZones(sv) - 1);
     const zone = ZONES[S.zone], pr = sv.prog[zone.id];
     S.tier = clamp(S.selTier | 0, 0, pr.maxTier);
@@ -246,7 +263,7 @@ const Host = {
     this.save.run.wave = S.wave - 1;
     // fallen friends return at the start of every wave
     let rev = 0;
-    for (const P of S.players.values()) if (P.dead) { P.dead = false; P.poison = null; P.hp = P.st.maxHp * 0.5; P.mp = P.st.maxMp * 0.5; this.rebuildOcc(); this.place(P); rev++; }
+    for (const P of S.players.values()) if (P.dead) { this.revive(P, 0.5); rev++; }
     const boss = S.queue.some(t => MONS[t].boss);
     this.fx({ k: 'ban', s: 'Wave ' + S.wave + ' / ' + total, sub: boss ? 'A mighty foe approaches!' : (rev ? 'Fallen friends rejoin the fight' : S.waveMax + 's on the clock') });
     this.markMeta();
@@ -279,7 +296,12 @@ const Host = {
     }
     if (S.players.size && !this.alivePlayers().length) this.endRun(false);
   },
-  spawn(type, at) {
+  revive(P, frac) {
+    P.dead = false; P.reviveAt = 0; P.poison = null; P.hp = P.st.maxHp * frac; P.mp = P.st.maxMp * frac;
+    this.rebuildOcc(); this.place(P);
+  },
+  // at: spawn near this point instead of a gate. Summoned monsters (default when `at` is given) give 30% exp and no loot.
+  spawn(type, at, summoned = !!at) {
     const S = this.S, m = this.map();
     let x, y;
     if (at) { const o = {}; this.rebuildOcc(); if (!this.place(o, at.x, at.y)) return false; S.occ.delete(o.y * m.W + o.x); x = o.x; y = o.y; }
@@ -291,7 +313,7 @@ const Host = {
     const d = MONS[type], tm = tierMul(S.tier), n = Math.max(1, S.players.size);
     const hp = Math.round(d.hp * tm.hp * (d.boss ? BAL.bossHp(n) : 1));
     const M = { id: S.nextMid++, type, x, y, hp, mhp: hp, dir: 's', stepT: 0.4, atkCd: 1, spCd: (d.aoe ? d.aoe.cd * 0.6 : 3), sumCd: d.summon ? d.summon.cd * 0.5 : 0, healCd: 2, rCd: 1,
-      threat: {}, target: null, slowUntil: 0, dm: tm.dmg, summoned: !!at };
+      threat: {}, target: null, slowUntil: 0, paraUntil: 0, burnT: 0, dm: tm.dmg, summoned };
     S.monsters.push(M); S.occ.set(y * m.W + x, M);
     if (d.boss) this.log(d.name + ' has appeared!', '#ff6060');
     return true;
@@ -316,12 +338,120 @@ const Host = {
     this.hook('end', win, S.zone, S.tier, S.wave, rs, S.time - (rs.t0 || 0));
     this.markMeta(); this.doSave();
   },
-  toLobby() {
-    const S = this.S;
-    S.phase = 'lobby'; S.map = 'temple'; S.monsters = []; S.queue = []; S.counting = false;
+  // ---------------------------------------------------------- quests (rules in QUESTS, data.js)
+  startQuest(id) {
+    const S = this.S, sv = this.save, q = QUESTS[id], m = MAPS[q.map], n = Math.max(1, S.players.size);
+    S.quest = id; S.zone = q.z; S.tier = 0; S.map = q.map; S.phase = 'hunt';
+    S.monsters = []; S.queue = []; S.fields = []; S.wave = 0; S.waveState = 'fight'; S.timer = S.waveMax = q.limit;
+    S.runStats = { exp: 0, gold: 0, items: 0, startWave: 0, kills: 0, t0: S.time };
+    S.q = { t: 0, spawnT: 3, charge: 0, boss: false, prog: 0, held: false, alt: 0 };
     S.occ.clear();
     for (const P of S.players.values()) {
-      P.dead = false; P.target = null; P.ready = false; P.poison = null; P.hp = P.st.maxHp; P.mp = P.st.maxMp; P.buffs = {}; P.inDir = [0, 0]; this.place(P);
+      P.dead = false; P.reviveAt = 0; P.target = null; P.ready = false; P.poison = null; P.shield = null; P.hot = null;
+      P.hp = P.st.maxHp; P.mp = P.st.maxMp; P.inDir = [0, 0]; this.place(P);
+    }
+    const st = sv.quests[id] || (sv.quests[id] = { done: 0, tries: 0 }); st.tries++;
+    const boost = M => { M.mhp = M.hp = Math.round(M.mhp * BAL.bossHp(n)); };
+    if (id === 'sentinels') for (const [x, y] of m.mspots) { this.spawn('sentinel', { x, y }, false); boost(S.monsters[S.monsters.length - 1]); }
+    if (id === 'annihilation') {
+      const demons = Math.max(2, Math.round(6 * BAL.partyCount(n))), flames = Math.max(1, Math.round(2 * BAL.partyCount(n)));
+      m.mspots.slice(0, demons + flames).forEach(([x, y], i) => this.spawn(i < demons ? 'chamber_demon' : 'chamber_flame', { x, y }, false));
+    }
+    if (id === 'vault') S.q.altars = m.altars.slice(0, clamp(n, 1, 4));
+    this.fx({ k: 'ban', s: q.name, sub: q.rule });
+    this.log('Quest rule: ' + q.rule, '#ffb040');
+    this.markMeta(); this.doSave();
+    this.hook('start', -1, 0);
+  },
+  updateQuest(dt) {
+    const S = this.S, Q = S.q, n = Math.max(1, S.players.size), pc = BAL.partyCount(n);
+    Q.t += dt; S.timer -= dt; Q.spawnT -= dt;
+    const trickle = (types, gap, cap) => {
+      if (Q.spawnT > 0 || S.monsters.length >= cap) return;
+      Q.spawnT = this.spawn(types[Q.alt++ % types.length], null, false) ? gap / pc : 0.3;
+    };
+    switch (S.quest) {
+      case 'ronin': {
+        trickle(['ronin'], 2.6, 30);
+        if (!Q.boss && Q.t >= 20) { Q.boss = true; this.spawn('ronin_master', null, false); this.fx({ k: 'ban', s: 'The Ronin Master enters!', sub: 'Defeat him to claim the Katana' }); }
+        const boss = S.monsters.find(m => m.type === 'ronin_master');
+        if (Q.boss && !boss) return this.endQuest(true);
+        Q.prog = boss ? Math.round(100 * (1 - boss.hp / boss.mhp)) : 0;
+        break;
+      }
+      case 'sentinels': {
+        trickle(['stone_guard'], 5, 24);
+        const sens = S.monsters.filter(m => m.type === 'sentinel');
+        for (const s of sens) if (s.dormant && s.dormant <= S.time) {
+          s.dormant = 0; s.hp = s.mhp; this.fx({ k: 'say', mid: s.id, s: 'The sentinel rebuilds itself!', c: '#a0c8ff' });
+        }
+        Q.prog = sens.filter(s => s.dormant).length;
+        if (sens.length && sens.every(s => s.dormant)) {
+          const P = this.alivePlayers()[0];
+          for (const s of sens) { s.dormant = 0; this.killMon(s, P); }
+          return this.endQuest(true);
+        }
+        break;
+      }
+      case 'vault': {
+        trickle(['vault_imp', 'vault_fiend', 'vault_fiend'], 2.4, 30);
+        const alive = this.alivePlayers();
+        Q.held = Q.altars.every(([x, y]) => alive.some(p => p.x === x && p.y === y));
+        Q.charge = clamp(Q.charge + (Q.held ? dt / 40 : -dt / 80), 0, 1);
+        Q.prog = Math.floor(Q.charge * 100);
+        if (Q.charge >= 1) return this.endQuest(true);
+        break;
+      }
+      case 'annihilation':
+        Q.prog = S.monsters.length;
+        if (!S.monsters.length) return this.endQuest(true);
+        break;
+    }
+    if (S.timer <= 0) { this.log("Time's up — the quest failed.", '#ff9060'); return this.endQuest(false); }
+    if (S.players.size && !this.alivePlayers().length) this.endQuest(false);
+  },
+  endQuest(win) {
+    const S = this.S, sv = this.save, q = QUESTS[S.quest], st = sv.quests[S.quest], rs = S.runStats;
+    if (S.phase !== 'hunt') return;
+    if (win) {
+      st.done++;
+      if (st.done === 1) {
+        for (const id of q.reward) { this.bagAdd(id); rs.items++; }
+        const names = q.reward.map(id => ITEMS[id].name).join(', ');
+        this.fx({ k: 'ban', s: 'QUEST COMPLETE!', sub: 'Reward: ' + names });
+        this.log(q.name + ' complete! The reward is in the party bag: ' + names + '.', '#ffb040');
+      } else {
+        const g = Math.round(zoneBase(q.z).gold * 150); sv.gold += g; rs.gold += g;
+        this.fx({ k: 'ban', s: 'QUEST COMPLETE!', sub: '+' + g + ' gold (the reward was claimed before)' });
+      }
+    } else this.fx({ k: 'ban', s: 'QUEST FAILED', sub: 'Train up and try again. You keep the exp.' });
+    this.log('Quest summary: +' + rs.exp + ' exp each, +' + rs.gold + ' gold.', '#ffe080');
+    S.phase = 'summary'; S.timer = 6;
+    this.hook('quest', S.quest, win, S.time - rs.t0);
+    this.markMeta(); this.doSave();
+  },
+  // ---------------------------------------------------------- rune fields & magic walls
+  updateFields() {
+    const S = this.S; if (!S.fields.length) return;
+    const n0 = S.fields.length;
+    S.fields = S.fields.filter(f => f.until > S.time);
+    if (S.fields.length !== n0) this.rebuildOcc();
+    for (const f of S.fields) {
+      if (f.k !== 'f') continue;
+      const M = S.monsters.find(m => m.hp > 0 && m.x === f.x && m.y === f.y);
+      if (!M || M.burnT > S.time) continue;
+      M.burnT = S.time + 1;
+      const P = S.players.get(f.owner) || this.alivePlayers()[0];
+      if (P) this.hitMon(M, ri(f.dmg[0], f.dmg[1]), P, { phys: false, c: '#ff8020', rune: true });
+    }
+  },
+  toLobby() {
+    const S = this.S;
+    S.phase = 'lobby'; S.map = 'temple'; S.monsters = []; S.queue = []; S.counting = false; S.fields = []; S.quest = null; S.q = null;
+    S.occ.clear();
+    for (const P of S.players.values()) {
+      P.dead = false; P.target = null; P.ready = false; P.poison = null; P.hp = P.st.maxHp; P.mp = P.st.maxMp; P.buffs = {}; P.inDir = [0, 0];
+      P.shield = null; P.hot = null; P.reviveAt = 0; this.place(P);
     }
     this.markMeta();
   },
@@ -332,7 +462,7 @@ const Host = {
     M.atkCd -= dt; M.stepT -= dt; M.spCd -= dt; M.sumCd -= dt; M.healCd -= dt; M.rCd -= dt;
     // --- support: shamans & witches heal the most wounded ally in range
     if (d.heal && M.healCd <= 0) {
-      const hurt = S.monsters.filter(o => o.hp < o.mhp * 0.8 && cheb(o, M) <= d.heal.r).sort((a, b) => a.hp / a.mhp - b.hp / b.mhp)[0];
+      const hurt = S.monsters.filter(o => o.hp > 0 && o.hp < o.mhp * 0.8 && cheb(o, M) <= d.heal.r).sort((a, b) => a.hp / a.mhp - b.hp / b.mhp)[0];
       if (hurt) {
         M.healCd = d.heal.cd; const a = Math.min(hurt.mhp - hurt.hp, Math.round(d.heal.amt * tierMul(S.tier).hp));
         hurt.hp += a; this.fx({ k: 'area', x: hurt.x, y: hurt.y, r: 0, c: '#60ff60' }); this.fx({ k: 'num', x: hurt.x, y: hurt.y, v: '+' + a, c: '#60ff60' });
@@ -391,7 +521,7 @@ const Host = {
     if (M.stepT <= 0) {
       const range = d.ranged ? Math.min(3, d.ranged.r) : 1;
       if (dist > range) {
-        const spd = d.spd * (M.slowUntil > S.time ? 0.55 : 1), m = this.map();
+        const spd = this.monSpeed(M), m = this.map();
         const blocked = new Set(S.occ.keys());
         let step = bfsStep(m, blocked, M.x, M.y, (x, y) => Math.max(Math.abs(x - tgt.x), Math.abs(y - tgt.y)) <= range);
         if (!step) { // path blocked by creatures: greedy fallback
@@ -406,17 +536,27 @@ const Host = {
       }
     }
   },
+  monSpeed(M) { const S = this.S; return MONS[M.type].spd * (M.paraUntil > S.time ? 0.3 : M.slowUntil > S.time ? 0.55 : 1); },
   hitMon(M, raw, P, o = {}) {
     const d = MONS[M.type];
     if (M.hp <= 0) return;
+    if (P.buffs.power > this.S.time) raw *= 1.25;
     let dmg = Math.round(raw - (o.phys ? ri(0, d.arm) : ri(0, d.arm) * 0.3));
     if (dmg <= 0) { this.fx({ k: 'puff', x: M.x, y: M.y }); M.threat[P.id] = (M.threat[P.id] || 0) + 1; return; }
     dmg = Math.min(dmg, M.hp);
     M.hp -= dmg;
     M.threat[P.id] = (M.threat[P.id] || 0) + dmg + 1;
-    if (this.S.runStats) this.S.runStats.dmg = (this.S.runStats.dmg || 0) + dmg;
+    const rs = this.S.runStats;
+    if (rs) { rs.dmg = (rs.dmg || 0) + dmg; if (o.rune) rs.runeDmg = (rs.runeDmg || 0) + dmg; }
     this.fx({ k: 'num', x: M.x, y: M.y, v: dmg, c: o.c || '#ff3030' }); // red numbers also draw blood on the client
-    if (M.hp <= 0) this.killMon(M, P);
+    if (M.hp > 0) return;
+    if (d.immuneAuto && this.S.quest === 'sentinels') { // broken, not dead: see updateQuest
+      M.dormant = this.S.time + 10; M.target = null;
+      for (const q of this.S.players.values()) if (q.target === M.id) q.target = null;
+      this.fx({ k: 'say', mid: M.id, s: '*crack*', c: '#a0c8ff' });
+      return;
+    }
+    this.killMon(M, P);
   },
   killMon(M, killer) {
     const S = this.S, sv = this.save, d = MONS[M.type], tm = tierMul(S.tier);
@@ -429,7 +569,10 @@ const Host = {
     if (killer) killer.char.kills++;
     this.fx({ k: 'num', x: M.x, y: M.y, v: '+' + exp + ' exp', c: '#ffffff', up: 1 });
     if (S.runStats) { S.runStats.exp += exp; S.runStats.kills++; }
-    if (M.summoned) return this.markMeta();
+    if (M.summoned || S.quest) { // quests pay exp and gold only; their reward is the quest item
+      if (S.quest && !M.summoned) { const g = Math.round(ri(d.gold[0], d.gold[1]) * tm.gold); sv.gold += g; if (S.runStats) S.runStats.gold += g; }
+      return this.markMeta();
+    }
     // loot (auto-collected into the shared bag)
     const parts = [], add = (id, n = 1) => { this.bagAdd(id, n); parts.push((n > 1 ? n + ' ' : '') + ITEMS[id].name); if (S.runStats) S.runStats.items += n; };
     const gold = Math.round(ri(d.gold[0], d.gold[1]) * tm.gold);
@@ -462,6 +605,14 @@ const Host = {
       if (src.target == null) src.target = P.id;
     }
     if (d <= 0) { this.fx({ k: 'puff', x: P.x, y: P.y }); return 0; }
+    if (P.shield) { // Holy Aegis absorbs first
+      if (P.shield.until <= this.S.time) P.shield = null;
+      else {
+        const a = Math.min(P.shield.amt, d); P.shield.amt -= a; d -= a; if (P.shield.amt <= 0) P.shield = null;
+        this.fx({ k: 'num', x: P.x, y: P.y, v: a, c: '#fff0a0' });
+        if (d <= 0) return 0;
+      }
+    }
     if (P.buffs.ward > this.S.time && P.mp > 0) {
       const a = Math.min(Math.floor(P.mp), d); P.mp -= a; d -= a;
       this.fx({ k: 'num', x: P.x, y: P.y, v: a, c: '#4060ff' });
@@ -486,7 +637,10 @@ const Host = {
     for (const M of S.monsters) { delete M.threat[P.id]; if (M.target === P.id) M.target = null; }
     this.fx({ k: 'pdie', x: P.x, y: P.y });
     if (S.runStats) S.runStats.deaths = (S.runStats.deaths || 0) + 1;
-    this.log(P.name + ' has fallen! They return when the next wave starts.', '#ff6060');
+    P.shield = null; P.hot = null;
+    if (S.quest === 'vault') { P.reviveAt = S.time + 15; this.log(P.name + ' has fallen! They return in 15 seconds.', '#ff6060'); }
+    else if (S.quest) this.log(P.name + ' has fallen and is out of this quest.', '#ff6060');
+    else this.log(P.name + ' has fallen! They return when the next wave starts.', '#ff6060');
   },
   healPlayer(P, amt, cure) {
     if (P.dead) return;
@@ -504,11 +658,18 @@ const Host = {
     if (P.mp < sp.mana) return this.tell(P, 'You do not have enough mana.', '#ff9090');
     const offensive = ['target', 'chain', 'aoeTarget', 'aoeSelf', 'taunt'].includes(sp.kind);
     if (offensive && S.phase !== 'hunt') return this.tell(P, 'Save it for the hunt!', '#c0c0c0');
-    let M = null;
+    if (HEAL_KINDS.includes(sp.kind) && this.noHeal()) return this.tell(P, 'Healing is sealed in this trial!', '#ff9090');
+    let M = null, A = null;
     if (['target', 'chain', 'aoeTarget'].includes(sp.kind)) {
       M = this.mon(P.target);
       if (!M) return this.tell(P, 'Select a target first (click a monster or press Space).', '#ff9090');
       if (cheb(P, M) > sp.range) return this.tell(P, 'Your target is too far away.', '#ff9090');
+    }
+    if (ALLY_KINDS.includes(sp.kind)) {
+      // the ally picked with right-click; without one, the most wounded friend in range (empower/guardian: yourself if nobody is hurt)
+      const a = this.allyOf(P);
+      if (a && cheb(a, P) > sp.range) return this.tell(P, a.name + ' is too far away (range ' + sp.range + ').', '#ff9090');
+      A = a || this.mostWounded(P, sp.range, sp.kind === 'allyBuff' && sp.buff === 'power');
     }
     P.mp -= sp.mana; P.cds[id] = spellCd(id, lv);
     const [lo, hi] = spellRange(id, C, lv) || [0, 0];
@@ -517,16 +678,18 @@ const Host = {
     const cellsAround = (cx, cy, r) => S.monsters.filter(m => Math.max(Math.abs(m.x - cx), Math.abs(m.y - cy)) <= r);
     switch (sp.kind) {
       case 'heal': this.healPlayer(P, roll(), true); this.fx({ k: 'area', x: P.x, y: P.y, r: 0, c: sp.color }); break;
-      case 'healAlly': {
-        let best = P, br = P.hp / P.st.maxHp;
-        for (const q of this.alivePlayers()) { const r = q.hp / q.st.maxHp; if (cheb(q, P) <= sp.range && r < br) { br = r; best = q; } }
-        this.healPlayer(best, roll(), id === 'soothe'); this.fx({ k: 'area', x: best.x, y: best.y, r: 0, c: sp.color });
-        if (best !== P) this.fx({ k: 'proj', x1: P.x, y1: P.y, x2: best.x, y2: best.y, c: sp.color, s: 5 });
+      case 'healAlly': case 'allyBuff': case 'shieldAlly': case 'hotAlly': {
+        if (sp.kind === 'healAlly') this.healPlayer(A, roll(), id === 'soothe');
+        else if (sp.kind === 'allyBuff') A.buffs[sp.buff] = S.time + sp.dur + (lv - 1) * (sp.durLv || 0);
+        else if (sp.kind === 'shieldAlly') { A.shield = { amt: roll(), until: S.time + 8 }; this.fx({ k: 'num', x: A.x, y: A.y, v: 'shield ' + A.shield.amt, c: sp.color, up: 1 }); }
+        else A.hot = { per: Math.max(1, Math.round(roll() / 6)), until: S.time + 6.5 };
+        this.fx({ k: 'area', x: A.x, y: A.y, r: 0, c: sp.color });
+        if (A !== P) this.fx({ k: 'proj', x1: P.x, y1: P.y, x2: A.x, y2: A.y, c: sp.color, s: 5 });
         break;
       }
       case 'massHeal':
         this.fx({ k: 'area', x: P.x, y: P.y, r: sp.r, c: sp.color });
-        for (const q of this.alivePlayers()) if (cheb(q, P) <= sp.r) this.healPlayer(q, roll());
+        for (const q of this.alivePlayers()) if (cheb(q, P) <= sp.r) this.healPlayer(q, roll(), sp.cure);
         break;
       case 'target':
         if (sp.range > 1) this.fx({ k: 'proj', x1: P.x, y1: P.y, x2: M.x, y2: M.y, c: sp.color, s: 7 });
@@ -568,9 +731,93 @@ const Host = {
         break;
     }
   },
+  noHeal() { return this.S.phase === 'hunt' && this.S.quest === 'ronin'; },
+  allyOf(P) { const a = this.S.players.get(P.ally); return a && !a.dead && a.char.voc ? a : null; },
+  mostWounded(P, range, selfOnly) {
+    if (selfOnly) return P;
+    let best = P, br = P.hp / P.st.maxHp;
+    for (const q of this.alivePlayers()) { const r = q.hp / q.st.maxHp; if (cheb(q, P) <= range && r < br) { br = r; best = q; } }
+    return best;
+  },
+  // x, y: the tile the player aimed at (optional). Fallbacks: the current target's tile, or the tile in front (walls).
+  useRune(P, id, x, y) {
+    const S = this.S, C = P.char, r = RUNES[id], m = this.map();
+    if (!r || P.dead || !C.voc || P.runeCd > 0) return;
+    if (S.phase !== 'hunt') return this.tell(P, 'Runes only work on a hunt.', '#c0c0c0');
+    if (!runeAllowed(id, C.voc)) return this.tell(P, r.name + ' is for ' + r.vocs.map(v => VOCS[v].name).join('/') + 's only.', '#ff9090');
+    if (C.skills.ml < r.ml || C.level < r.lvl) return this.tell(P, 'You need magic level ' + r.ml + (r.lvl > 1 ? ' and level ' + r.lvl : '') + ' to use ' + r.name + '.', '#ff9090');
+    if (r.kind === 'heal' && this.noHeal()) return this.tell(P, 'Healing is sealed in this trial!', '#ff9090');
+    if (!this.save.bag[id]) return this.tell(P, 'The party has no ' + r.name + 's left. Buy more in the shop.', '#ff9090');
+    if (r.mana && P.mp < r.mana) return this.tell(P, 'You do not have enough mana.', '#ff9090');
+    const aimed = Number.isInteger(x) && Number.isInteger(y) && x >= 0 && y >= 0 && x < m.W && y < m.H && Math.max(Math.abs(x - P.x), Math.abs(y - P.y)) <= RUNE_RANGE;
+    const tgt = this.mon(P.target), tgtOk = tgt && tgt.hp > 0 && cheb(tgt, P) <= RUNE_RANGE;
+    let M = null, A = null, tx = 0, ty = 0;
+    if (r.kind === 'heal') {
+      A = this.allyOf(P) || P;
+      if (cheb(A, P) > RUNE_RANGE) return this.tell(P, A.name + ' is too far away.', '#ff9090');
+    } else if (r.kind === 'target' || r.kind === 'para') {
+      M = (aimed && S.monsters.find(o => o.hp > 0 && o.x === x && o.y === y)) || (tgtOk ? tgt : null);
+      if (!M) return this.tell(P, 'Aim the rune at a monster (or target one first).', '#ff9090');
+    } else {
+      if (aimed) { tx = x; ty = y; }
+      else if (tgtOk) { tx = tgt.x; ty = tgt.y; }
+      else if (r.kind === 'wall') { const d = { n: [0, -1], s: [0, 1], e: [1, 0], w: [-1, 0] }[P.dir]; tx = P.x + d[0]; ty = P.y + d[1]; }
+      else return this.tell(P, 'Aim the rune at a tile (or target a monster first).', '#ff9090');
+      if (r.kind === 'wall') {
+        const i = ty * m.W + tx;
+        if (tx < 0 || ty < 0 || tx >= m.W || ty >= m.H || !m.walk[i] || S.occ.has(i) || m.gates.some(([gx, gy]) => gx === tx && gy === ty))
+          return this.tell(P, 'There is not enough room for a wall there.', '#ff9090');
+      }
+    }
+    this.bagTake(id); P.runeCd = RUNE_EXHAUST; if (r.mana) P.mp -= r.mana;
+    const [lo, hi] = runeRange(id, C, unlockedZones(this.save) - 1) || [0, 0], roll = () => ri(lo, hi);
+    switch (r.kind) {
+      case 'heal':
+        this.healPlayer(A, roll()); this.fx({ k: 'area', x: A.x, y: A.y, r: 0, c: r.color });
+        if (A !== P) this.fx({ k: 'proj', x1: P.x, y1: P.y, x2: A.x, y2: A.y, c: r.color, s: 5 });
+        break;
+      case 'target':
+        this.fx({ k: 'proj', x1: P.x, y1: P.y, x2: M.x, y2: M.y, c: r.color, s: 6 }); this.fx({ k: 'area', x: M.x, y: M.y, r: 0, c: r.color });
+        this.hitMon(M, roll(), P, { phys: false, c: r.color, rune: true });
+        break;
+      case 'para': {
+        M.paraUntil = S.time + (MONS[M.type].boss ? 2 : r.dur);
+        this.fx({ k: 'proj', x1: P.x, y1: P.y, x2: M.x, y2: M.y, c: r.color, s: 6 }); this.fx({ k: 'area', x: M.x, y: M.y, r: 0, c: r.color });
+        M.threat[P.id] = (M.threat[P.id] || 0) + 20;
+        break;
+      }
+      case 'area':
+        this.fx({ k: 'proj', x1: P.x, y1: P.y, x2: tx, y2: ty, c: r.color, s: 5 });
+        this.fx({ k: 'area', x: tx, y: ty, r: r.r, c: r.color, cross: r.cross ? 1 : 0 });
+        for (const o of S.monsters.slice()) {
+          const dx = Math.abs(o.x - tx), dy = Math.abs(o.y - ty);
+          if (Math.max(dx, dy) > r.r || (r.cross && dx && dy)) continue;
+          if (r.slow) o.slowUntil = S.time + r.slow;
+          this.hitMon(o, roll(), P, { phys: r.phys, c: r.phys ? '#ff3030' : r.color, rune: true });
+        }
+        break;
+      case 'field':
+        this.fx({ k: 'proj', x1: P.x, y1: P.y, x2: tx, y2: ty, c: r.color, s: 5 });
+        for (let dy = -r.r; dy <= r.r; dy++) for (let dx = -r.r; dx <= r.r; dx++) {
+          const fx = tx + dx, fy = ty + dy, i = fy * m.W + fx;
+          if (fx < 0 || fy < 0 || fx >= m.W || fy >= m.H || !m.walk[i] || S.occ.get(i) === WALL_OCC) continue;
+          S.fields = S.fields.filter(f => f.x !== fx || f.y !== fy);
+          S.fields.push({ x: fx, y: fy, k: 'f', until: S.time + r.dur, dmg: [lo, hi], owner: P.id });
+        }
+        if (S.fields.length > 90) S.fields.splice(0, S.fields.length - 90);
+        break;
+      case 'wall':
+        S.fields.push({ x: tx, y: ty, k: 'w', until: S.time + r.dur, owner: P.id });
+        S.occ.set(ty * m.W + tx, WALL_OCC);
+        this.fx({ k: 'area', x: tx, y: ty, r: 0, c: r.color });
+        break;
+    }
+    this.markMeta();
+  },
   potion(P, id) {
     const it = ITEMS[id];
     if (!it || !it.use || P.dead || P.potCd > 0 || !P.char.voc) return;
+    if (it.use === 'hp' && this.noHeal()) return this.tell(P, 'Healing is sealed in this trial!', '#ff9090');
     if (!this.bagTake(id)) return this.tell(P, 'The party has no ' + it.name + 's left.', '#ff9090');
     P.potCd = 1;
     const L = P.char.level;
@@ -589,6 +836,11 @@ const Host = {
       case 'dir': if (Array.isArray(m.d)) P.inDir = [clamp(m.d[0] | 0, -1, 1), clamp(m.d[1] | 0, -1, 1)]; break;
       case 'target': P.target = this.mon(m.id) ? m.id : null; break;
       case 'cast': this.cast(P, m.s); break;
+      case 'rune': this.useRune(P, m.r, m.x, m.y); break;
+      case 'ally': { const a = S.players.get(m.id); P.ally = a && a !== P ? a.id : null; break; }
+      case 'quest':
+        if (pid === 'host' && lobby && QUESTS[m.q] && questOpen(sv, m.q)) { S.selQuest = S.selQuest === m.q ? null : m.q; this.markMeta(); }
+        break;
       case 'pot': this.potion(P, m.i); break;
       case 'class':
         if (!C.voc && VOCS[m.v]) {
@@ -650,12 +902,13 @@ const Host = {
       case 'buy': {
         const it = ITEMS[m.i]; const n = clamp(m.n | 0, 1, 100);
         if (!lobby || !it || !it.price || !shopList(sv).includes(m.i)) return;
-        if (sv.gold < it.price * n) return this.tell(P, 'Not enough gold.', '#ff9090');
-        sv.gold -= it.price * n; this.bagAdd(m.i, n); this.markMeta();
+        const price = itemPrice(m.i, sv);
+        if (sv.gold < price * n) return this.tell(P, 'Not enough gold.', '#ff9090');
+        sv.gold -= price * n; this.bagAdd(m.i, n); this.markMeta();
         break;
       }
       case 'sell': {
-        const it = ITEMS[m.i]; if (!lobby || !it) return;
+        const it = ITEMS[m.i]; if (!lobby || !it || !it.value) return;
         const n = Math.min(clamp(m.n | 0, 1, 9999), sv.bag[m.i] || 0); if (!n) return;
         this.bagTake(m.i, n); sv.gold += it.value * n; this.markMeta();
         break;
@@ -674,12 +927,13 @@ const Host = {
       }
       case 'zone':
         if (pid === 'host' && lobby) {
+          S.selQuest = null;
           S.selZone = clamp(m.z | 0, 0, unlockedZones(sv) - 1);
           S.selTier = clamp(m.v | 0, 0, sv.prog[ZONES[S.selZone].id].maxTier); this.markMeta();
         }
         break;
       case 'tier': if (pid === 'host' && lobby) { S.selTier = clamp(m.v | 0, 0, sv.prog[ZONES[S.selZone].id].maxTier); this.markMeta(); } break;
-      case 'retreat': if (pid === 'host' && S.phase === 'hunt') { this.log('The host called a retreat.', '#ffb040'); this.endRun(false); } break;
+      case 'retreat': if (pid === 'host' && S.phase === 'hunt') { this.log('The host called a retreat.', '#ffb040'); S.quest ? this.endQuest(false) : this.endRun(false); } break;
       case 'abandon': if (pid === 'host' && lobby) { sv.run = null; this.markMeta(); } break;
     }
   },
@@ -699,7 +953,9 @@ const Host = {
     const out = { t: 's' };
     if (full) out.f = 1;
     const h = { ph: S.phase, mp: S.map, z: S.zone, w: S.wave, wt: WAVE_TPL.length, ws: S.waveState, tm: Math.max(0, Math.ceil(S.timer)), tmx: S.waveMax,
-      left: S.queue.length + S.monsters.length, tier: S.tier, st: S.counting ? Math.ceil(S.startT) : 0 };
+      left: S.queue.length + S.monsters.length, tier: S.tier, st: S.counting ? Math.ceil(S.startT) : 0,
+      fl: S.fields.map(f => [f.x, f.y, f.k]), q: 0, qp: 0, qa: 0, qh: 0 }; // header keys are merged on clients, so always send them
+    if (S.quest && S.phase === 'hunt') { h.q = S.quest; h.qp = S.q.prog; if (S.q.altars) { h.qa = S.q.altars; h.qh = S.q.held ? 1 : 0; } }
     const hk = JSON.stringify(h); if (hk !== pv.h) { pv.h = hk; out.h = h; }
     const diff = (store, rows, key) => {
       const changed = [], seen = new Set();
@@ -709,16 +965,17 @@ const Host = {
       if (gone.length) out['g' + key] = gone;
     };
     diff(pv.p, [...S.players.values()].map(P => {
-      const bf = (P.buffs.haste > S.time ? 'h' : '') + (P.buffs.guard > S.time ? 'g' : '') + (P.buffs.ward > S.time ? 'w' : '') + (P.poison ? 'p' : '');
+      const bf = (P.buffs.haste > S.time ? 'h' : '') + (P.buffs.guard > S.time ? 'g' : '') + (P.buffs.ward > S.time ? 'w' : '') + (P.poison ? 'p' : '') +
+        (P.buffs.power > S.time ? 'e' : '') + (P.shield && P.shield.until > S.time ? 'a' : '') + (P.hot && P.hot.until > S.time ? 'r' : '');
       return [P.id, P.name, P.char.voc, P.char.level, P.x, P.y, Math.ceil(P.hp), P.st.maxHp, Math.floor(P.mp), P.st.maxMp, P.dir, P.target,
         P.dead ? 1 : 0, r1(this.speedOf(P)), P.ready ? 1 : 0, P.char.equip.weapon || '', P.char.equip.shield || '', bf];
     }), 'p');
-    diff(pv.m, S.monsters.map(M => [M.id, M.type, M.x, M.y, M.hp, M.mhp, M.dir, r1(MONS[M.type].spd * (M.slowUntil > S.time ? 0.55 : 1))]), 'm');
+    diff(pv.m, S.monsters.map(M => [M.id, M.type, M.x, M.y, M.hp, M.mhp, M.dir, r1(this.monSpeed(M))]), 'm');
     if (S.fx.length) out.fx = S.fx.splice(0);
     // cooldowns are only interesting to the player who owns them
     for (const P of S.players.values()) {
       const cd = {}; for (const k in P.cds) cd[k] = r1(P.cds[k]);
-      const me = [cd, P.potCd > 0 ? r1(P.potCd) : 0], k = JSON.stringify(me);
+      const me = [cd, P.potCd > 0 ? r1(P.potCd) : 0, P.ally, P.runeCd > 0 ? r1(P.runeCd) : 0], k = JSON.stringify(me);
       const msg = pv.me.get(P.id) !== k ? Object.assign({}, out, { me }) : out;
       pv.me.set(P.id, k);
       if (Object.keys(msg).length === 1) continue; // nothing changed for this player
@@ -728,6 +985,7 @@ const Host = {
   metaMsg() {
     const sv = this.save, chars = {};
     for (const P of this.S.players.values()) chars[P.name] = P.char; // only characters currently in the room
-    return { t: 'm', chars, bag: sv.bag, gold: sv.gold, prog: sv.prog, run: sv.run, sel: this.S.selTier, selZ: this.S.selZone, code: Net.code, online: Net.online, saved: this.lastSaveAt };
+    return { t: 'm', chars, bag: sv.bag, gold: sv.gold, prog: sv.prog, quests: sv.quests, run: sv.run, sel: this.S.selTier, selZ: this.S.selZone, selQ: this.S.selQuest,
+      code: Net.code, online: Net.online, saved: this.lastSaveAt };
   },
 };
