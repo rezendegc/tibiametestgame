@@ -109,6 +109,8 @@ table.tr button { padding: 2px 6px; margin-left: 2px; font-size: 11px; }
 .cls img { width: 68px; height: 68px; } .cls h3 { margin: 6px 0; } .cls p { font-size: 11px; color: #bbb; min-height: 58px; }
 #overlay { position: fixed; inset: 0; background: #000c; display: flex; align-items: center; justify-content: center; z-index: 20; }
 #overlay .pwin { padding: 20px; width: 420px; text-align: center; }
+.zone.compact { padding: 4px 12px; margin-bottom: 4px; display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.zone.compact h3 { margin: 0; font-size: 13px; }
 .zone.sel { border-color: #c9a040; box-shadow: 0 0 0 1px #c9a040 inset; }
 .zone h3 small { color: #9a9; font-weight: normal; }
 .wtime i { display: inline-block; width: 70px; height: 6px; background: #000; border: 1px solid #444; vertical-align: middle; margin-left: 4px; }

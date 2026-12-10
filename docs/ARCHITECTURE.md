@@ -36,7 +36,7 @@
   - **Snapshots** `{t:'s'}` at 10/s (`SNAP_EVERY`) as **deltas**:
     - `h`: a header (phase, map, zone, wave, wave state, timer and its max, monsters left, tier, countdown), sent only when it changed.
       - `fl`: fire fields and magic walls as `[x, y, 'f'|'w']`.
-      - `q`, `qp`, `qa`, `qh`: quest id, progress (0–1), vault altars, whether all altars are held. Always present (0 when unused) because clients merge header keys.
+      - `q`, `qp`, `qa`, `qh`, `sk`: quest id, progress (a number for the first four quests, a short status string for the later ones), vault altars, whether all altars are held, and how many floor rings have sunk (Sinking Sanctum; clients shade them). Always present (0 when unused) because clients merge header keys.
     - `p`: player rows that changed. Layout: `[id, name, voc, level, x, y, hp, maxHp, mp, maxMp, dir, target, dead, speed, ready, weapon, shield, buffs]`. `buffs` is a string of `h`/`g`/`w`/`p`/`e`/`a`/`r` (haste, guard, ward, poison, empower, aegis shield, regrowth).
     - `m`: monster rows that changed. Layout: `[id, type, x, y, hp, maxHp, dir, speed, invulnerable]`.
     - Telegraphs cost no per-tick data: `fx {k:'tele', tl:[x,y,x,y...], d: windup, c}` is sent once and clients animate it; `fx {k:'boom', tl, c}` when it lands. The host keeps the authoritative list in `S.tele` (`Host.addTele / updateTele`).

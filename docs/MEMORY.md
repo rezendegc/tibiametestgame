@@ -39,3 +39,8 @@ Decisions, owner preferences and context that the code doesn't show. Add a dated
   - 10 hunting grounds (about 8h for 4 players), gear tiers to 10, spell levels to 20, 12 late spells.
   - 12 runes (shared 2s cooldown, scale per opened zone), magic wall and fire fields.
   - 4 quests with unique rewards. The generic Tibia item names (Katana, Demon Helmet, Annihilator, Magic Plate Armor) were requested by the owner; quest monsters and bosses use original names.
+- 2026-12-10: v4, boss mechanics (owner asked for "PokeXGames-style" timed floor telegraphs, invulnerable bosses with adds, predictable aggro swaps, tight windups, mob frontal/AoE skills, Tibia-like speed with a cap), the per-wave combat report, retargeting when no path, 2.5s summary screen.
+- 2026-12-10: v5, expansion to level ~2000. Owner: "at least 50 hunting grounds and 10 quests", keep it balanced, use whatever system is needed, content must unlock in order.
+  - Zones 10–49 are generated in four ages (tinted copies of the base themes and monsters, harder boss scripts, a unique per boss); 6 new quests with new twists (survive, twin kill window, sinking floor, boss rush, totems, final raid).
+  - Decision: late-game growth is derived (HP follows player power, exp follows level³), not hand-written per zone; spells and runes get a weapon-tier multiplier so mages keep up. See BALANCE.md tuning history 11.
+  - Existing saves: a cleared zone opens the next one on load (additive migration, no version bump).

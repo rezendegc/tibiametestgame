@@ -28,6 +28,8 @@ function migrateSave(sv) {
     sv.run = null; sv.v = 2;
   }
   if (!sv.quests) sv.quests = {}; // added with quests; additive, no version bump needed
+  // hunting grounds 11-50 were added later: a zone already cleared opens the next one (additive, no version bump)
+  ZONES.forEach((z, i) => { const p = sv.prog[z.id], nz = ZONES[i + 1]; if (p && p.maxTier > 0 && nz && !sv.prog[nz.id]) sv.prog[nz.id] = newProg(); });
   for (const c of Object.values(sv.chars)) for (const id in c.spells) if (!SPELLS[id]) delete c.spells[id];
   return sv;
 }
@@ -40,7 +42,7 @@ function shopList(sv) {
   for (const fam in GEAR) for (let t = Math.max(0, top - 1); t <= top; t++) out.push(fam + t);
   return out;
 }
-const runePrice = (id, sv) => Math.round(RUNES[id].price * Math.pow(BAL.runePrice, unlockedZones(sv) - 1));
+const runePrice = (id, sv) => Math.round(RUNES[id].price * runeCost(unlockedZones(sv) - 1));
 const itemPrice = (id, sv) => ITEMS[id].rune ? runePrice(id, sv) : ITEMS[id].price;
 const WALL_OCC = { wall: true };
 const DIRN = (dx, dy) => dx > 0 ? 'e' : dx < 0 ? 'w' : dy < 0 ? 'n' : 's';
@@ -304,6 +306,9 @@ const Host = {
     }
     if (S.players.size && !this.alivePlayers().length) this.endRun(false);
   },
+  // Sinking Sanctum: ring index of a tile (0 = outermost walkable ring) and whether it has sunk
+  ringOf(x, y) { const m = this.map(); return Math.min(x - 1, y - 1, m.W - 2 - x, m.H - 2 - y); },
+  sunk(x, y) { const Q = this.S.q; return this.S.quest === 'sanctum' && Q && this.ringOf(x, y) < Q.sink; },
   revive(P, frac) {
     P.dead = false; P.reviveAt = 0; P.poison = null; P.hp = P.st.maxHp * frac; P.mp = P.st.maxMp * frac;
     this.rebuildOcc(); this.place(P);
@@ -369,6 +374,12 @@ const Host = {
       m.mspots.slice(0, demons + flames).forEach(([x, y], i) => this.spawn(i < demons ? 'chamber_demon' : 'chamber_flame', { x, y }, false));
     }
     if (id === 'vault') S.q.altars = m.altars.slice(0, clamp(n, 1, 4));
+    if (id === 'twins') { this.spawn('twin_sun', { x: 7, y: 8 }, false); this.spawn('twin_moon', { x: 17, y: 8 }, false); S.q.fall = {}; }
+    if (id === 'sanctum') { this.spawn('sanctum_lord', { x: 12, y: 4 }, false); S.q.sink = 0; S.q.sinkT = 20; S.q.burnT = 1; }
+    if (id === 'gauntlet') { S.q.gi = 0; S.q.gT = 2; }
+    if (id === 'ritual') { this.spawn('blood_priest', { x: 12, y: 8 }, false); S.q.tot = m.mspots.map(() => 0); S.q.totId = m.mspots.map(() => null); }
+    if (id === 'ascension') this.spawn('ascended', { x: 12, y: 5 }, false);
+    if (id === 'storm') { S.q.markT = 3; S.q.lineT = 5; }
     this.fx({ k: 'ban', s: q.name, sub: q.rule });
     this.log('Quest rule: ' + q.rule, '#ffb040');
     this.markMeta(); this.doSave();
@@ -417,6 +428,75 @@ const Host = {
         Q.prog = S.monsters.length;
         if (!S.monsters.length) return this.endQuest(true);
         break;
+      case 'storm': { // survive: marks under everyone, sweeping storm lines, spirits trickling in
+        trickle(['storm_spirit'], 3.5, 16);
+        const z = zoneBase(13), k = z.atk * 3, dmg = [Math.round(k * 0.8), Math.round(k * 1.2)], m = this.map();
+        Q.markT -= dt; Q.lineT -= dt;
+        if (Q.markT <= 0) { Q.markT = 2.4; for (const P of this.alivePlayers()) this.addTele(null, this.shape('circle', P.x, P.y, { r: 1 }), teleDelay(2, 13), dmg, '#80a0ff'); }
+        if (Q.lineT <= 0) {
+          Q.lineT = 5; const tiles = [], horiz = Q.alt++ % 2, c = horiz ? 2 + Math.floor(Math.random() * (m.H - 4)) : 2 + Math.floor(Math.random() * (m.W - 4));
+          for (let s = 0; s < (horiz ? m.W : m.H); s++) for (let o = -1; o <= 1; o++) tiles.push(horiz ? [s, c + o] : [c + o, s]);
+          this.addTele(null, tiles, teleDelay(2.5, 13), dmg, '#c0e0ff');
+        }
+        Q.prog = 'Survive the storm';
+        if (S.timer <= 0) return this.endQuest(true);
+        break;
+      }
+      case 'twins': { // both kings must fall within 12s of each other
+        const types = ['twin_sun', 'twin_moon'], up = types.map(t => S.monsters.find(o => o.type === t));
+        if (!up[0] && !up[1]) return this.endQuest(true);
+        types.forEach((t, i) => {
+          if (up[i]) { Q.fall[t] = 0; return; }
+          if (!Q.fall[t]) { Q.fall[t] = S.time; this.fx({ k: 'say', mid: up[1 - i].id, s: 'Brother! Rise again!', c: '#ffd040' }); this.log(MONS[t].name + ' falls — kill the other within 12 seconds!', '#ffd040'); }
+          else if (S.time - Q.fall[t] >= 12) {
+            const o = up[1 - i]; if (this.spawn(t, o, false)) { const M = S.monsters[S.monsters.length - 1]; M.hp = Math.round(M.mhp / 2); this.log(MONS[t].name + ' rises again!', '#ff6060'); }
+            Q.fall[t] = 0;
+          }
+        });
+        Q.prog = types.map((t, i) => up[i] ? Math.round(100 * up[i].hp / up[i].mhp) + '%' : 'fallen (' + Math.max(0, Math.ceil(12 - (S.time - Q.fall[t]))) + 's)').join(' / ');
+        break;
+      }
+      case 'sanctum': { // the floor sinks ring by ring; sunken floor burns
+        trickle(['sanctum_shade'], 7, 10);
+        Q.sinkT -= dt; Q.burnT -= dt;
+        if (Q.sinkT <= 3 && !Q.warned && Q.sink < 5) { Q.warned = true; const m = this.map(), tiles = []; for (let y = 1; y < m.H - 1; y++) for (let x = 1; x < m.W - 1; x++) if (this.ringOf(x, y) === Q.sink) tiles.push([x, y]); this.addTele(null, tiles, 3, [0, 0], '#40c0a0'); }
+        if (Q.sinkT <= 0 && Q.sink < 5) { Q.sink++; Q.sinkT = 20; Q.warned = false; this.log('The floor sinks into the abyss!', '#40c0a0'); this.markMeta(); }
+        if (Q.burnT <= 0) { Q.burnT = 1; for (const P of this.alivePlayers()) if (this.sunk(P.x, P.y)) this.hurtPlayer(P, Math.round(P.st.maxHp * 0.12), false, null, true); }
+        const L = S.monsters.find(o => o.type === 'sanctum_lord');
+        if (!L) return this.endQuest(true);
+        Q.prog = 'Lord ' + Math.round(100 * L.hp / L.mhp) + '% · floor ring ' + Q.sink + '/5';
+        break;
+      }
+      case 'gauntlet': { // boss rush with a short breather between echoes
+        const cur = S.monsters.find(o => GAUNTLET.includes(o.type));
+        if (!cur) {
+          if (Q.gi >= GAUNTLET.length) return this.endQuest(true);
+          Q.gT -= dt;
+          if (Q.gT <= 0) { this.spawn(GAUNTLET[Q.gi], { x: 12, y: 4 }, false); Q.gi++; Q.gT = 6; this.fx({ k: 'ban', s: MONS[GAUNTLET[Q.gi - 1]].name, sub: 'Echo ' + Q.gi + ' of ' + GAUNTLET.length }); }
+        }
+        Q.prog = 'Echo ' + Q.gi + '/' + GAUNTLET.length + (cur ? ' · ' + Math.round(100 * cur.hp / cur.mhp) + '%' : ' · next in ' + Math.ceil(Math.max(0, Q.gT)) + 's');
+        break;
+      }
+      case 'ritual': { // totems shield and heal the priest; broken totems rise again after 30s
+        const m = this.map(), pr = S.monsters.find(o => o.type === 'blood_priest');
+        if (!pr) return this.endQuest(true);
+        m.mspots.forEach(([x, y], i) => {
+          const alive = Q.totId[i] != null && S.monsters.some(o => o.id === Q.totId[i]);
+          if (alive) return;
+          if (Q.totId[i] != null) { Q.totId[i] = null; Q.tot[i] = S.time + 30; }
+          if (Q.tot[i] <= S.time && this.spawn('blood_totem', { x, y }, false)) { Q.totId[i] = S.monsters[S.monsters.length - 1].id; if (Q.tot[i]) this.log('A Blood Totem rises again!', '#ff4040'); }
+        });
+        const up = Q.totId.filter(i => i != null).length, was = pr.qinv; pr.qinv = up > 0;
+        if (was && !pr.qinv) { this.fx({ k: 'say', mid: pr.id, s: 'No! My totems!', c: '#ff4040' }); this.log('All totems are down — the Blood Priest is vulnerable!', '#ffb040'); }
+        Q.prog = 'Totems ' + up + '/4 · Priest ' + Math.round(100 * pr.hp / pr.mhp) + '%';
+        break;
+      }
+      case 'ascension': {
+        const A = S.monsters.find(o => o.type === 'ascended');
+        if (!A) return this.endQuest(true);
+        Q.prog = 'The Ascended One ' + Math.round(100 * A.hp / A.mhp) + '%';
+        break;
+      }
     }
     if (S.timer <= 0) { this.log("Time's up — the quest failed.", '#ff9060'); return this.endQuest(false); }
     if (S.players.size && !this.alivePlayers().length) this.endQuest(false);
@@ -521,7 +601,7 @@ const Host = {
     for (const T of due) {
       const M = T.mid != null ? this.mon(T.mid) : null;
       this.fx({ k: 'boom', tl: T.t, c: T.c });
-      for (const P of this.alivePlayers()) if (T.set.has(P.y * W + P.x)) this.hurtPlayer(P, ri(T.dmg[0], T.dmg[1]), false, M, true);
+      if (T.dmg[1] > 0) for (const P of this.alivePlayers()) if (T.set.has(P.y * W + P.x)) this.hurtPlayer(P, ri(T.dmg[0], T.dmg[1]), false, M, true);
       if (T.leap && M) { // the boss lands where the warning was, then hunts the player it leapt at
         const ox = M.x, oy = M.y; this.rebuildOcc(); S.occ.delete(oy * W + ox);
         if (!this.place(M, T.leap[0], T.leap[1])) { M.x = ox; M.y = oy; S.occ.set(oy * W + ox, M); }
@@ -652,7 +732,7 @@ const Host = {
       this.hurtPlayer(tgt, ri(d.ranged.dmg[0], d.ranged.dmg[1]) * M.dm, false, M, d.ranged.magic);
     }
     // --- movement
-    if (M.stepT <= 0) {
+    if (M.stepT <= 0 && !d.still) {
       const range = d.ranged ? Math.min(3, d.ranged.r) : 1;
       if (dist > range) {
         const spd = this.monSpeed(M), m = this.map();
@@ -682,7 +762,7 @@ const Host = {
   hitMon(M, raw, P, o = {}) {
     const d = MONS[M.type];
     if (M.hp <= 0) return;
-    if (M.inv) { this.fx({ k: 'num', x: M.x, y: M.y, v: 'shielded', c: '#ffe080', up: 1 }); return; }
+    if (M.inv || M.qinv) { this.fx({ k: 'num', x: M.x, y: M.y, v: 'shielded', c: '#ffe080', up: 1 }); return; }
     if (P.buffs.power > this.S.time) raw *= 1.25;
     let dmg = Math.round(raw - (o.phys ? ri(0, d.arm) : ri(0, d.arm) * 0.3));
     if (dmg <= 0) { this.fx({ k: 'puff', x: M.x, y: M.y }); M.threat[P.id] = (M.threat[P.id] || 0) + 1; return; }
@@ -1099,8 +1179,8 @@ const Host = {
     if (full) out.f = 1;
     const h = { ph: S.phase, mp: S.map, z: S.zone, w: S.wave, wt: WAVE_TPL.length, ws: S.waveState, tm: Math.max(0, Math.ceil(S.timer)), tmx: S.waveMax,
       left: S.queue.length + S.monsters.length, tier: S.tier, st: S.counting ? Math.ceil(S.startT) : 0,
-      fl: S.fields.map(f => [f.x, f.y, f.k]), q: 0, qp: 0, qa: 0, qh: 0 }; // header keys are merged on clients, so always send them
-    if (S.quest && S.phase === 'hunt') { h.q = S.quest; h.qp = S.q.prog; if (S.q.altars) { h.qa = S.q.altars; h.qh = S.q.held ? 1 : 0; } }
+      fl: S.fields.map(f => [f.x, f.y, f.k]), q: 0, qp: 0, qa: 0, qh: 0, sk: 0 }; // header keys are merged on clients, so always send them
+    if (S.quest && S.phase === 'hunt') { h.q = S.quest; h.qp = S.q.prog; h.sk = S.q.sink || 0; if (S.q.altars) { h.qa = S.q.altars; h.qh = S.q.held ? 1 : 0; } }
     const hk = JSON.stringify(h); if (hk !== pv.h) { pv.h = hk; out.h = h; }
     const diff = (store, rows, key) => {
       const changed = [], seen = new Set();
@@ -1115,7 +1195,7 @@ const Host = {
       return [P.id, P.name, P.char.voc, P.char.level, P.x, P.y, Math.ceil(P.hp), P.st.maxHp, Math.floor(P.mp), P.st.maxMp, P.dir, P.target,
         P.dead ? 1 : 0, r1(this.speedOf(P)), P.ready ? 1 : 0, P.char.equip.weapon || '', P.char.equip.shield || '', bf];
     }), 'p');
-    diff(pv.m, S.monsters.map(M => [M.id, M.type, M.x, M.y, M.hp, M.mhp, M.dir, r1(this.monSpeed(M)), M.inv ? 1 : 0]), 'm');
+    diff(pv.m, S.monsters.map(M => [M.id, M.type, M.x, M.y, M.hp, M.mhp, M.dir, r1(this.monSpeed(M)), M.inv || M.qinv ? 1 : 0]), 'm');
     if (S.fx.length) out.fx = S.fx.splice(0);
     // cooldowns are only interesting to the player who owns them
     for (const P of S.players.values()) {

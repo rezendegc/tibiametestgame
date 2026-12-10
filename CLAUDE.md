@@ -55,6 +55,7 @@ There is no Node or Python on the owner's machine. Run JS through the browser, f
 | Quests | `QUESTS` (`js/data.js`); `Host.startQuest / updateQuest / endQuest`; maps `q_*` in `buildMaps` (`js/world.js`) |
 | Monsters | `MON_DEFS` (`js/data.js`); art in `MON_ART` / `MON_PAL` (`js/sprites.js`); AI in `Host.updateMonster` |
 | Zones and waves | `ZONES`, `WAVE_TPL`, `WAVE_TIME` (`js/data.js`); arena generator `buildArena` (`js/world.js`); themes `THEMES` (`js/sprites.js`) |
+| Generated zones 10–49 | `BANDS`, `GEN_ZONE_NAMES`, `upgradeMech` (`js/data.js`); tinted art via `tintDeep` (`js/sprites.js`); late growth `zoneStep` / `BAL.zoneLate`, `lateMul` |
 | Wave flow and timers | `Host.startHunt / nextWave / updateWave / endRun` |
 | Loot | `Host.killMon` |
 | UI panels | `js/ui.js` (`pChar`, `pSpells`, `pBag`, `pShop`, `pHunt`) |

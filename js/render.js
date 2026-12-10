@@ -127,6 +127,10 @@ const R = {
     }
     // ---- quest altars (Horned Vault): red when empty, gold when the whole seal is held
     const sn = V.snap;
+    if (sn.sk && sn.q === 'sanctum') { // Sinking Sanctum: sunken rings are a dark abyss
+      const m = MAPS[sn.mp]; x.fillStyle = 'rgba(4,16,14,' + (0.72 + 0.08 * Math.sin(V.time * 2)) + ')';
+      for (let yy = 1; yy < m.H - 1; yy++) for (let xx = 1; xx < m.W - 1; xx++) if (Math.min(xx - 1, yy - 1, m.W - 2 - xx, m.H - 2 - yy) < sn.sk) x.fillRect(xx * T, yy * T, T, T);
+    }
     if (sn.qa) for (const [ax, ay] of sn.qa) {
       const on = [...V.ps.values()].some(p => !p.dd && p.x === ax && p.y === ay), k = 0.6 + 0.3 * Math.sin(V.time * 5);
       x.strokeStyle = sn.qh ? 'rgba(255,220,80,' + k + ')' : on ? 'rgba(120,255,120,' + k + ')' : 'rgba(255,40,40,' + k + ')'; x.lineWidth = 3;

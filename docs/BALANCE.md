@@ -29,13 +29,16 @@ Sources: Eric Guan, *Idle Game Design Principles*; Game Developer, *The Math of 
 | `BAL.skill` | `[8, 2.2, 2]` | Melee, distance or shielding at value v: (8 + 2.2·(v−9)²) × class multiplier |
 | `BAL.ml` | `[15, 6, 2]` | Magic level v: (15 + 6·(v+1)²) × class multiplier |
 | `BAL.base` | hp 38, atk 10, exp 4, gold 2 | Zone-0 "1.0" monster (`MON_DEFS` scale it per monster) |
-| `BAL.zone` | hp ×2.3, atk ×1.75, exp ×3.0, gold ×2.6 | Growth per zone; armour = 1 + 2.5·zone |
+| `BAL.zone` | hp ×2.3, atk ×1.75, exp ×3.0, gold ×2.6 | Growth per zone for zones 1–9; armour = 1 + 2.5·zone (+1.5 per zone after 9) |
+| `BAL.zoneLate` | lvl 1.024, atk 1.045, exp 1.09, gold 1.1, jump 1.8, hpJump 1.3 | Zones 10+ (`zoneStep`): HP × lvl × (sword tier growth), ×hpJump once at zone 10; exp × 1.09 and gold × 1.1 (both × jump at zone 10); atk eases from 1.75 to 1.045 (`zoneTaper` 1.5) |
+| `BAL.gearLate` | 1.05 | Gear stat growth per tier from tier 11, eased the same way |
 | `BAL.partyCount(n)` | 0.25 + 0.1875n | Monster count multiplier (1p: 44%, 2p: 63%, 3p: 81%, 4p: 100%) |
 | `BAL.bossHp(n)` | 0.4 + 0.15n | Boss HP multiplier |
 | `BAL.partyExp(n)` | (4/n)^0.35 | Exp per kill for small parties (1p: ×1.62) |
 | `BAL.gearPrice` | 2.7 | Shop price multiplier per gear tier |
-| `BAL.runePrice` | 1.9 | Rune price × 1.9^(hunting grounds opened − 1); base prices 5–60g in `RUNES` |
-| `BAL.runePow` | 0.3 | Rune damage and healing +30% per hunting ground opened (runes don't level) |
+| `BAL.runePrice` | 1.9 | Rune price × 1.9^(hunting grounds opened − 1) up to zone 9, then × gold growth^0.9 (`runeCost`); base prices 5–60g in `RUNES` |
+| `BAL.runePow` | 0.3 | Rune power +30% per hunting ground opened up to zone 9, then × monster HP growth^0.6 (`runeMul`) |
+| `lateMul` / `lateHeal` | weapon atk ÷ tier-10 atk / √(level/450) | Late-game multiplier on damage spells and attack runes (weapon tier 11+) / on healing spells |
 | `RUNE_EXHAUST` / `RUNE_RANGE` | 2 s / 7 | Shared rune cooldown and range |
 | `SPELL_MAX` | 20 | Spell levels: +15% power each, cooldown −5% each up to level 10 |
 | `BAL.speedBase/speedLv/speedCapLvl` | 2.6, 0.008, 200 | Player speed 2.6 → 4.2 tiles/s at level 201, then flat |
@@ -43,7 +46,7 @@ Sources: Eric Guan, *Idle Game Design Principles*; Game Developer, *The Math of 
 | `BAL.teleReact/teleTile` | 0.45 s, 0.34 s | Telegraph windup = react + tile × tiles to escape (−15% by zone 10) |
 | `BAL.mobSkillDmg` | 1.3 | Telegraphed mob skills vs the old instant AoE |
 | `BOSS_MECH[].dmg` | 2.6–3.2 | Boss mechanic hit = zone atk × dmg × 0.8–1.2 |
-| `GEAR_TIERS` | 11 | Tiers 7–10 extrapolate the last two tiers' growth (at least ×1.15) |
+| `GEAR_TIERS` | 50 | Tiers 7–10 extrapolate the last two tiers' growth (at least ×1.15); 11+ ease toward `gearLate`; prices follow gold income past tier 10 |
 | `WAVE_TIME` | 40, 42, 45, 45, 48, 50, 52, 55, 58, 120 s | Per-wave clock |
 | Loot | 45% junk, 3.5% potion, 2.2%·relHp·tierLoot gear | Gear tier = zone (12% chance +1); bosses: 2 gear (50% +1), unique 35% + 10%/tier, 3+3 potions |
 | Speed bonus | seconds left × zoneGold × tierGold × 0.6 | When a wave is cleared before its timer |
@@ -59,6 +62,7 @@ Derived monster stats (`buildMonsters`):
 Serve the repo (`tools/serve.ps1`) and open `http://localhost:8765/sim.html?players=4&hours=6`. Options:
 - `&voc=knight` makes every bot the same class.
 - `&quests=1` lets bots try each open, unfinished quest every 5th lobby; `summary.quests` records open/done minutes, tries and levels.
+- `&keep=1` stores the final state in `localStorage.sim_state`; `&resume=1` continues from it. Use these for long progressions in chunks (each chunk ends in the lobby).
 - `&runes=0` disables runes; `&runeBudget=0.3` sets the share of gold bots spend per rune type (default 0.05). Per-run `rune` and `summary.runeDmgPct` give rune damage as % of the party's damage.
 - Six game-hours take a few seconds.
 - Results go to `window.SIM` (`summary`, `runs[]`, `lobbies[]`), and a JSON summary is printed on the page.
@@ -86,9 +90,21 @@ Metrics in `summary`:
 
 Each run also logs `w1`: the lowest HP fraction any player reached during wave 1 (the danger check).
 
-## Current results (2026-12-10)
+## Current results (2026-12-10, 50 zones)
 
-First tier-0 clear, in minutes, with 4 bots, 14h, quests on (3 runs after the 10-zone expansion):
+Full progression, 4 bots, quests on, one 34-hour run (`hours=34&quests=1`). First tier-0 clear (minute, average party level):
+
+| Zone | 9 | 10 | 12 | 15 | 18 | 20 | 25 | 28 | 30 | 35 | 37 | 40 | 45 | 48 | 49 |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| Minute | 566 | 679 | 839 | 1011 | 1155 | 1167 | 1262 | 1351 | 1365 | 1417 | 1511 | 1562 | 1652 | 1697 | 1704 |
+| Level | 478 | 606 | 751 | 926 | 1070 | 1082 | 1197 | 1325 | 1348 | 1444 | 1641 | 1743 | 1956 | 2100 | 2123 |
+
+- All 50 zones in about 28 game-hours (zones 10–49 take ~19h, about 28 min per zone), level ~2100 at the last clear. Afterwards endless tiers (levels 2800–3200 by 34h).
+- Walls: each age's Roost-themed zone (15, 25, 35, 45) and a few others (12, 18, 28, 37) take 4–14 lost runs; in between, zones often fall in 1–2 runs.
+- Quests (minute done): Ronin 48, Sentinels 89, Vault 102, Annihilation 155, Storm 722, Twins 1024, Sanctum 1225, Gauntlet 1391, Ritual 1513, Ascension 1675, each in 1–3 tries.
+- Bots play nonstop and spend optimally, so real groups will take several times longer.
+
+Zones 0–9 (older runs, 14h, 3 runs):
 
 | Zone | 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 |
 |---|---|---|---|---|---|---|---|---|---|---|
@@ -121,5 +137,11 @@ Wave-1 danger on a fresh character:
 8. **Runes.** At first prices scaled ×2.3 per zone and runes never grew, so they cost 1–6% of a run's gold each and did almost nothing late (0% of damage in the sim). Now prices are ×1.9 per zone, with cheaper bases, and power grows +30% per zone. A shared 2s cooldown keeps them from replacing spells.
 10. **Telegraphs and boss scripts.** Bots dodge (`dodge=0` turns it off, `react=` sets reaction time, default 0.3s). With dodging, pacing barely changed (Rookguard 19 min, Abyss 519 min) and bosses now cause most wave-10 losses. Without dodging, progress is clearly slower (Desert at 184 vs 128 min), so the mechanics matter but are not a wall.
 9. **Quest-only bugs found by the sim.** Vault bots got stuck on obstacles (greedy movement; now BFS). Retreat during a quest used the hunt ending (now `endQuest`). Stale quest header keys stayed on clients after a quest (now always sent).
+11. **50 zones to level ~2000 (owner request).** All costs are quadratic, so level and skills grow like (total exp)^(1/3).
+    - First try, early growth tapering to late values: exp kept growing ~2–2.5× per zone for zones 10–13, bots hit level 2000 by zone 14 and skills went into the thousands.
+    - Key insight: for steady pacing, exp per kill must grow like the cube of the level growth per zone (×1.09–1.1). The level each zone *needs* is set by monster HP ÷ player power, and player power ≈ level × weapon tier. So late HP growth is `lvl × sword-tier growth` and exp/gold grow by a flat step.
+    - Mages only scale with level and magic level, so they fell behind weapon users; spells and attack runes now get `lateMul` (weapon tier).
+    - `lvl` 1.033 → zones too easy (first-try wins); 1.04 → overshoot (needed level 2700+); 1.026 → level 2600 at zone 49; 1.02 → trivial mid-game; **1.024 with exp 1.09** lands at level ~2100 with walls spread through the ages.
+    - The Blood Ritual failed 9 times in a row (totems too tanky): totem HP 6 → 4, respawn 25 → 30s, priest HP 60 → 45.
 
 Re-run the simulator after any change to costs, monster stats, waves, loot or spells, and update the tables above.

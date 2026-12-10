@@ -176,7 +176,7 @@ const UI = {
     } else if (s.ph === 'hunt' && s.q) {
       const q = QUESTS[s.q], urgent = s.tm <= 20;
       const st = { ronin: s.qp ? 'Ronin Master hurt: ' + s.qp + '%' : 'The Ronin Master comes soon…', sentinels: 'Sentinels broken: ' + s.qp + '/4',
-        vault: 'Seal: ' + s.qp + '% ' + (s.qh ? '<span class="glow">— holding!</span>' : '— stand on every lit altar!'), annihilation: 'Enemies left: ' + s.qp }[s.q];
+        vault: 'Seal: ' + s.qp + '% ' + (s.qh ? '<span class="glow">— holding!</span>' : '— stand on every lit altar!'), annihilation: 'Enemies left: ' + s.qp }[s.q] || esc(String(s.qp));
       h = '<b>' + q.name + '</b> · ' + st + ' · <span class="wtime' + (urgent ? ' urgent' : '') + '">' + Math.floor(s.tm / 60) + ':' + String(s.tm % 60).padStart(2, '0') + ' left</span>';
     } else if (s.ph === 'hunt') {
       const z = ZONES[s.z || 0], last = s.w >= s.wt && s.ws === 'fight', r = clamp(s.tm / Math.max(1, s.tmx), 0, 1);
@@ -325,11 +325,17 @@ const UI = {
     let h = '<p class="hint">' + (host ? 'You are the host: pick a hunting ground and tier, then everyone presses Ready.' : 'The host picks the hunting ground.') +
       ' Each wave has a <b>timer</b> — if it runs out, the next wave arrives on top of the survivors. Clear waves early for bonus gold.' +
       ' Waves are sized for 4 players; with ' + n + ' player' + (n > 1 ? 's' : '') + ' you face ' + Math.round(BAL.partyCount(n) * 100) + '% of the monsters.</p>';
+    // 50 hunting grounds: the selected one and the 3 newest show in full, older ones as one line, and only the next locked one is listed
+    const open = ZONES.filter(z => M.prog[z.id]).length; let lockedShown = false;
     ZONES.forEach((z, zi) => {
       const pr = M.prog[z.id];
-      if (!pr) { h += '<div class="zone locked"><h3>' + z.name + ' <small>· levels ' + z.lvl + '</small></h3><p>Locked — clear ' + ZONES[zi - 1].name + ' to open it.</p></div>'; return; }
-      const on = zi === selZ && !M.selQ;
-      h += '<div class="zone' + (on ? ' sel' : '') + '"><h3>' + z.name + ' <small>· levels ' + z.lvl + ' · best wave ' + pr.best + '/' + WAVE_TPL.length + ' · cleared ' + pr.clears + '×</small></h3><p>' + z.desc + '</p><div class="tiers">';
+      if (!pr) {
+        if (lockedShown) return; lockedShown = true;
+        const more = ZONES.length - zi - 1;
+        h += '<div class="zone locked"><h3>' + z.name + ' <small>· levels ' + z.lvl + '</small></h3><p>Locked — clear ' + ZONES[zi - 1].name + ' to open it.' + (more ? ' ' + more + ' more hunting grounds lie beyond.' : '') + '</p></div>'; return;
+      }
+      const on = zi === selZ && !M.selQ, full = on || zi >= open - 3;
+      h += '<div class="zone' + (on ? ' sel' : '') + (full ? '' : ' compact') + '"><h3>' + z.name + ' <small>· levels ' + z.lvl + ' · best wave ' + pr.best + '/' + WAVE_TPL.length + ' · cleared ' + pr.clears + '×</small></h3>' + (full ? '<p>' + z.desc + '</p>' : '') + '<div class="tiers">';
       for (let t = 0; t <= pr.maxTier; t++) {
         const m = tierMul(t);
         h += '<button class="' + (on && t === sel ? 'on' : '') + '" ' + (host ? 'data-a="zone" data-v="' + zi + '" data-t="' + t + '"' : 'disabled') + ' title="Monster HP ×' + m.hp.toFixed(1) + ', damage ×' + m.dmg.toFixed(2) + ', exp & gold ×' + m.exp.toFixed(1) + '">Tier ' + t + '</button>';
@@ -339,14 +345,17 @@ const UI = {
       h += '</div>';
     });
     h += '<h3 class="qhead">Quests <small>· optional, hard, one-time rewards</small></h3>';
+    let qLocked = 0;
     for (const id of QUEST_IDS) {
       const q = QUESTS[id], st = (M.quests || {})[id] || { done: 0, tries: 0 }, open = !!M.prog[q.open], on = M.selQ === id;
+      if (!open && qLocked++) continue; // only the next locked quest is listed
       const rew = q.reward.map(r => '<img class="ico16" src="' + ICON[r] + '" title="' + esc(ITEMS[r].name + ' — ' + itemDesc(ITEMS[r])) + '">').join('');
       if (!open) { h += '<div class="zone locked"><h3>' + q.name + ' ' + rew + '</h3><p>Locked — opens with ' + ZONES[ZONE_IDX[q.open]].name + '.</p></div>'; continue; }
       h += '<div class="zone quest' + (on ? ' sel' : '') + '"><h3>' + q.name + ' ' + rew + ' <small>· ' + (st.done ? '✔ completed ' + st.done + '× (repeat for gold)' : st.tries ? st.tries + ' attempts' : 'not attempted') + '</small></h3>' +
         '<p>' + q.desc + '</p><p class="rule">⚠ ' + q.rule + '</p><div class="tiers"><button class="' + (on ? 'on' : '') + '" ' + (host ? 'data-a="quest" data-v="' + id + '"' : 'disabled') + '>' +
         (on ? 'Selected — press Ready' : 'Select quest') + '</button> <small class="dim">' + Math.floor(q.limit / 60) + ' min limit · monsters like ' + ZONES[q.z].name + '</small></div></div>';
     }
+    if (qLocked > 1) h += '<p class="hint">' + (qLocked - 1) + ' more quests are hidden deeper in the world.</p>';
     if (run) h += '<div class="note">Run in progress: ' + ZONES[ZONE_IDX[run.zone]].name + ' tier ' + run.tier + ', ' + run.wave + ' waves cleared — the next hunt there resumes from wave ' + (run.wave + 1) + '.' + (host ? ' <button data-a="abandon">Abandon run</button>' : '') + '</div>';
     h += '<p class="hint">Clearing tier 0 of a hunting ground unlocks the next one and its gear in the shop. Clearing any tier unlocks the next tier (stronger monsters, more exp, gold and loot). Monsters attack the closest player first, then whoever hurts them most (knights can taunt with Challenge).</p>';
     return h;

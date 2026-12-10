@@ -117,6 +117,14 @@ function buildMaps() {
   vault.altars = [[3, 3], [21, 13], [21, 3], [3, 13]];
   MAPS.q_vault = clearSpots(vault, vault.altars, 'hell');
   MAPS.q_chamber = buildChamber();
+  MAPS.q_storm = buildArena({ name: 'Eye of the Storm', theme: 'ice_2' }, 7171);
+  MAPS.q_twins = clearSpots(buildArena({ name: 'Throne of the Twins', theme: 'desert_2' }, 7272), [[7, 8], [17, 8]], 'desert_2');
+  MAPS.q_sanctum = buildArena({ name: 'The Sinking Sanctum', theme: 'crypt_1' }, 7373);
+  MAPS.q_gauntlet = buildArena({ name: 'Gauntlet of Ages', theme: 'fort_3' }, 7474);
+  const rit = buildArena({ name: 'Altar of Blood', theme: 'hell_0' }, 7575);
+  rit.mspots = [[4, 3], [20, 3], [4, 13], [20, 13]];
+  MAPS.q_ritual = clearSpots(rit, rit.mspots, 'hell_0');
+  MAPS.q_ascend = buildArena({ name: 'The Ascension', theme: 'void_3' }, 7676);
 }
 
 // BFS: first step from (sx,sy) toward any tile satisfying goal(x,y). occ: Set of blocked indices.

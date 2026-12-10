@@ -90,8 +90,8 @@ All classes also get Mend (self-heal, free) and Swiftness.
 Single-use items bought in the temple shop, used from the rune hotbar (Shift+1…). Aimed runes go on the tile under the mouse (or click a rune, then click a tile; right-click cancels).
 - **Not broken by design:**
   - All runes share one 2s cooldown (`RUNE_EXHAUST`), separate from spell cooldowns, and range 7.
-  - Power uses the same formula as spells (`spellPow`) but never levels; it grows +30% per opened hunting ground (`BAL.runePow`).
-  - Prices grow ×1.9 per opened hunting ground (`BAL.runePrice`) and runes can't be sold, so they are a gold sink competing with gear and spells.
+  - Power uses the same formula as spells (`spellPow`) but never levels; it grows +30% per opened hunting ground (`BAL.runePow`) up to zone 9, then with monster HP^0.6 (`runeMul`). Attack runes also get the weapon-tier multiplier (`lateMul`, see Items).
+  - Prices grow ×1.9 per opened hunting ground (`BAL.runePrice`) up to zone 9, then with gold income^0.9 (`runeCost`). Runes can't be sold, so they are a gold sink competing with gear and spells.
   - Each rune has a magic level and level requirement, and some are class-locked.
 - **The runes:** Heavy Missile, Intense Healing, Fire Field, Great Fireball (3×3), Fire Bomb (3×3 burning fields for 8s), Explosion (cross, physical), Holy Missile (paladin), Ultimate Healing, Magic Wall (blocks one tile for 10s, not on gates), Frost Burst (slow), Paralyze (druid, 120 mana) and Sudden Death.
 - Simulator: rune damage is 1–3% of a party's damage at a 5% gold budget, and 3–9% when bots spend 30% of their gold on runes, which also slows overall progress. Runes are a tactical tool, not a replacement for spells.
@@ -106,18 +106,28 @@ Optional, hard, one-time challenges with a unique reward on the first clear (lat
 | The Mirror Sentinels | Mirewood Swamp | 4 sentinels immune to auto-attacks; a broken one rebuilds after 10s unless all 4 are down together. Dead players stay down. 4 min. | Magic Plate Armor |
 | The Horned Vault | Sunscorch Ruins | One altar lights up per player; the seal charges only while every lit altar holds a living player and decays otherwise. Fallen players return after 15s. 5 min. | Demon Helmet |
 | The Annihilation Chamber | Dragon's Roost | Sealed room, everything at once (6 demons and flames, boss-scaled HP). Deaths are permanent. 10 min. | Annihilator, Doom Bow, Hellfire Wand, Hellfire Rod (one each) |
+| The Eye of the Storm | Fallen Bastion (#12) | **Survive** 100s: lightning marks under every player every 2.4s, 3-wide storm lines sweep a random row or column every 5s, storm spirits trickle in. Nothing to kill. | Stormweave Boots (+20% speed) |
+| The Twin Kings | Plaguefire Pits (#18) | Solar and Lunar King, each with its own script. A fallen king is raised by his twin after 12s at half HP, so both must die within 12s of each other. 7 min. | Crown of the Twin Kings |
+| The Sinking Sanctum | Bonedust Wastes (#24) | Every 20s the outer ring of floor sinks (3s floor warning). Sunken floor burns 12% max HP per second. Kill the Lord (two shield phases) before the ground runs out (5 rings at most). 5 min. | Abyssal Plate |
+| The Gauntlet of Ages | Golden Cisterns (#31) | Boss rush: echoes of Gorehorn, Grukk, the Pharaoh, Rimefang and Azgaroth with third-age scripts, one at a time, with a 6s breather between. 10 min. | Champion's Amulet |
+| The Blood Ritual | Sunforge Inferno (#38) | The Blood Priest is invulnerable while any of the 4 Blood Totems stands; totems heal him and rise again 30s after breaking. 8 min. | Bloodmoon Blade, Bow, Wand and Rod |
+| The Ascension | Frozen Starfall (#46) | Final raid boss: four shield phases with void adds and every mechanic in the game. Deaths are permanent. 12 min. | Ring and Amulet of Ascension |
+
+Quests 5–10 open with generated hunting grounds (`open: 'z12'` and so on; `#n` is the zone index) and use the monster strength of the zone after it.
 
 Quest monsters give gold and exp but no loot. Simulated 4-bot parties need 1–3 tries per quest.
 
 ## Items
 
-- **Generated gear:** 15 families × 11 tiers (`GEAR_TIERS`), with ids `<family><tier>` such as `sword0` to `sword10`. Tiers 7–10 (Frostforged, Shadow, Infernal, Void) belong to the four late zones.
+- **Generated gear:** 15 families × 50 tiers (`GEAR_TIERS`, one per hunting ground), with ids `<family><tier>` such as `sword0` to `sword49`. Tiers 7+ get generated names (`TIER_PREFIX`: Frostforged, Shadow, Infernal, Void, Mythril … Timeless) and hue-wheel colours.
+  - Stats: tiers 7–10 extrapolate the hand-written growth; from tier 11 the growth eases toward `BAL.gearLate` (×1.05) per tier. Prices past tier 10 follow the zones' gold income.
+  - **Late multiplier (`lateMul`):** with a tier 11+ weapon, damage spells and attack runes are multiplied by the weapon's attack relative to tier 10, so mages keep pace with knights and with monster HP. Healing spells use `lateHeal` (√(level/450)) instead.
   - Weapons: sword, axe, club, bow (tier 0 is a one-handed spear; tiers 1+ are two-handed bows), wand, rod.
   - Armour and accessories: helmet, armor, legs, boots, shield, robe, book, amulet, ring.
 - **Where gear comes from:**
-  - Tier t is sold once zone t is unlocked. The shop shows the newest two tiers; tier 10 only drops.
+  - Tier t is sold once zone t is unlocked. The shop shows the newest two tiers; tier 49 only drops.
   - Monsters drop gear of the zone's tier, sometimes one tier higher.
-- **Each boss** drops 2 gear pieces, potions, and a chance at a **unique** item: Gorehorn's Helm, Rat King's Ring, Warlord's Amulet, Hydra Scale Armor (poison immunity), Pharaoh's Ankh, Ashwing's Crown, Rimefang Mantle, Nightfall Ring, Hellheart, Eye of Hunger. Quest rewards are listed under Quests.
+- **Each boss** drops 2 gear pieces, potions, and a chance at a **unique** item: Gorehorn's Helm, Rat King's Ring, Warlord's Amulet, Hydra Scale Armor (poison immunity), Pharaoh's Ankh, Ashwing's Crown, Rimefang Mantle, Nightfall Ring, Hellheart, Eye of Hunger. Each generated boss has its own unique (`u_<boss>`: the slot's gear one tier up, +25%, plus damage, speed or HP). Quest rewards are listed under Quests.
 - **Creature products** (junk such as Rat Tail, Dragon Scale) exist only to be sold. There is a one-click "sell all".
 - **Potions:** a health potion heals 60 + 5×level and a mana potion restores 50 + 4×level. Both cost 40g, come from the shared bag, and are used with Q and E.
 
@@ -137,8 +147,23 @@ Each zone has 5 monster "slots" plus a boss. `WAVE_TPL` mixes the slots into 10 
 | 7 | Nightfall Crypt | crypt | shade, bone knight, vampire (drain), banshee, necromancer (summons) | The Pale Count |
 | 8 | Infernal Citadel | hell/lava | hellhound, fire devil, demon skeleton, brute, demon | Azgaroth |
 | 9 | The Abyss | void | voidling, void worm, stalker, star eye, abyss dragon | The Nameless Hunger |
+| 10–49 | generated (`BANDS` in data.js) | tinted base themes | stronger, recoloured versions of the matching base zone's monsters | the base boss with a harder script |
 
-Level labels (`ZONES[].lvl`) come from simulator levels at the first clear. The full 10 zones take about 8 hours of play for a 4-player bot party, then endless tiers.
+**Zones 10–49** are four "ages" of ten zones (ids `z10`…`z49`); each age walks the ten base themes again:
+
+| Age | Prefix, tint | Zones |
+|---|---|---|
+| 0 (10–19) | Corrupted, purple | Blighted Meadows, Rotting Undercity, Fallen Bastion, Witchrot Fen, Cursed Dunes, Shadowflame Depths, Frostblight Peaks, Desecrated Ossuary, Plaguefire Pits, Corrupted Nexus |
+| 1 (20–29) | Ashen, grey | Ashfall Plains, Cinder Drains, Burnt Stronghold, Greywater Bog, Bonedust Wastes, Smoldering Caverns, Pale Tundra, Ash Crypts, Cinderwaste, The Grey Nowhere |
+| 2 (30–39) | Radiant, gold | Sunspire Fields, Golden Cisterns, Gilded Bulwark, Glimmering Marsh, Golden Necropolis, Crystal Furnace, Aurora Glacier, Halls of Dawn, Sunforge Inferno, Celestial Breach |
+| 3 (40–49) | Voidborn, black | Starless Downs, Nether Sluice, Hollow Keep, Drowned Expanse, Eclipsed Sands, Magma Rift, Frozen Starfall, Tomb of Nothing, Riftburn Throne, The Final Dark |
+
+- Monster ids are `<base>_<age>`, e.g. `dragon_2` is the Radiant Dragon. Sprites and themes are the base ones, tinted (`tintDeep` in sprites.js).
+- Boss scripts get harder each age (`upgradeMech`): shorter gaps (2.6s minimum), harder hits, three shield phases with one more add, more and bigger marks, cross and x-cross combos from age 1, and ring-plus-marks combos in age 3.
+- The Dragon's Roost-themed zones (15, 25, 35, 45) are the walls of each age, as zone 5 is early on.
+- The Hunts panel lists the selected zone and the three newest in full, older ones on one line each, and only the next locked zone and quest.
+
+Level labels (`ZONES[].lvl`) come from simulator levels at the first clear; zones 10+ use `lvlAtZone` (600 × 1.033^(z−10)). A 4-player bot party clears the first 10 zones in about 9–10 hours and all 50 in about 28 hours (level ~2100), then endless tiers.
 
 - **Monster abilities** (fields in `MON_DEFS`): `ranged`, `poison`, `heal`, `aoe` (at self or target), `summon` (summoned monsters give 30% exp and no loot), `drain`, `pierce`.
 - **Arena:**

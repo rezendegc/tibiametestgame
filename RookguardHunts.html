@@ -116,6 +116,8 @@ table.tr button { padding: 2px 6px; margin-left: 2px; font-size: 11px; }
 .cls img { width: 68px; height: 68px; } .cls h3 { margin: 6px 0; } .cls p { font-size: 11px; color: #bbb; min-height: 58px; }
 #overlay { position: fixed; inset: 0; background: #000c; display: flex; align-items: center; justify-content: center; z-index: 20; }
 #overlay .pwin { padding: 20px; width: 420px; text-align: center; }
+.zone.compact { padding: 4px 12px; margin-bottom: 4px; display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.zone.compact h3 { margin: 0; font-size: 13px; }
 .zone.sel { border-color: #c9a040; box-shadow: 0 0 0 1px #c9a040 inset; }
 .zone h3 small { color: #9a9; font-weight: normal; }
 .wtime i { display: inline-block; width: 70px; height: 6px; background: #000; border: 1px solid #444; vertical-align: middle; margin-left: 4px; }
@@ -216,7 +218,11 @@ const BAL = {
   lvl: [20, 6, 2],                            // exp for level L -> L+1 = a + b * L^c
   skill: [8, 2.2, 2],                         // melee/distance/shielding (start at 10): a + b * (v-9)^c
   ml: [15, 6, 2],                             // magic level (start at 0-2): a + b * (v+1)^c
-  zone: { hp: 2.3, atk: 1.75, exp: 3.0, gold: 2.6 },   // per-zone growth of monster stats
+  zone: { hp: 2.3, atk: 1.75, exp: 3.0, gold: 2.6 },   // per-zone growth of monster stats (zones 1-9)
+  // Zones 10+ (see zoneStep): HP grows like player power (lvl x weapon-tier growth, x hpJump once at zone 10), exp and gold
+  // by a flat step (x jump at zone 10), damage eases toward atk (weight e^-(z-9)/zoneTaper). Tuned for level ~2000 at zone 49.
+  zoneLate: { lvl: 1.024, atk: 1.045, exp: 1.09, gold: 1.1, jump: 1.8, hpJump: 1.3 }, zoneTaper: 1.5,
+  gearLate: 1.05,                             // gear stat growth per tier from tier 11 on (eased the same way)
   base: { hp: 38, atk: 10, exp: 4, gold: 2 },           // zone 0 "1.0" monster
   partyCount: n => 0.25 + 0.1875 * n,         // monster count multiplier: 1 player 44%, 4 players 100%
   bossHp: n => 0.4 + 0.15 * n,
@@ -314,25 +320,43 @@ const GEAR = {
   ring:   { slot: 'ring', icon: 'ring', price: 150, hpR: [1, 2, 4, 7, 11, 16, 24],
             names: ['Copper Ring', 'Life Ring', 'Ring of Healing', 'Vital Ring', 'Ring of Renewal', 'Phoenix Ring', 'Eternal Ring'] },
 };
-const GEAR_TIERS = 11;
-const TIER_PREFIX = ['Frostforged', 'Shadow', 'Infernal', 'Void'];
+// One gear tier per hunting ground (50). Tiers 7-10 extrapolate the hand-written growth; from tier 11 the growth
+// eases toward BAL.gearLate per tier (same easing as the zones), and prices follow the zones' gold income.
+const GEAR_TIERS = 50;
+const TIER_PREFIX = ['Frostforged', 'Shadow', 'Infernal', 'Void', 'Mythril', 'Adamant', 'Starsteel', 'Duskwood', 'Bloodstone', 'Moonsilver', 'Sunforged', 'Stormcaller',
+  'Obsidian', 'Wyrmbone', 'Phoenix', 'Eclipse', 'Titanite', 'Spectral', 'Glacial', 'Thunderous', 'Venomous', 'Celestial', 'Abyssal', 'Runic', 'Dragonlord',
+  'Nightmare', 'Seraphic', 'Demonic', 'Primal', 'Arcane', 'Ethereal', 'Cosmic', 'Chaos', 'Astral', 'Infinite', 'Ascended', 'Divine', 'Eternal', 'Godforged',
+  'Worldsplitter', 'Mythic', 'Legendary', 'Timeless'];
 const GEAR_NOUN = { sword: 'Blade', axe: 'Axe', club: 'Hammer', bow: 'Bow', wand: 'Wand', rod: 'Rod', helmet: 'Helm', armor: 'Plate', legs: 'Legs', boots: 'Boots',
   shield: 'Shield', robe: 'Robe', book: 'Tome', amulet: 'Amulet', ring: 'Ring' };
+const hsl = (h, s, l) => 'hsl(' + Math.round(h) % 360 + ',' + s + '%,' + l + '%)';
+const goldRatio = t => { let r = 1; for (let z = 1; z <= t; z++) r *= zoneStep(z, 'gold'); return r; };
+for (let t = TIER_METAL.length; t < GEAR_TIERS; t++) { // generated tier colours: a hue wheel, darker and richer at the top end
+  const h = t * 47, l = 62 - (t % 3) * 6;
+  TIER_METAL.push([hsl(h, 55, l + 15), hsl(h, 45, l - 22)]); TIER_ARMOR.push([hsl(h + 20, 45, l), hsl(h + 20, 50, l - 30)]); TIER_CLOTH.push([hsl(h + 180, 50, l - 5), hsl(h + 200, 55, l - 32)]);
+}
 for (const fam in GEAR) {
   const g = GEAR[fam];
   for (const k of ['atk', 'dmg', 'arm', 'def', 'mp', 'hp', 'hpR', 'range']) {
     const a = g[k]; if (!a) continue;
-    while (a.length < GEAR_TIERS) { const n = a.length; a.push(k === 'range' ? 7 : Math.round(a[n - 1] * Math.max(1.15, a[n - 1] / Math.max(1, a[n - 2])))); }
+    while (a.length < GEAR_TIERS) {
+      const n = a.length;
+      if (k === 'range') { a.push(7); continue; }
+      const r0 = Math.max(1.15, a[n - 1] / Math.max(1, a[n - 2]));
+      const r = n <= 10 ? r0 : BAL.gearLate + (Math.max(1.15, a[10] / Math.max(1, a[9])) - BAL.gearLate) * Math.exp(-(n - 10) / BAL.zoneTaper);
+      a.push(Math.max(a[n - 1] + 1, Math.round(a[n - 1] * r)));
+    }
   }
-  if (g.colors) g.colors.push('#a0f0ff', '#a080c0', '#ff4010', '#d060ff');
+  if (g.colors) { g.colors.push('#a0f0ff', '#a080c0', '#ff4010', '#d060ff'); for (let t = g.colors.length; t < GEAR_TIERS; t++) g.colors.push(hsl(t * 47 + (fam === 'rod' ? 120 : 0), 90, 65)); }
   while (g.names.length < GEAR_TIERS) g.names.push(TIER_PREFIX[g.names.length - 7] + ' ' + GEAR_NOUN[fam]);
 }
+const gearPrice = (base, t) => Math.round(base * (t <= 10 ? Math.pow(BAL.gearPrice, t) : Math.pow(BAL.gearPrice, 10) * Math.pow(goldRatio(t) / goldRatio(10), 1.04)));
 const ITEMS = {};
 for (const fam in GEAR) {
   const g = GEAR[fam];
   for (let t = 0; t < GEAR_TIERS; t++) {
-    const it = { name: g.names[t], fam, tier: t, slot: g.slot, price: t < GEAR_TIERS - 1 ? Math.round(g.price * Math.pow(BAL.gearPrice, t)) : 0 };
-    it.value = Math.round(g.price * Math.pow(BAL.gearPrice, t) * 0.3);
+    const it = { name: g.names[t], fam, tier: t, slot: g.slot, price: t < GEAR_TIERS - 1 ? gearPrice(g.price, t) : 0 };
+    it.value = Math.round(gearPrice(g.price, t) * 0.3);
     if (g.kind) it.kind = g.kind;
     if (g.atk) it.atk = g.atk[t];
     if (g.dmg) { it.dmg = [Math.round(g.dmg[t] * 0.75), Math.round(g.dmg[t] * 1.25)]; it.range = 5; it.color = g.colors[t]; }
@@ -349,8 +373,8 @@ for (const fam in GEAR) {
     else if (g.slot === 'weapon') icon = [g.icon, { w: m[0], W: m[1], g: '#c9a040', G: '#7a5a20', h: '#6b4423', H: '#3e2512' }];
     else if (fam === 'shield') icon = ['shield', { s: a[1], S: a[0], c: m[0] }];
     else if (fam === 'book') icon = ['book', { b: a[0], B: a[1], p: '#f0e8d0', g: '#e0c060' }];
-    else if (fam === 'amulet') icon = ['amulet', { c: '#c0a070', g: m[1], G: ['#e09040', '#d0d8e0', '#e03050', '#4060ff', '#30d060', '#ff3030', '#fff080'][t] }];
-    else if (fam === 'ring') icon = ['ring', { r: '#d0b040', G: ['#c08040', '#40e060', '#60ff60', '#ff6080', '#40ffc0', '#ff8020', '#ffffff'][t], g: '#ffffff' }];
+    else if (fam === 'amulet') icon = ['amulet', { c: '#c0a070', g: m[1], G: ['#e09040', '#d0d8e0', '#e03050', '#4060ff', '#30d060', '#ff3030', '#fff080'][t] || hsl(t * 47, 85, 60) }];
+    else if (fam === 'ring') icon = ['ring', { r: '#d0b040', G: ['#c08040', '#40e060', '#60ff60', '#ff6080', '#40ffc0', '#ff8020', '#ffffff'][t] || hsl(t * 47 + 90, 85, 60), g: '#ffffff' }];
     else icon = [g.icon, { a: a[0], A: a[1] }];
     it.icon = icon;
     ITEMS[fam + t] = it;
@@ -416,9 +440,13 @@ for (const id in RUNES) {
   ITEMS[id] = { name: r.name, rune: true, price: r.price, value: 0, icon: ['rune', { s: '#8a8070', S: '#4a4438', c: r.color }], sym: r.sym };
 }
 const runeAllowed = (id, voc) => !RUNES[id].vocs || RUNES[id].vocs.includes(voc);
+// rune power / price by hunting grounds opened - 1. Past zone 9 they follow monster HP (power) and gold income (price).
+const statRatio = (k, a, b) => { let r = 1; for (let z = a + 1; z <= b; z++) r *= zoneStep(z, k); return r; };
+function runeMul(t) { return t <= 9 ? 1 + BAL.runePow * t : (1 + BAL.runePow * 9) * Math.pow(statRatio('hp', 9, t), 0.6); }
+function runeCost(t) { return t <= 9 ? Math.pow(BAL.runePrice, t) : Math.pow(BAL.runePrice, 9) * Math.pow(statRatio('gold', 9, t), 0.9); }
 function runeRange(id, C, tier) { // tier: hunting grounds opened - 1
   const r = RUNES[id]; if (!r.mul) return null;
-  const pw = spellPow(C, r.pow), k = cstats(C).dmgMul * (1 + BAL.runePow * (tier || 0)), b = r.base || [0, 0];
+  const pw = spellPow(C, r.pow), k = cstats(C).dmgMul * runeMul(tier || 0) * (r.kind === 'heal' ? 1 : lateMul(C)), b = r.base || [0, 0];
   return [Math.round((b[0] + r.mul[0] * pw) * k), Math.round((b[1] + r.mul[1] * pw) * k)];
 }
 
@@ -428,7 +456,7 @@ function itemDesc(it) {
   if (it.quest) p.push('quest reward');
   if (it.tier != null) p.push('tier ' + it.tier);
   if (it.atk) p.push('Atk ' + it.atk);
-  if (it.dmg) p.push('Dmg ' + it.dmg[0] + '-' + it.dmg[1]);
+  if (Array.isArray(it.dmg)) p.push('Dmg ' + it.dmg[0] + '-' + it.dmg[1]);
   if (it.range) p.push('Range ' + it.range);
   if (it.twoHand) p.push('two-handed');
   if (it.aspd) p.push(Math.round((1 / it.aspd - 1) * 100) + '% faster attacks');
@@ -545,8 +573,15 @@ function spellPow(C, p) {
   if (p === 'melee') { const k = w && ['sword', 'axe', 'club'].includes(w.kind) ? w.kind : 'club'; return L + s[k] * 0.8 + watk * 0.6; }
   return L + s.ml * 1.6 + 5; // magic
 }
+// Late game (weapon tier 11+): spells and attack runes grow with the weapon's tier, like weapon attacks do, so every
+// vocation keeps pace with monster HP. Healing grows with the level-driven HP pool instead (lateHeal).
+function lateMul(C) {
+  const w = ITEMS[C.equip.weapon], t = w ? (w.tier != null ? w.tier : w.ltier || 0) : 0;
+  return t > 10 ? GEAR.sword.atk[t] / GEAR.sword.atk[10] : 1;
+}
+function lateHeal(C) { return Math.max(1, Math.pow(C.level / 450, 0.5)); }
 function spellRange(id, C, lv) {
-  const s = SPELLS[id], sc = (1 + 0.15 * (lv - 1)) * cstats(C).dmgMul, pw = spellPow(C, s.pow || 'magic');
+  const s = SPELLS[id], heal = /heal|Heal|hot|shield/.test(s.kind), sc = (1 + 0.15 * (lv - 1)) * cstats(C).dmgMul * (heal ? lateHeal(C) : lateMul(C)), pw = spellPow(C, s.pow || 'magic');
   if (!s.mul) return null;
   const b = s.base || [0, 0];
   return [Math.round((b[0] + s.mul[0] * pw) * sc), Math.round((b[1] + s.mul[1] * pw) * sc)];
@@ -676,9 +711,23 @@ const BOSS_MECH = {
 for (const id in BOSS_MECH) { MON_DEFS[id].mech = BOSS_MECH[id]; delete MON_DEFS[id].aoe; }
 // Compute absolute stats per monster from the zone baseline.
 const MONS = {};
+const ZB_MEMO = [];
+// growth factor of stat k from zone z-1 to zone z
+// Zones 10+: exp and gold grow by a flat step (zone 10 gets a one-time `jump`), so each zone takes about as long as
+// the last; monster HP grows with player power (weapon tier growth x level growth, BAL.zoneLate.lvl); damage eases down.
+function zoneStep(z, k) {
+  const e = BAL.zone[k], l = BAL.zoneLate[k];
+  if (z <= 9) return e;
+  if (k === 'exp' || k === 'gold') return z === 10 ? BAL.zoneLate.jump : l;
+  if (k === 'hp') return BAL.zoneLate.lvl * GEAR.sword.atk[z] / GEAR.sword.atk[z - 1] * (z === 10 ? BAL.zoneLate.hpJump : 1);
+  return l + (e - l) * Math.exp(-(z - 9) / BAL.zoneTaper);
+}
 function zoneBase(z) {
-  const b = BAL.base, g = BAL.zone;
-  return { hp: b.hp * Math.pow(g.hp, z), atk: b.atk * Math.pow(g.atk, z), exp: b.exp * Math.pow(g.exp, z), gold: b.gold * Math.pow(g.gold, z), arm: 1 + 2.5 * z };
+  if (ZB_MEMO[z]) return ZB_MEMO[z];
+  const b = BAL.base;
+  const o = z === 0 ? { hp: b.hp, atk: b.atk, exp: b.exp, gold: b.gold } : (() => { const p = zoneBase(z - 1); return { hp: p.hp * zoneStep(z, 'hp'), atk: p.atk * zoneStep(z, 'atk'), exp: p.exp * zoneStep(z, 'exp'), gold: p.gold * zoneStep(z, 'gold') }; })();
+  o.arm = 1 + 2.5 * Math.min(z, 9) + 1.5 * Math.max(0, z - 9);
+  return ZB_MEMO[z] = o;
 }
 function buildMonsters() {
   for (const k in MONS) delete MONS[k];
@@ -740,9 +789,82 @@ const ZONES = [
     slots: [['shade'], ['bone_knight'], ['banshee', 'necromancer'], ['vampire'], ['necromancer', 'vampire']], boss: 'pale_count' },
   { id: 'citadel', name: 'Demon Citadel', theme: 'hell', lvl: '175-290', desc: 'A fortress of black iron over a lava sea. Demons, hellhounds and brutes guard Prince Azgaroth.',
     slots: [['hellhound'], ['fire_devil'], ['demon_skel', 'fire_devil'], ['brute'], ['demon']], boss: 'azgaroth' },
-  { id: 'abyss', name: 'The Abyss', theme: 'void', lvl: '290+', desc: 'The edge of the world, where the stars watch back. The Nameless Hunger devours all. Endless tiers await.',
+  { id: 'abyss', name: 'The Abyss', theme: 'void', lvl: '290-600', desc: 'The edge of the world, where the stars watch back. The Nameless Hunger devours all. Endless tiers await.',
     slots: [['voidling'], ['star_eye'], ['stalker', 'void_worm'], ['void_worm', 'stalker'], ['abyss_dragon']], boss: 'hunger' },
 ];
+// ===================== Generated hunting grounds (zones 10-49) =====================
+// Four "ages" (bands) of ten zones. Each age walks the ten themes again with stronger, recoloured versions of that
+// theme's monsters (id `<base>_<band>`, e.g. dragon_2), a new boss script and a unique drop. Everything is
+// deterministic, so every peer builds the same content.
+const BANDS = [
+  { prefix: 'Corrupted', tint: '#8030c0', amt: 0.32 },
+  { prefix: 'Ashen', tint: '#3a3a3a', amt: 0.42 },
+  { prefix: 'Radiant', tint: '#ffd040', amt: 0.34 },
+  { prefix: 'Voidborn', tint: '#100830', amt: 0.45 },
+];
+const BASE_THEMES = ['meadow', 'sewer', 'fort', 'swamp', 'desert', 'cave', 'ice', 'crypt', 'hell', 'void'];
+const GEN_ZONE_NAMES = {
+  meadow: ['Blighted Meadows', 'Ashfall Plains', 'Sunspire Fields', 'Starless Downs'],
+  sewer: ['Rotting Undercity', 'Cinder Drains', 'Golden Cisterns', 'Nether Sluice'],
+  fort: ['Fallen Bastion', 'Burnt Stronghold', 'Gilded Bulwark', 'Hollow Keep'],
+  swamp: ['Witchrot Fen', 'Greywater Bog', 'Glimmering Marsh', 'Drowned Expanse'],
+  desert: ['Cursed Dunes', 'Bonedust Wastes', 'Golden Necropolis', 'Eclipsed Sands'],
+  cave: ['Shadowflame Depths', 'Smoldering Caverns', 'Crystal Furnace', 'Magma Rift'],
+  ice: ['Frostblight Peaks', 'Pale Tundra', 'Aurora Glacier', 'Frozen Starfall'],
+  crypt: ['Desecrated Ossuary', 'Ash Crypts', 'Halls of Dawn', 'Tomb of Nothing'],
+  hell: ['Plaguefire Pits', 'Cinderwaste', 'Sunforge Inferno', 'Riftburn Throne'],
+  void: ['Corrupted Nexus', 'The Grey Nowhere', 'Celestial Breach', 'The Final Dark'],
+};
+const GEN_DESC = ['Corruption has seeped into old hunting grounds. Familiar foes return twisted and far stronger.',
+  'The world burned and these lands remember. Ash-grey hunters stalk what is left.',
+  'Light itself has turned hostile. Radiant monsters blaze with stolen sun.',
+  'The void spills into everything. The last age before the end of the world.'];
+// unique drop slot per theme (so every age adds one item per slot type)
+const GEN_UNIQUE_SLOT = { meadow: 'head', sewer: 'ring', fort: 'shield', swamp: 'body', desert: 'neck', cave: 'legs', ice: 'feet', crypt: 'ring', hell: 'neck', void: 'body' };
+const GEN_UNIQUE_FAM = { head: 'helmet', ring: 'ring', shield: 'shield', body: 'armor', neck: 'amulet', legs: 'legs', feet: 'boots' };
+const GEN_MONS = {}; // id -> { base, band } (sprites.js recolours the base sprite)
+const genId = (base, b) => base + '_' + b;
+function upgradeMech(mc, b) { // later ages: faster scripts, harder hits, more marks, extra combos
+  const m = JSON.parse(JSON.stringify(mc));
+  m.gap = Math.max(2.6, +(mc.gap * (0.9 - 0.04 * b)).toFixed(2)); m.dmg = +((mc.dmg || 3) + 0.15 * (b + 1)).toFixed(2);
+  m.phases = [0.75, 0.5, 0.25]; m.addN = mc.addN + 1; m.adds = genId(mc.adds, b);
+  for (const s of m.seq) if (s.k === 'mark') { s.n = (s.n || 1) + 1 + (b >> 1); s.r = Math.min(2, s.r + (b >= 2 ? 1 : 0)); }
+  if (!m.seq.some(s => s.k === 'mark')) m.seq.push({ k: 'mark', r: 1, n: 2 + b, gap: 1.2 });
+  if (b >= 1) m.seq.push({ k: 'combo', s: [{ k: 'cross', len: 9 }, { k: 'xcross', len: 9 }] });
+  if (b >= 3) m.seq.push({ k: 'combo', s: [{ k: 'ring', r1: 2, r2: 6 }, { k: 'mark', r: 1, n: 3, gap: 1 }] });
+  return m;
+}
+BANDS.forEach((B, b) => BASE_THEMES.forEach((th, ti) => {
+  const src = ZONES[ti], z = 10 + b * 10 + ti, tag = genId('', b);
+  const newMon = base => {
+    const id = genId(base, b); if (MON_DEFS[id]) return id;
+    const d = JSON.parse(JSON.stringify(MON_DEFS[base]));
+    d.z = z; d.name = B.prefix + ' ' + d.name.replace(/^The /, '');
+    if (d.junk) d.junk[0] = B.prefix + ' ' + d.junk[0];
+    if (d.summon) d.summon.type = newMon(d.summon.type);
+    delete d.unique;
+    MON_DEFS[id] = d; GEN_MONS[id] = { base, band: b };
+    return id;
+  };
+  const slots = src.slots.map(s => s.map(newMon));
+  const boss = newMon(src.boss), bd = MON_DEFS[boss];
+  bd.mech = upgradeMech(BOSS_MECH[src.boss], b); bd.hp = Math.round(bd.hp * (1 + 0.1 * b));
+  newMon(BOSS_MECH[src.boss].adds);
+  // unique: the slot's gear one tier above the zone, +25%, with a bonus
+  const slot = GEN_UNIQUE_SLOT[th], g = GEAR[GEN_UNIQUE_FAM[slot]], t = Math.min(GEAR_TIERS - 1, z + 1), uid = 'u_' + boss;
+  const u = { name: bd.name + "'s " + GEN_UNIQUE_FAM[slot].replace(/^\w/, c => c.toUpperCase()), slot, rare: true, value: Math.round(gearPrice(g.price, t) * 3),
+    icon: [g.icon, slot === 'ring' ? { r: '#d0b040', G: B.tint, g: '#fff' } : slot === 'neck' ? { c: '#c0a070', g: B.tint, G: hsl(z * 37, 90, 60) } : slot === 'shield' ? { s: B.tint, S: hsl(z * 37, 60, 55), c: '#fff' } : { a: hsl(z * 37, 55, 55), A: B.tint }] };
+  for (const k of ['arm', 'def', 'hp', 'mp', 'hpR']) if (g[k]) u[k] = Math.round(g[k][t] * 1.25);
+  if (u.hpR) u.mpR = u.hpR;
+  if (slot === 'neck' || slot === 'ring') u.dmg = +(0.12 + 0.03 * b).toFixed(2);
+  if (slot === 'feet') u.spd = 0.4;
+  if (slot === 'body' || slot === 'head' || slot === 'legs') u.hp = Math.round((u.hp || 0) + GEAR.amulet.hp[t] * 0.4);
+  ITEMS[uid] = u; bd.unique = uid;
+  ZONES.push({ id: 'z' + z, name: GEN_ZONE_NAMES[th][b], theme: th + tag, base: th, band: b, lvl: '', desc: GEN_DESC[b] + ' Ruled by ' + bd.name + '.', slots, boss });
+}));
+// level labels for the generated zones
+ZONES.forEach((z, i) => { if (i >= 10 && !z.lvl) z.lvl = Math.round(lvlAtZone(i)) + '-' + Math.round(lvlAtZone(i + 1)); });
+function lvlAtZone(i) { return 600 * Math.pow(1.033, i - 10); } // fitted to the simulator (docs/BALANCE.md)
 const ZONE_IDX = {}; ZONES.forEach((z, i) => { ZONE_IDX[z.id] = i; z.idx = i; });
 // ===================== Quests =====================
 // Optional one-off challenges with their own rules (Host.startQuest / updateQuest). The first clear gives the
@@ -761,12 +883,75 @@ const QUESTS = {
   annihilation: { name: 'The Annihilation Chamber', open: 'roost', z: 5, map: 'q_chamber', reward: ['annihilator', 'doom_bow', 'hellfire_wand', 'hellfire_rod'], limit: 600,
     rule: 'Everything attacks at once in a sealed room. No waves, no timer pressure — but deaths are permanent.',
     desc: 'Six chamber demons and their flames wake together. Survive and kill them all. Four reward chests wait behind them.' },
+  // ---- late quests (each with its own twist, see Host.updateQuest)
+  storm: { name: 'The Eye of the Storm', open: 'z12', z: 13, map: 'q_storm', reward: ['storm_boots'], limit: 100, survive: true,
+    rule: 'Survive until the storm passes. Lightning marks every player every 2.4s and storm lines sweep the arena every 5s. Dead players stay down.',
+    desc: 'Stand in the eye of a living storm while its spirits hunt you. Nothing to kill: just keep moving and stay alive.' },
+  twins: { name: 'The Twin Kings', open: 'z18', z: 19, map: 'q_twins', reward: ['twin_crown'], limit: 420,
+    rule: 'Kill both kings within 12 seconds of each other: a fallen king is raised by his twin after 12s (at half health). Dead players stay down.',
+    desc: 'The Solar and Lunar Kings share one life. Wear them down together, then finish them at the same time.' },
+  sanctum: { name: 'The Sinking Sanctum', open: 'z24', z: 25, map: 'q_sanctum', reward: ['abyssal_plate'], limit: 300,
+    rule: 'Every 20s the outer ring of the floor sinks into the abyss (watch the warning). Sunken floor burns you every second. Kill the Lord before there is nowhere left to stand. Dead players stay down.',
+    desc: 'The sanctum is falling apart under its Lord. Fight him on shrinking ground.' },
+  gauntlet: { name: 'The Gauntlet of Ages', open: 'z31', z: 32, map: 'q_gauntlet', reward: ['champion_amulet'], limit: 600,
+    rule: 'Five echoes of old bosses, one after another, with 6s to breathe between them. Every echo keeps its full script. Dead players stay down.',
+    desc: 'Face the echoes of Gorehorn, Grukk, the Pharaoh, Rimefang and Azgaroth back to back.' },
+  ritual: { name: 'The Blood Ritual', open: 'z38', z: 39, map: 'q_ritual', reward: ['blood_blade', 'blood_bow', 'blood_wand', 'blood_rod'], limit: 480,
+    rule: 'The Blood Priest cannot be hurt while any of the four Blood Totems stands, and the totems heal him. Broken totems rise again after 30s. Dead players stay down.',
+    desc: 'Break the totems, then burn the priest down before they rise again.' },
+  ascension: { name: 'The Ascension', open: 'z46', z: 47, map: 'q_ascend', reward: ['ascended_ring', 'ascended_amulet'], limit: 720,
+    rule: 'The final trial: four shield phases, every boss mechanic in the game, and deaths are permanent.',
+    desc: 'Something waits at the end of the world. Beat it and ascend.' },
 };
+// quest-only monsters of the late quests (sprites: `look` = [monster to recolour, tint, amount])
+Object.assign(MON_DEFS, {
+  storm_spirit: { z: 13, name: 'Storm Spirit', quest: true, hp: 1, atk: 1, spd: 2.8, ranged: { r: 4, dmg: 1.1, cd: 2.2, color: '#a0c0ff', magic: true }, look: ['frost_wisp', '#4080ff', 0.35] },
+  twin_sun: { z: 19, name: 'The Solar King', quest: true, boss: true, hp: 40, atk: 2.6, arm: 2.2, spd: 2.3, look: ['pharaoh', '#ffa000', 0.35],
+    mech: { gap: 3.6, dmg: 3, phases: [], seq: [{ k: 'cone', len: 5 }, { k: 'mark', r: 1, n: 2, gap: 1.2 }, { k: 'nova', r: 2 }] } },
+  twin_moon: { z: 19, name: 'The Lunar King', quest: true, boss: true, hp: 40, atk: 2.6, arm: 2.2, spd: 2.3, look: ['pale_count', '#80a0ff', 0.4],
+    mech: { gap: 3.6, dmg: 3, phases: [], seq: [{ k: 'ring', r1: 1, r2: 3 }, { k: 'leap', r: 1 }, { k: 'xcross', len: 7 }] } },
+  sanctum_shade: { z: 25, name: 'Sinking Shade', quest: true, hp: 1.2, atk: 1.1, spd: 2.8, look: ['shade', '#40c0a0', 0.4] },
+  sanctum_lord: { z: 25, name: 'Lord of the Sinking Sanctum', quest: true, boss: true, hp: 70, atk: 2.8, arm: 2.3, spd: 2.1, look: ['azgaroth', '#40c0a0', 0.4],
+    mech: { gap: 3.4, dmg: 3, phases: [0.66, 0.33], adds: 'sanctum_shade', addN: 3, seq: [{ k: 'nova', r: 2 }, { k: 'mark', r: 1, n: 3, gap: 1.1 }, { k: 'cone', len: 6 }, { k: 'cross', len: 8 }] } },
+  blood_totem: { z: 39, name: 'Blood Totem', quest: true, hp: 4, atk: 0.1, arm: 2, spd: 1, still: true, heal: { r: 40, amt: 1, cd: 6 }, look: ['golem', '#a00010', 0.5] },
+  blood_priest: { z: 39, name: 'The Blood Priest', quest: true, boss: true, hp: 45, atk: 2.8, arm: 2.4, spd: 2.2, look: ['necromancer', '#c00020', 0.45],
+    mech: { gap: 3.2, dmg: 3.2, phases: [], seq: [{ k: 'mark', r: 2, n: 2, gap: 1.3 }, { k: 'cone', len: 6 }, { k: 'ring', r1: 1, r2: 4 }, { k: 'leap', r: 1 }, { k: 'combo', s: [{ k: 'cross', len: 9 }, { k: 'xcross', len: 9 }] }] } },
+  ascended: { z: 47, name: 'The Ascended One', quest: true, boss: true, hp: 120, atk: 3, arm: 2.6, spd: 2.4, look: ['hunger', '#ffffff', 0.35],
+    mech: { gap: 2.8, dmg: 3.4, phases: [0.8, 0.6, 0.4, 0.2], adds: 'voidling_3', addN: 4, seq: [{ k: 'mark', r: 2, n: 4, gap: 1 }, { k: 'combo', s: [{ k: 'cross', len: 10 }, { k: 'xcross', len: 10 }] },
+      { k: 'leap', r: 2 }, { k: 'ring', r1: 2, r2: 6 }, { k: 'cone', len: 8 }, { k: 'combo', s: [{ k: 'nova', r: 3 }, { k: 'mark', r: 1, n: 2, gap: 1.2 }] }] } },
+});
+// The Gauntlet: echoes of five old bosses with third-age scripts, at quest strength, half their usual health
+const GAUNTLET = ['gorehorn', 'grukk', 'pharaoh', 'rimefang', 'azgaroth'].map(b => {
+  const id = 'echo_' + b, d = JSON.parse(JSON.stringify(MON_DEFS[b]));
+  Object.assign(d, { z: 32, quest: true, name: 'Echo of ' + d.name.replace(/^The /, ''), hp: Math.round(d.hp * 0.45), look: [b, '#a0a0ff', 0.3] });
+  delete d.unique; d.mech = upgradeMech(BOSS_MECH[b], 2); d.mech.phases = [0.5];
+  if (d.summon) d.summon.type = genId(d.summon.type, 2);
+  MON_DEFS[id] = d; return id;
+});
+// late quest rewards, sized from the gear tiers just above where each quest opens
+(() => {
+  const G = (fam, k, t) => GEAR[fam][k][Math.min(GEAR_TIERS - 1, t)];
+  const ic = (tpl, pal) => [tpl, pal];
+  Object.assign(ITEMS, {
+    storm_boots: { name: 'Stormweave Boots', slot: 'feet', arm: Math.round(G('boots', 'arm', 15) * 1.3), hp: Math.round(G('amulet', 'hp', 13) * 0.3), spd: 0.6, value: Math.round(gearPrice(35, 15)), rare: true, quest: true, icon: ic('boots', { a: '#a0c0ff', A: '#2040a0' }) },
+    twin_crown: { name: 'Crown of the Twin Kings', slot: 'head', arm: Math.round(G('helmet', 'arm', 21) * 1.3), hp: Math.round(G('amulet', 'hp', 19) * 0.6), mp: Math.round(G('robe', 'mp', 19) * 0.5), dmg: 0.08, value: Math.round(gearPrice(35, 21)), rare: true, quest: true, icon: ic('helmet', { a: '#ffd040', A: '#6080ff' }) },
+    abyssal_plate: { name: 'Abyssal Plate', slot: 'body', arm: Math.round(G('armor', 'arm', 27) * 1.3), hp: Math.round(G('amulet', 'hp', 25) * 0.8), mp: Math.round(G('robe', 'mp', 25) * 0.4), value: Math.round(gearPrice(60, 27)), rare: true, quest: true, icon: ic('armor', { a: '#40c0a0', A: '#0a2a28' }) },
+    champion_amulet: { name: "Champion's Amulet", slot: 'neck', hp: Math.round(G('amulet', 'hp', 34) * 1.3), arm: G('amulet', 'arm', 34), dmg: 0.3, value: Math.round(gearPrice(120, 34)), rare: true, quest: true, icon: ic('amulet', { c: '#ffd040', g: '#806010', G: '#ff4040' }) },
+    blood_blade: { name: 'Bloodmoon Blade', slot: 'weapon', kind: 'sword', ltier: 43, atk: G('sword', 'atk', 42), aspd: 0.85, value: Math.round(gearPrice(80, 42)), rare: true, quest: true, icon: ic('sword', { w: '#ff6060', W: '#600010', g: '#202020', G: '#a00010', h: '#200404', H: '#100202' }) },
+    blood_bow: { name: 'Bloodmoon Bow', slot: 'weapon', kind: 'dist', ltier: 43, atk: G('bow', 'atk', 42), range: 7, twoHand: true, value: Math.round(gearPrice(80, 42)), rare: true, quest: true, icon: ic('bow', { h: '#a00010', H: '#300004', t: '#ff8080' }) },
+    blood_wand: { name: 'Bloodmoon Wand', slot: 'weapon', kind: 'wand', ltier: 43, dmg: [Math.round(G('wand', 'dmg', 42) * 0.75), Math.round(G('wand', 'dmg', 42) * 1.25)], range: 5, color: '#ff2040', value: Math.round(gearPrice(90, 42)), rare: true, quest: true, icon: ic('wand', { h: '#2a0a0a', G: '#ff2040', g: '#ffe0e0' }) },
+    blood_rod: { name: 'Bloodmoon Rod', slot: 'weapon', kind: 'wand', ltier: 43, dmg: [Math.round(G('rod', 'dmg', 42) * 0.75), Math.round(G('rod', 'dmg', 42) * 1.25)], range: 5, color: '#ff60a0', value: Math.round(gearPrice(90, 42)), rare: true, quest: true, icon: ic('wand', { h: '#2a0a1a', G: '#ff60a0', g: '#ffe0f0' }) },
+    ascended_ring: { name: 'Ring of Ascension', slot: 'ring', hpR: Math.round(G('ring', 'hpR', 49) * 1.5), mpR: Math.round(G('ring', 'hpR', 49) * 1.5), dmg: 0.35, spd: 0.3, value: Math.round(gearPrice(150, 49)), rare: true, quest: true, icon: ic('ring', { r: '#ffffff', G: '#ffe080', g: '#fff' }) },
+    ascended_amulet: { name: 'Amulet of Ascension', slot: 'neck', hp: Math.round(G('amulet', 'hp', 49) * 1.6), mp: Math.round(G('robe', 'mp', 49) * 0.4), dmg: 0.3, value: Math.round(gearPrice(120, 49)), rare: true, quest: true, icon: ic('amulet', { c: '#ffffff', g: '#a0a0ff', G: '#ffffff' }) },
+  });
+})();
 const QUEST_IDS = Object.keys(QUESTS);
 function zoneWaves(zi) {
   const z = ZONES[zi];
   return WAVE_TPL.map((w, wi) => w.map(([slot, n], j) => slot === 'B' ? [z.boss, n] : [z.slots[slot][(wi + j) % z.slots[slot].length], n]));
 }
+// build absolute monster stats (now including the generated zones and the late quests)
+buildMonsters(); for (const id in ITEMS) ITEMS[id].id = id;
 
 </script>
 <script>
@@ -1108,6 +1293,20 @@ const THEMES = {
   void:   { floor: ['#1c1428', ['#241a34', '#16101e', '#2c2040']], path: ['#2a2038', ['#342844', '#221a2e']],
             pool: ['#05030a', '#2a1050', '#ffffff'], wall: ['#3a2a50', '#24183a', '#5a4478', '#100a1a'], deco: ['voidcrystal', 'obelisk', 'rock'] },
 };
+// ---- generated content: tinted copies of the base themes and monsters (see BANDS in data.js)
+function hexRgb(h) {
+  if (h.startsWith('hsl')) { const c = mkCanvas(1, 1), x = c.getContext('2d'); x.fillStyle = h; x.fillRect(0, 0, 1, 1); const d = x.getImageData(0, 0, 1, 1).data; return [d[0], d[1], d[2]]; }
+  h = h.replace('#', ''); if (h.length === 3) h = h.split('').map(c => c + c).join(''); return [0, 2, 4].map(i => parseInt(h.substr(i, 2), 16));
+}
+function tint(hex, to, amt) {
+  if (typeof hex !== 'string' || (hex[0] !== '#' && !hex.startsWith('hsl'))) return hex;
+  const a = hexRgb(hex), b = hexRgb(to);
+  return '#' + a.map((v, i) => Math.round(v + (b[i] - v) * amt).toString(16).padStart(2, '0')).join('');
+}
+const tintDeep = (o, to, amt) => Array.isArray(o) ? o.map(v => tintDeep(v, to, amt)) : o && typeof o === 'object' ? Object.fromEntries(Object.entries(o).map(([k, v]) => [k, tintDeep(v, to, amt)])) : tint(o, to, amt);
+BANDS.forEach((B, b) => BASE_THEMES.forEach(th => { THEMES[th + '_' + b] = Object.assign(tintDeep(THEMES[th], B.tint, B.amt * 0.8), { deco: THEMES[th].deco }); }));
+for (const id in GEN_MONS) { const { base, band } = GEN_MONS[id], B = BANDS[band]; MON_PAL[id] = [MON_PAL[base][0], tintDeep(MON_PAL[base][1], B.tint, B.amt)]; if (MON_SCALE[base]) MON_SCALE[id] = MON_SCALE[base]; }
+for (const id in MON_DEFS) { const l = MON_DEFS[id].look; if (l && !MON_PAL[id]) { MON_PAL[id] = [MON_PAL[l[0]][0], tintDeep(MON_PAL[l[0]][1], l[1], l[2])]; if (MON_SCALE[l[0]]) MON_SCALE[id] = MON_SCALE[l[0]]; } }
 const TILES = {};
 function speckle(x, r, base, cols, n) {
   x.fillStyle = base; x.fillRect(0, 0, T, T);
@@ -1385,6 +1584,14 @@ function buildMaps() {
   vault.altars = [[3, 3], [21, 13], [21, 3], [3, 13]];
   MAPS.q_vault = clearSpots(vault, vault.altars, 'hell');
   MAPS.q_chamber = buildChamber();
+  MAPS.q_storm = buildArena({ name: 'Eye of the Storm', theme: 'ice_2' }, 7171);
+  MAPS.q_twins = clearSpots(buildArena({ name: 'Throne of the Twins', theme: 'desert_2' }, 7272), [[7, 8], [17, 8]], 'desert_2');
+  MAPS.q_sanctum = buildArena({ name: 'The Sinking Sanctum', theme: 'crypt_1' }, 7373);
+  MAPS.q_gauntlet = buildArena({ name: 'Gauntlet of Ages', theme: 'fort_3' }, 7474);
+  const rit = buildArena({ name: 'Altar of Blood', theme: 'hell_0' }, 7575);
+  rit.mspots = [[4, 3], [20, 3], [4, 13], [20, 13]];
+  MAPS.q_ritual = clearSpots(rit, rit.mspots, 'hell_0');
+  MAPS.q_ascend = buildArena({ name: 'The Ascension', theme: 'void_3' }, 7676);
 }
 
 // BFS: first step from (sx,sy) toward any tile satisfying goal(x,y). occ: Set of blocked indices.
@@ -1439,6 +1646,8 @@ function migrateSave(sv) {
     sv.run = null; sv.v = 2;
   }
   if (!sv.quests) sv.quests = {}; // added with quests; additive, no version bump needed
+  // hunting grounds 11-50 were added later: a zone already cleared opens the next one (additive, no version bump)
+  ZONES.forEach((z, i) => { const p = sv.prog[z.id], nz = ZONES[i + 1]; if (p && p.maxTier > 0 && nz && !sv.prog[nz.id]) sv.prog[nz.id] = newProg(); });
   for (const c of Object.values(sv.chars)) for (const id in c.spells) if (!SPELLS[id]) delete c.spells[id];
   return sv;
 }
@@ -1451,7 +1660,7 @@ function shopList(sv) {
   for (const fam in GEAR) for (let t = Math.max(0, top - 1); t <= top; t++) out.push(fam + t);
   return out;
 }
-const runePrice = (id, sv) => Math.round(RUNES[id].price * Math.pow(BAL.runePrice, unlockedZones(sv) - 1));
+const runePrice = (id, sv) => Math.round(RUNES[id].price * runeCost(unlockedZones(sv) - 1));
 const itemPrice = (id, sv) => ITEMS[id].rune ? runePrice(id, sv) : ITEMS[id].price;
 const WALL_OCC = { wall: true };
 const DIRN = (dx, dy) => dx > 0 ? 'e' : dx < 0 ? 'w' : dy < 0 ? 'n' : 's';
@@ -1715,6 +1924,9 @@ const Host = {
     }
     if (S.players.size && !this.alivePlayers().length) this.endRun(false);
   },
+  // Sinking Sanctum: ring index of a tile (0 = outermost walkable ring) and whether it has sunk
+  ringOf(x, y) { const m = this.map(); return Math.min(x - 1, y - 1, m.W - 2 - x, m.H - 2 - y); },
+  sunk(x, y) { const Q = this.S.q; return this.S.quest === 'sanctum' && Q && this.ringOf(x, y) < Q.sink; },
   revive(P, frac) {
     P.dead = false; P.reviveAt = 0; P.poison = null; P.hp = P.st.maxHp * frac; P.mp = P.st.maxMp * frac;
     this.rebuildOcc(); this.place(P);
@@ -1780,6 +1992,12 @@ const Host = {
       m.mspots.slice(0, demons + flames).forEach(([x, y], i) => this.spawn(i < demons ? 'chamber_demon' : 'chamber_flame', { x, y }, false));
     }
     if (id === 'vault') S.q.altars = m.altars.slice(0, clamp(n, 1, 4));
+    if (id === 'twins') { this.spawn('twin_sun', { x: 7, y: 8 }, false); this.spawn('twin_moon', { x: 17, y: 8 }, false); S.q.fall = {}; }
+    if (id === 'sanctum') { this.spawn('sanctum_lord', { x: 12, y: 4 }, false); S.q.sink = 0; S.q.sinkT = 20; S.q.burnT = 1; }
+    if (id === 'gauntlet') { S.q.gi = 0; S.q.gT = 2; }
+    if (id === 'ritual') { this.spawn('blood_priest', { x: 12, y: 8 }, false); S.q.tot = m.mspots.map(() => 0); S.q.totId = m.mspots.map(() => null); }
+    if (id === 'ascension') this.spawn('ascended', { x: 12, y: 5 }, false);
+    if (id === 'storm') { S.q.markT = 3; S.q.lineT = 5; }
     this.fx({ k: 'ban', s: q.name, sub: q.rule });
     this.log('Quest rule: ' + q.rule, '#ffb040');
     this.markMeta(); this.doSave();
@@ -1828,6 +2046,75 @@ const Host = {
         Q.prog = S.monsters.length;
         if (!S.monsters.length) return this.endQuest(true);
         break;
+      case 'storm': { // survive: marks under everyone, sweeping storm lines, spirits trickling in
+        trickle(['storm_spirit'], 3.5, 16);
+        const z = zoneBase(13), k = z.atk * 3, dmg = [Math.round(k * 0.8), Math.round(k * 1.2)], m = this.map();
+        Q.markT -= dt; Q.lineT -= dt;
+        if (Q.markT <= 0) { Q.markT = 2.4; for (const P of this.alivePlayers()) this.addTele(null, this.shape('circle', P.x, P.y, { r: 1 }), teleDelay(2, 13), dmg, '#80a0ff'); }
+        if (Q.lineT <= 0) {
+          Q.lineT = 5; const tiles = [], horiz = Q.alt++ % 2, c = horiz ? 2 + Math.floor(Math.random() * (m.H - 4)) : 2 + Math.floor(Math.random() * (m.W - 4));
+          for (let s = 0; s < (horiz ? m.W : m.H); s++) for (let o = -1; o <= 1; o++) tiles.push(horiz ? [s, c + o] : [c + o, s]);
+          this.addTele(null, tiles, teleDelay(2.5, 13), dmg, '#c0e0ff');
+        }
+        Q.prog = 'Survive the storm';
+        if (S.timer <= 0) return this.endQuest(true);
+        break;
+      }
+      case 'twins': { // both kings must fall within 12s of each other
+        const types = ['twin_sun', 'twin_moon'], up = types.map(t => S.monsters.find(o => o.type === t));
+        if (!up[0] && !up[1]) return this.endQuest(true);
+        types.forEach((t, i) => {
+          if (up[i]) { Q.fall[t] = 0; return; }
+          if (!Q.fall[t]) { Q.fall[t] = S.time; this.fx({ k: 'say', mid: up[1 - i].id, s: 'Brother! Rise again!', c: '#ffd040' }); this.log(MONS[t].name + ' falls — kill the other within 12 seconds!', '#ffd040'); }
+          else if (S.time - Q.fall[t] >= 12) {
+            const o = up[1 - i]; if (this.spawn(t, o, false)) { const M = S.monsters[S.monsters.length - 1]; M.hp = Math.round(M.mhp / 2); this.log(MONS[t].name + ' rises again!', '#ff6060'); }
+            Q.fall[t] = 0;
+          }
+        });
+        Q.prog = types.map((t, i) => up[i] ? Math.round(100 * up[i].hp / up[i].mhp) + '%' : 'fallen (' + Math.max(0, Math.ceil(12 - (S.time - Q.fall[t]))) + 's)').join(' / ');
+        break;
+      }
+      case 'sanctum': { // the floor sinks ring by ring; sunken floor burns
+        trickle(['sanctum_shade'], 7, 10);
+        Q.sinkT -= dt; Q.burnT -= dt;
+        if (Q.sinkT <= 3 && !Q.warned && Q.sink < 5) { Q.warned = true; const m = this.map(), tiles = []; for (let y = 1; y < m.H - 1; y++) for (let x = 1; x < m.W - 1; x++) if (this.ringOf(x, y) === Q.sink) tiles.push([x, y]); this.addTele(null, tiles, 3, [0, 0], '#40c0a0'); }
+        if (Q.sinkT <= 0 && Q.sink < 5) { Q.sink++; Q.sinkT = 20; Q.warned = false; this.log('The floor sinks into the abyss!', '#40c0a0'); this.markMeta(); }
+        if (Q.burnT <= 0) { Q.burnT = 1; for (const P of this.alivePlayers()) if (this.sunk(P.x, P.y)) this.hurtPlayer(P, Math.round(P.st.maxHp * 0.12), false, null, true); }
+        const L = S.monsters.find(o => o.type === 'sanctum_lord');
+        if (!L) return this.endQuest(true);
+        Q.prog = 'Lord ' + Math.round(100 * L.hp / L.mhp) + '% · floor ring ' + Q.sink + '/5';
+        break;
+      }
+      case 'gauntlet': { // boss rush with a short breather between echoes
+        const cur = S.monsters.find(o => GAUNTLET.includes(o.type));
+        if (!cur) {
+          if (Q.gi >= GAUNTLET.length) return this.endQuest(true);
+          Q.gT -= dt;
+          if (Q.gT <= 0) { this.spawn(GAUNTLET[Q.gi], { x: 12, y: 4 }, false); Q.gi++; Q.gT = 6; this.fx({ k: 'ban', s: MONS[GAUNTLET[Q.gi - 1]].name, sub: 'Echo ' + Q.gi + ' of ' + GAUNTLET.length }); }
+        }
+        Q.prog = 'Echo ' + Q.gi + '/' + GAUNTLET.length + (cur ? ' · ' + Math.round(100 * cur.hp / cur.mhp) + '%' : ' · next in ' + Math.ceil(Math.max(0, Q.gT)) + 's');
+        break;
+      }
+      case 'ritual': { // totems shield and heal the priest; broken totems rise again after 30s
+        const m = this.map(), pr = S.monsters.find(o => o.type === 'blood_priest');
+        if (!pr) return this.endQuest(true);
+        m.mspots.forEach(([x, y], i) => {
+          const alive = Q.totId[i] != null && S.monsters.some(o => o.id === Q.totId[i]);
+          if (alive) return;
+          if (Q.totId[i] != null) { Q.totId[i] = null; Q.tot[i] = S.time + 30; }
+          if (Q.tot[i] <= S.time && this.spawn('blood_totem', { x, y }, false)) { Q.totId[i] = S.monsters[S.monsters.length - 1].id; if (Q.tot[i]) this.log('A Blood Totem rises again!', '#ff4040'); }
+        });
+        const up = Q.totId.filter(i => i != null).length, was = pr.qinv; pr.qinv = up > 0;
+        if (was && !pr.qinv) { this.fx({ k: 'say', mid: pr.id, s: 'No! My totems!', c: '#ff4040' }); this.log('All totems are down — the Blood Priest is vulnerable!', '#ffb040'); }
+        Q.prog = 'Totems ' + up + '/4 · Priest ' + Math.round(100 * pr.hp / pr.mhp) + '%';
+        break;
+      }
+      case 'ascension': {
+        const A = S.monsters.find(o => o.type === 'ascended');
+        if (!A) return this.endQuest(true);
+        Q.prog = 'The Ascended One ' + Math.round(100 * A.hp / A.mhp) + '%';
+        break;
+      }
     }
     if (S.timer <= 0) { this.log("Time's up — the quest failed.", '#ff9060'); return this.endQuest(false); }
     if (S.players.size && !this.alivePlayers().length) this.endQuest(false);
@@ -1932,7 +2219,7 @@ const Host = {
     for (const T of due) {
       const M = T.mid != null ? this.mon(T.mid) : null;
       this.fx({ k: 'boom', tl: T.t, c: T.c });
-      for (const P of this.alivePlayers()) if (T.set.has(P.y * W + P.x)) this.hurtPlayer(P, ri(T.dmg[0], T.dmg[1]), false, M, true);
+      if (T.dmg[1] > 0) for (const P of this.alivePlayers()) if (T.set.has(P.y * W + P.x)) this.hurtPlayer(P, ri(T.dmg[0], T.dmg[1]), false, M, true);
       if (T.leap && M) { // the boss lands where the warning was, then hunts the player it leapt at
         const ox = M.x, oy = M.y; this.rebuildOcc(); S.occ.delete(oy * W + ox);
         if (!this.place(M, T.leap[0], T.leap[1])) { M.x = ox; M.y = oy; S.occ.set(oy * W + ox, M); }
@@ -2063,7 +2350,7 @@ const Host = {
       this.hurtPlayer(tgt, ri(d.ranged.dmg[0], d.ranged.dmg[1]) * M.dm, false, M, d.ranged.magic);
     }
     // --- movement
-    if (M.stepT <= 0) {
+    if (M.stepT <= 0 && !d.still) {
       const range = d.ranged ? Math.min(3, d.ranged.r) : 1;
       if (dist > range) {
         const spd = this.monSpeed(M), m = this.map();
@@ -2093,7 +2380,7 @@ const Host = {
   hitMon(M, raw, P, o = {}) {
     const d = MONS[M.type];
     if (M.hp <= 0) return;
-    if (M.inv) { this.fx({ k: 'num', x: M.x, y: M.y, v: 'shielded', c: '#ffe080', up: 1 }); return; }
+    if (M.inv || M.qinv) { this.fx({ k: 'num', x: M.x, y: M.y, v: 'shielded', c: '#ffe080', up: 1 }); return; }
     if (P.buffs.power > this.S.time) raw *= 1.25;
     let dmg = Math.round(raw - (o.phys ? ri(0, d.arm) : ri(0, d.arm) * 0.3));
     if (dmg <= 0) { this.fx({ k: 'puff', x: M.x, y: M.y }); M.threat[P.id] = (M.threat[P.id] || 0) + 1; return; }
@@ -2510,8 +2797,8 @@ const Host = {
     if (full) out.f = 1;
     const h = { ph: S.phase, mp: S.map, z: S.zone, w: S.wave, wt: WAVE_TPL.length, ws: S.waveState, tm: Math.max(0, Math.ceil(S.timer)), tmx: S.waveMax,
       left: S.queue.length + S.monsters.length, tier: S.tier, st: S.counting ? Math.ceil(S.startT) : 0,
-      fl: S.fields.map(f => [f.x, f.y, f.k]), q: 0, qp: 0, qa: 0, qh: 0 }; // header keys are merged on clients, so always send them
-    if (S.quest && S.phase === 'hunt') { h.q = S.quest; h.qp = S.q.prog; if (S.q.altars) { h.qa = S.q.altars; h.qh = S.q.held ? 1 : 0; } }
+      fl: S.fields.map(f => [f.x, f.y, f.k]), q: 0, qp: 0, qa: 0, qh: 0, sk: 0 }; // header keys are merged on clients, so always send them
+    if (S.quest && S.phase === 'hunt') { h.q = S.quest; h.qp = S.q.prog; h.sk = S.q.sink || 0; if (S.q.altars) { h.qa = S.q.altars; h.qh = S.q.held ? 1 : 0; } }
     const hk = JSON.stringify(h); if (hk !== pv.h) { pv.h = hk; out.h = h; }
     const diff = (store, rows, key) => {
       const changed = [], seen = new Set();
@@ -2526,7 +2813,7 @@ const Host = {
       return [P.id, P.name, P.char.voc, P.char.level, P.x, P.y, Math.ceil(P.hp), P.st.maxHp, Math.floor(P.mp), P.st.maxMp, P.dir, P.target,
         P.dead ? 1 : 0, r1(this.speedOf(P)), P.ready ? 1 : 0, P.char.equip.weapon || '', P.char.equip.shield || '', bf];
     }), 'p');
-    diff(pv.m, S.monsters.map(M => [M.id, M.type, M.x, M.y, M.hp, M.mhp, M.dir, r1(this.monSpeed(M)), M.inv ? 1 : 0]), 'm');
+    diff(pv.m, S.monsters.map(M => [M.id, M.type, M.x, M.y, M.hp, M.mhp, M.dir, r1(this.monSpeed(M)), M.inv || M.qinv ? 1 : 0]), 'm');
     if (S.fx.length) out.fx = S.fx.splice(0);
     // cooldowns are only interesting to the player who owns them
     for (const P of S.players.values()) {
@@ -2762,6 +3049,10 @@ const R = {
     }
     // ---- quest altars (Horned Vault): red when empty, gold when the whole seal is held
     const sn = V.snap;
+    if (sn.sk && sn.q === 'sanctum') { // Sinking Sanctum: sunken rings are a dark abyss
+      const m = MAPS[sn.mp]; x.fillStyle = 'rgba(4,16,14,' + (0.72 + 0.08 * Math.sin(V.time * 2)) + ')';
+      for (let yy = 1; yy < m.H - 1; yy++) for (let xx = 1; xx < m.W - 1; xx++) if (Math.min(xx - 1, yy - 1, m.W - 2 - xx, m.H - 2 - yy) < sn.sk) x.fillRect(xx * T, yy * T, T, T);
+    }
     if (sn.qa) for (const [ax, ay] of sn.qa) {
       const on = [...V.ps.values()].some(p => !p.dd && p.x === ax && p.y === ay), k = 0.6 + 0.3 * Math.sin(V.time * 5);
       x.strokeStyle = sn.qh ? 'rgba(255,220,80,' + k + ')' : on ? 'rgba(120,255,120,' + k + ')' : 'rgba(255,40,40,' + k + ')'; x.lineWidth = 3;
@@ -3131,7 +3422,7 @@ const UI = {
     } else if (s.ph === 'hunt' && s.q) {
       const q = QUESTS[s.q], urgent = s.tm <= 20;
       const st = { ronin: s.qp ? 'Ronin Master hurt: ' + s.qp + '%' : 'The Ronin Master comes soon…', sentinels: 'Sentinels broken: ' + s.qp + '/4',
-        vault: 'Seal: ' + s.qp + '% ' + (s.qh ? '<span class="glow">— holding!</span>' : '— stand on every lit altar!'), annihilation: 'Enemies left: ' + s.qp }[s.q];
+        vault: 'Seal: ' + s.qp + '% ' + (s.qh ? '<span class="glow">— holding!</span>' : '— stand on every lit altar!'), annihilation: 'Enemies left: ' + s.qp }[s.q] || esc(String(s.qp));
       h = '<b>' + q.name + '</b> · ' + st + ' · <span class="wtime' + (urgent ? ' urgent' : '') + '">' + Math.floor(s.tm / 60) + ':' + String(s.tm % 60).padStart(2, '0') + ' left</span>';
     } else if (s.ph === 'hunt') {
       const z = ZONES[s.z || 0], last = s.w >= s.wt && s.ws === 'fight', r = clamp(s.tm / Math.max(1, s.tmx), 0, 1);
@@ -3280,11 +3571,17 @@ const UI = {
     let h = '<p class="hint">' + (host ? 'You are the host: pick a hunting ground and tier, then everyone presses Ready.' : 'The host picks the hunting ground.') +
       ' Each wave has a <b>timer</b> — if it runs out, the next wave arrives on top of the survivors. Clear waves early for bonus gold.' +
       ' Waves are sized for 4 players; with ' + n + ' player' + (n > 1 ? 's' : '') + ' you face ' + Math.round(BAL.partyCount(n) * 100) + '% of the monsters.</p>';
+    // 50 hunting grounds: the selected one and the 3 newest show in full, older ones as one line, and only the next locked one is listed
+    const open = ZONES.filter(z => M.prog[z.id]).length; let lockedShown = false;
     ZONES.forEach((z, zi) => {
       const pr = M.prog[z.id];
-      if (!pr) { h += '<div class="zone locked"><h3>' + z.name + ' <small>· levels ' + z.lvl + '</small></h3><p>Locked — clear ' + ZONES[zi - 1].name + ' to open it.</p></div>'; return; }
-      const on = zi === selZ && !M.selQ;
-      h += '<div class="zone' + (on ? ' sel' : '') + '"><h3>' + z.name + ' <small>· levels ' + z.lvl + ' · best wave ' + pr.best + '/' + WAVE_TPL.length + ' · cleared ' + pr.clears + '×</small></h3><p>' + z.desc + '</p><div class="tiers">';
+      if (!pr) {
+        if (lockedShown) return; lockedShown = true;
+        const more = ZONES.length - zi - 1;
+        h += '<div class="zone locked"><h3>' + z.name + ' <small>· levels ' + z.lvl + '</small></h3><p>Locked — clear ' + ZONES[zi - 1].name + ' to open it.' + (more ? ' ' + more + ' more hunting grounds lie beyond.' : '') + '</p></div>'; return;
+      }
+      const on = zi === selZ && !M.selQ, full = on || zi >= open - 3;
+      h += '<div class="zone' + (on ? ' sel' : '') + (full ? '' : ' compact') + '"><h3>' + z.name + ' <small>· levels ' + z.lvl + ' · best wave ' + pr.best + '/' + WAVE_TPL.length + ' · cleared ' + pr.clears + '×</small></h3>' + (full ? '<p>' + z.desc + '</p>' : '') + '<div class="tiers">';
       for (let t = 0; t <= pr.maxTier; t++) {
         const m = tierMul(t);
         h += '<button class="' + (on && t === sel ? 'on' : '') + '" ' + (host ? 'data-a="zone" data-v="' + zi + '" data-t="' + t + '"' : 'disabled') + ' title="Monster HP ×' + m.hp.toFixed(1) + ', damage ×' + m.dmg.toFixed(2) + ', exp & gold ×' + m.exp.toFixed(1) + '">Tier ' + t + '</button>';
@@ -3294,14 +3591,17 @@ const UI = {
       h += '</div>';
     });
     h += '<h3 class="qhead">Quests <small>· optional, hard, one-time rewards</small></h3>';
+    let qLocked = 0;
     for (const id of QUEST_IDS) {
       const q = QUESTS[id], st = (M.quests || {})[id] || { done: 0, tries: 0 }, open = !!M.prog[q.open], on = M.selQ === id;
+      if (!open && qLocked++) continue; // only the next locked quest is listed
       const rew = q.reward.map(r => '<img class="ico16" src="' + ICON[r] + '" title="' + esc(ITEMS[r].name + ' — ' + itemDesc(ITEMS[r])) + '">').join('');
       if (!open) { h += '<div class="zone locked"><h3>' + q.name + ' ' + rew + '</h3><p>Locked — opens with ' + ZONES[ZONE_IDX[q.open]].name + '.</p></div>'; continue; }
       h += '<div class="zone quest' + (on ? ' sel' : '') + '"><h3>' + q.name + ' ' + rew + ' <small>· ' + (st.done ? '✔ completed ' + st.done + '× (repeat for gold)' : st.tries ? st.tries + ' attempts' : 'not attempted') + '</small></h3>' +
         '<p>' + q.desc + '</p><p class="rule">⚠ ' + q.rule + '</p><div class="tiers"><button class="' + (on ? 'on' : '') + '" ' + (host ? 'data-a="quest" data-v="' + id + '"' : 'disabled') + '>' +
         (on ? 'Selected — press Ready' : 'Select quest') + '</button> <small class="dim">' + Math.floor(q.limit / 60) + ' min limit · monsters like ' + ZONES[q.z].name + '</small></div></div>';
     }
+    if (qLocked > 1) h += '<p class="hint">' + (qLocked - 1) + ' more quests are hidden deeper in the world.</p>';
     if (run) h += '<div class="note">Run in progress: ' + ZONES[ZONE_IDX[run.zone]].name + ' tier ' + run.tier + ', ' + run.wave + ' waves cleared — the next hunt there resumes from wave ' + (run.wave + 1) + '.' + (host ? ' <button data-a="abandon">Abandon run</button>' : '') + '</div>';
     h += '<p class="hint">Clearing tier 0 of a hunting ground unlocks the next one and its gear in the shop. Clearing any tier unlocks the next tier (stronger monsters, more exp, gold and loot). Monsters attack the closest player first, then whoever hurts them most (knights can taunt with Challenge).</p>';
     return h;

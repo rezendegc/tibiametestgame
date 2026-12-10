@@ -131,7 +131,7 @@ const Bot = {
       return st ? [st[0] - P.x, st[1] - P.y] : [Math.sign(gx - P.x), Math.sign(gy - P.y)];
     };
     const mons = S.monsters.filter(m => m.hp > 0);
-    if (!mons.length) { const dir = altar && (P.x !== altar[0] || P.y !== altar[1]) ? walk(altar[0], altar[1]) : [0, 0]; H.act(P.id, { t: 'dir', d: dir }); return; }
+    if (!mons.length && !S.tele.length && !(S.q && S.q.sink)) { const dir = altar && (P.x !== altar[0] || P.y !== altar[1]) ? walk(altar[0], altar[1]) : [0, 0]; H.act(P.id, { t: 'dir', d: dir }); return; }
     const d = m => cheb(P, m);
     let T = H.mon(P.target); if (T && T.hp <= 0) T = null;
     const near = mons.reduce((a, m) => !a || d(m) < d(a) ? m : a, null);
@@ -141,6 +141,8 @@ const Bot = {
       const sen = mons.filter(m => m.type === 'sentinel').sort((a, b) => b.hp / b.mhp - a.hp / a.mhp)[0];
       if (sen) T = sen;
     }
+    if (S.quest === 'ritual') { const tot = mons.filter(m => m.type === 'blood_totem').sort((a, b) => d(a) - d(b))[0]; if (tot) T = tot; }
+    if (S.quest === 'twins') { const k = mons.filter(m => m.type === 'twin_sun' || m.type === 'twin_moon').sort((a, b) => b.hp / b.mhp - a.hp / a.mhp)[0]; if (k) T = k; }
     if (T && T.id !== P.target) H.act(P.id, { t: 'target', id: T.id });
     // movement
     let dir = [0, 0];
@@ -160,9 +162,10 @@ const Bot = {
       } else if (T && d(T) > Math.min(range, 4)) dir = [Math.sign(T.x - P.x), Math.sign(T.y - P.y)];
     }
     // dodge telegraphs: step off warned tiles (bots react after ~0.3s, like a person would), never step onto one
-    if (!SIM.opts.noDodge && S.tele.length) {
+    if (!SIM.opts.noDodge && (S.tele.length || (S.q && S.q.sink))) {
       const m = H.map(), danger = new Set();
       for (const t of S.tele) if (S.time - t.born >= (SIM.opts.react || 0.3)) for (const i of t.set) danger.add(i);
+      if (S.q && S.q.sink) for (let i = 0; i < m.W * m.H; i++) if (H.sunk(i % m.W, (i / m.W) | 0)) danger.add(i);
       const here = P.y * m.W + P.x;
       if (danger.has(here)) {
         const st = bfsStep(m, new Set(S.occ.keys()), P.x, P.y, (x, y) => !danger.has(y * m.W + x));
@@ -228,10 +231,13 @@ function runSim(opts) {
   SIM.opts = opts;
   const N = opts.players || 4, hours = opts.hours || 6, dt = 0.1, LOBBY_T = opts.lobbyT || 40;
   Host.headless = true;
-  Host.init(newSave('SIM'));
+  // resume=1 continues from the save the last run left in localStorage (long progressions run in chunks)
+  const R = opts.resume && localStorage.sim_state ? JSON.parse(localStorage.sim_state) : null;
+  Host.init(R ? R.save : newSave('SIM'));
+  if (R) { SIM.quests = R.quests; Bot.policy = R.policy; SIM.clock0 = R.clock; }
   const vocs = ['knight', 'druid', 'paladin', 'sorcerer'];
   for (let i = 0; i < N; i++) { const P = Host.addPlayer('p' + i, vocs[i] + i); Host.act(P.id, { t: 'class', v: opts.voc || vocs[i] }); }
-  let clock = 0, thinkT = 0, lobbyDone = false;
+  let clock = R ? R.clock : 0, thinkT = 0, lobbyDone = false; const clockEnd = clock + hours * 3600;
   Host.hooks = {
     start(z, t) { SIM.cur = SIM.cur || { ups: {} }; },
     upgrade(P, what, n) { if (SIM.cur) SIM.cur.ups[P.name] = (SIM.cur.ups[P.name] || 0) + n; },
@@ -252,7 +258,7 @@ function runSim(opts) {
   };
   const step = () => {
     const end = clock + 3600; // simulate an hour of game time per chunk
-    while (clock < end && clock < hours * 3600) {
+    while (clock < end && (clock < clockEnd || Host.S.phase !== 'lobby')) {
       const S = Host.S;
       if (S.phase === 'lobby' && !lobbyDone) {
         SIM.cur = { ups: {} };
@@ -270,7 +276,10 @@ function runSim(opts) {
       if (S.phase === 'hunt' && thinkT <= 0) { thinkT = 0.25; for (const P of S.players.values()) Bot.hunt(Host, P); }
     }
     SIM.clock = clock;
-    if (clock >= hours * 3600) { SIM.done = true; SIM.summary = summarize(N); }
+    if (clock >= clockEnd && Host.S.phase === 'lobby') {
+      SIM.done = true; SIM.summary = summarize(N);
+      if (opts.keep) localStorage.sim_state = JSON.stringify({ save: Host.save, quests: SIM.quests, policy: Bot.policy, clock });
+    }
     else setTimeout(step, 0);
   };
   step();
@@ -290,5 +299,5 @@ function summarize(N) {
 addEventListener('load', () => {
   const q = new URLSearchParams(location.search);
   if (q.get('auto') !== '0') runSim({ players: +(q.get('players') || 4), hours: +(q.get('hours') || 6), voc: q.get('voc') || null,
-    quests: q.get('quests') === '1', noRunes: q.get('runes') === '0', noDodge: q.get('dodge') === '0', react: +(q.get('react') || 0.3), runeBudget: +(q.get('runeBudget') || 0.05) });
+    quests: q.get('quests') === '1', noRunes: q.get('runes') === '0', noDodge: q.get('dodge') === '0', react: +(q.get('react') || 0.3), runeBudget: +(q.get('runeBudget') || 0.05), resume: q.get('resume') === '1', keep: q.get('keep') === '1' });
 });

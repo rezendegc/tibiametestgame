@@ -336,6 +336,20 @@ const THEMES = {
   void:   { floor: ['#1c1428', ['#241a34', '#16101e', '#2c2040']], path: ['#2a2038', ['#342844', '#221a2e']],
             pool: ['#05030a', '#2a1050', '#ffffff'], wall: ['#3a2a50', '#24183a', '#5a4478', '#100a1a'], deco: ['voidcrystal', 'obelisk', 'rock'] },
 };
+// ---- generated content: tinted copies of the base themes and monsters (see BANDS in data.js)
+function hexRgb(h) {
+  if (h.startsWith('hsl')) { const c = mkCanvas(1, 1), x = c.getContext('2d'); x.fillStyle = h; x.fillRect(0, 0, 1, 1); const d = x.getImageData(0, 0, 1, 1).data; return [d[0], d[1], d[2]]; }
+  h = h.replace('#', ''); if (h.length === 3) h = h.split('').map(c => c + c).join(''); return [0, 2, 4].map(i => parseInt(h.substr(i, 2), 16));
+}
+function tint(hex, to, amt) {
+  if (typeof hex !== 'string' || (hex[0] !== '#' && !hex.startsWith('hsl'))) return hex;
+  const a = hexRgb(hex), b = hexRgb(to);
+  return '#' + a.map((v, i) => Math.round(v + (b[i] - v) * amt).toString(16).padStart(2, '0')).join('');
+}
+const tintDeep = (o, to, amt) => Array.isArray(o) ? o.map(v => tintDeep(v, to, amt)) : o && typeof o === 'object' ? Object.fromEntries(Object.entries(o).map(([k, v]) => [k, tintDeep(v, to, amt)])) : tint(o, to, amt);
+BANDS.forEach((B, b) => BASE_THEMES.forEach(th => { THEMES[th + '_' + b] = Object.assign(tintDeep(THEMES[th], B.tint, B.amt * 0.8), { deco: THEMES[th].deco }); }));
+for (const id in GEN_MONS) { const { base, band } = GEN_MONS[id], B = BANDS[band]; MON_PAL[id] = [MON_PAL[base][0], tintDeep(MON_PAL[base][1], B.tint, B.amt)]; if (MON_SCALE[base]) MON_SCALE[id] = MON_SCALE[base]; }
+for (const id in MON_DEFS) { const l = MON_DEFS[id].look; if (l && !MON_PAL[id]) { MON_PAL[id] = [MON_PAL[l[0]][0], tintDeep(MON_PAL[l[0]][1], l[1], l[2])]; if (MON_SCALE[l[0]]) MON_SCALE[id] = MON_SCALE[l[0]]; } }
 const TILES = {};
 function speckle(x, r, base, cols, n) {
   x.fillStyle = base; x.fillRect(0, 0, T, T);
