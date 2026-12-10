@@ -21,6 +21,7 @@ const UI = {
       const msg = { t: a, n };
       if (a === 'spend' || a === 'learn' || a === 'upspell' || a === 'unequip') msg.s = v;
       else if (a === 'tier') msg.v = +v;
+      else if (a === 'zone') { msg.z = +v; msg.v = +(el.dataset.t || 0); }
       else msg.i = v;
       Net.send(msg);
     });
@@ -134,8 +135,12 @@ const UI = {
       const ps = [...V.ps.values()], rd = ps.filter(p => p.r).length;
       h = '<b>The Temple</b> · train, shop and get ready · ' + rd + '/' + ps.length + ' ready' + (s.st ? ' · <span class="glow">Hunt starts in ' + s.st + '…</span>' : '');
     } else if (s.ph === 'hunt') {
-      h = '<b>Rookguard</b>' + (s.tier ? ' · Tier ' + s.tier : '') + ' · Wave ' + Math.max(1, s.w) + '/' + s.wt + ' · ' +
-        (s.ws === 'break' ? '<span class="glow">Next wave in ' + s.tm + 's</span>' : 'Monsters left: ' + s.left);
+      const z = ZONES[s.z || 0], last = s.w >= s.wt && s.ws === 'fight', r = clamp(s.tm / Math.max(1, s.tmx), 0, 1);
+      const urgent = s.ws === 'fight' && !last && s.tm <= 10;
+      h = '<b>' + z.name + '</b>' + (s.tier ? ' · Tier ' + s.tier : '') + ' · Wave ' + Math.max(1, s.w) + '/' + s.wt + ' · ' +
+        (s.ws === 'break' ? '<span class="glow">Wave ' + (s.w + 1) + ' in ' + s.tm + 's</span>' :
+          'Monsters left: ' + s.left + ' · ' + (last ? '<span class="glow">Final wave — defeat them all!</span>' :
+            '<span class="wtime' + (urgent ? ' urgent' : '') + '">Next wave in ' + s.tm + 's <i><u style="width:' + (r * 100) + '%"></u></i></span>'));
     } else h = '<b>Returning to the temple…</b>';
     $('topbar').innerHTML = h;
   },
@@ -218,7 +223,7 @@ const UI = {
   pSpells(C, lobby) {
     const gold = V.meta.gold;
     const ids = Object.keys(SPELLS).filter(id => spellAllowed(id, C.voc)).sort((a, b) => SPELLS[a].lvl - SPELLS[b].lvl);
-    return '<p class="hint">Spells are bought and upgraded with <b>party gold</b>. Each spell level: +15% power, −6% cooldown. Hotkeys 1-9 follow the order below.</p>' +
+    return '<p class="hint">Spells are bought and upgraded with <b>party gold</b>. Each spell level: +15% power, −5% cooldown. Hotkeys 1-9 follow the order below.</p>' +
       ids.map(id => {
         const s = SPELLS[id], lv = C.spells[id] || 0, rng2 = spellRange(id, C, Math.max(1, lv));
         let btn;
@@ -247,7 +252,7 @@ const UI = {
   pShop(lobby) {
     const bag = V.meta.bag, gold = V.meta.gold;
     let h = '<div class="cols"><div><h3>Buy <small>· party gold: ' + gold.toLocaleString() + '</small></h3><div class="shop">' +
-      SHOP_LIST.map(id => { const it = ITEMS[id]; return '<div class="srow">' + this.itemCell(id, 1, '') + '<span>' + it.name + '<br><small>' + itemDesc(it) + '</small></span><b>' + it.price + 'g</b>' +
+      shopList(V.meta).map(id => { const it = ITEMS[id]; return '<div class="srow">' + this.itemCell(id, 1, '') + '<span>' + it.name + '<br><small>' + itemDesc(it) + '</small></span><b>' + it.price + 'g</b>' +
         '<button ' + (!lobby || gold < it.price ? 'disabled' : '') + ' data-a="buy" data-v="' + id + '">Buy</button>' +
         (it.use ? '<button ' + (!lobby || gold < it.price * 10 ? 'disabled' : '') + ' data-a="buy" data-v="' + id + '" data-n="10">×10</button>' : '') + '</div>'; }).join('') + '</div></div>';
     const ids = Object.keys(bag).sort((a, b) => ITEMS[b].value * bag[b] - ITEMS[a].value * bag[a]);
@@ -258,16 +263,25 @@ const UI = {
     return h;
   },
   pHunt() {
-    const pr = V.meta.prog.rook, z = ZONES.rook, run = V.meta.run, sel = V.meta.sel || 0, host = Net.isHost;
-    let h = '<div class="zone"><h3>' + z.name + '</h3><p>' + z.desc + '</p>' +
-      '<div class="kv"><span>Best wave reached</span><b>' + pr.best + ' / ' + z.waves.length + '</b></div><div class="kv"><span>Times cleared</span><b>' + pr.clears + '</b></div>' +
-      '<h4>Difficulty tier</h4><div class="tiers">';
-    for (let t = 0; t <= pr.maxTier; t++) { const m = tierMul(t); h += '<button class="' + (t === sel ? 'on' : '') + '" ' + (host ? 'data-a="tier" data-v="' + t + '"' : 'disabled') + ' title="Monster HP ×' + m.hp.toFixed(1) + ', damage ×' + m.dmg.toFixed(2) + ', exp & gold ×' + m.exp.toFixed(1) + '">Tier ' + t + '</button>'; }
-    h += '</div><p class="hint">' + (host ? 'You are the host: pick the tier, then everyone presses Ready.' : 'The host picks the tier.') + ' Clearing a tier unlocks the next one (stronger monsters, more exp, gold and loot).</p>';
-    if (run) h += '<div class="note">Run in progress: Tier ' + run.tier + ', ' + run.wave + ' waves cleared — the next hunt on Tier ' + run.tier + ' resumes from wave ' + (run.wave + 1) + '.' + (host ? ' <button data-a="abandon">Abandon run</button>' : '') + '</div>';
-    h += '<h4>Waves</h4><ol class="waves">' + z.waves.map(w => '<li>' + w.map(([t, n]) => (MONS[t].boss ? '<b class="boss">' + MONS[t].name + '</b>' : n + '× ' + MONS[t].name)).join(', ') + '</li>').join('') + '</ol>' +
-      '<p class="hint">Monster counts grow with party size. Monsters attack the closest player first, then whoever deals the most damage to them (knights can taunt with Challenge).</p></div>';
-    h += '<div class="zone locked"><h3>' + z.next + '</h3><p>' + (pr.clears ? 'You conquered Rookguard! This hunting ground is still being built.' : 'Clear Rookguard to set sail.') + '</p></div>';
+    const M = V.meta, run = M.run, selZ = M.selZ || 0, sel = M.sel || 0, host = Net.isHost, n = Math.max(1, V.ps.size);
+    let h = '<p class="hint">' + (host ? 'You are the host: pick a hunting ground and tier, then everyone presses Ready.' : 'The host picks the hunting ground.') +
+      ' Each wave has a <b>timer</b> — if it runs out, the next wave arrives on top of the survivors. Clear waves early for bonus gold.' +
+      ' Waves are sized for 4 players; with ' + n + ' player' + (n > 1 ? 's' : '') + ' you face ' + Math.round(BAL.partyCount(n) * 100) + '% of the monsters.</p>';
+    ZONES.forEach((z, zi) => {
+      const pr = M.prog[z.id];
+      if (!pr) { h += '<div class="zone locked"><h3>' + z.name + ' <small>· levels ' + z.lvl + '</small></h3><p>Locked — clear ' + ZONES[zi - 1].name + ' to open it.</p></div>'; return; }
+      const on = zi === selZ;
+      h += '<div class="zone' + (on ? ' sel' : '') + '"><h3>' + z.name + ' <small>· levels ' + z.lvl + ' · best wave ' + pr.best + '/' + WAVE_TPL.length + ' · cleared ' + pr.clears + '×</small></h3><p>' + z.desc + '</p><div class="tiers">';
+      for (let t = 0; t <= pr.maxTier; t++) {
+        const m = tierMul(t);
+        h += '<button class="' + (on && t === sel ? 'on' : '') + '" ' + (host ? 'data-a="zone" data-v="' + zi + '" data-t="' + t + '"' : 'disabled') + ' title="Monster HP ×' + m.hp.toFixed(1) + ', damage ×' + m.dmg.toFixed(2) + ', exp & gold ×' + m.exp.toFixed(1) + '">Tier ' + t + '</button>';
+      }
+      h += '</div>';
+      if (on) h += '<ol class="waves">' + zoneWaves(zi).map((w, wi) => '<li>' + w.map(([t, c]) => (MONS[t].boss ? '<b class="boss">' + MONS[t].name + '</b>' : Math.max(1, Math.round(c * BAL.partyCount(n))) + '× ' + MONS[t].name)).join(', ') + ' <small class="dim">· ' + WAVE_TIME[wi] + 's</small></li>').join('') + '</ol>';
+      h += '</div>';
+    });
+    if (run) h += '<div class="note">Run in progress: ' + ZONES[ZONE_IDX[run.zone]].name + ' tier ' + run.tier + ', ' + run.wave + ' waves cleared — the next hunt there resumes from wave ' + (run.wave + 1) + '.' + (host ? ' <button data-a="abandon">Abandon run</button>' : '') + '</div>';
+    h += '<p class="hint">Clearing tier 0 of a hunting ground unlocks the next one and its gear in the shop. Clearing any tier unlocks the next tier (stronger monsters, more exp, gold and loot). Monsters attack the closest player first, then whoever hurts them most (knights can taunt with Challenge).</p>';
     return h;
   },
   buildClassSel() {

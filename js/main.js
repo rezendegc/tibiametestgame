@@ -23,7 +23,7 @@ const Main = {
     const s = this.loadSave();
     $('bContinue').hidden = !s;
     $('tSaveInfo').innerHTML = s ? 'Saved game: ' + Object.values(s.chars).map(c => esc(c.name) + (c.voc ? ' (' + VOCS[c.voc].name + ' ' + c.level + ')' : '')).join(', ') +
-      ' · ' + s.gold + ' gold · best wave ' + s.prog.rook.best + '<br><small>last saved ' + new Date(s.updated).toLocaleString() + '</small>' : '';
+      ' · ' + s.gold + ' gold · ' + ZONES.filter(z => s.prog[z.id]).length + '/' + ZONES.length + ' hunting grounds open<br><small>last saved ' + new Date(s.updated).toLocaleString() + '</small>' : '';
   },
   name() {
     const n = $('tName').value.replace(/[^\w \-']/g, '').trim().slice(0, 16);

@@ -1,53 +1,73 @@
 'use strict';
 // Maps are generated deterministically so every peer builds the identical map locally.
-const BLOCKING = { wall: 1, tree: 1, rock: 1, bush: 1, pillar: 1, altar: 1 };
+const BLOCKING = { wall: 1, tree: 1, rock: 1, bush: 1, pillar: 1, altar: 1, deadtree: 1, barrel: 1, crate: 1, cactus: 1, ruin: 1, crystal: 1 };
 const DIRS8 = [[0, -1], [1, 0], [0, 1], [-1, 0], [1, -1], [1, 1], [-1, 1], [-1, -1]];
 
-function makeMap(W, H, name) {
-  return { name, W, H, floor: new Array(W * H).fill('grass'), fv: new Array(W * H).fill(0), obj: new Array(W * H).fill(null), walk: new Uint8Array(W * H), gates: [], spawn: [0, 0], torches: [] };
+function makeMap(W, H, name, theme) {
+  return { name, theme, W, H, floor: new Array(W * H).fill(theme + '_f'), fv: new Array(W * H).fill(0), obj: new Array(W * H).fill(null), walk: new Uint8Array(W * H), gates: [], spawn: [0, 0], torches: [] };
 }
+const isPool = f => f && f.endsWith('_w');
 function finalizeMap(m) {
-  for (let i = 0; i < m.W * m.H; i++) m.walk[i] = BLOCKING[m.obj[i]] ? 0 : 1;
+  for (let i = 0; i < m.W * m.H; i++) m.walk[i] = BLOCKING[m.obj[i]] || isPool(m.floor[i]) ? 0 : 1;
   return m;
 }
+// every walkable tile reachable from the centre?
+function connected(m) {
+  finalizeMap(m);
+  const seen = new Uint8Array(m.W * m.H), s = m.spawn[1] * m.W + m.spawn[0], q = [s]; seen[s] = 1;
+  while (q.length) { const c = q.pop(), cx = c % m.W, cy = (c / m.W) | 0; for (const [dx, dy] of DIRS8) { const nx = cx + dx, ny = cy + dy; if (nx < 0 || ny < 0 || nx >= m.W || ny >= m.H) continue; const ni = ny * m.W + nx; if (!seen[ni] && m.walk[ni]) { seen[ni] = 1; q.push(ni); } } }
+  for (let i = 0; i < m.W * m.H; i++) if (m.walk[i] && !seen[i]) return false;
+  return true;
+}
 
-function buildRook() {
-  const W = 25, H = 17, m = makeMap(W, H, 'Rookguard'), r = rng(1337), cx = 12, cy = 8;
+// Fixed-size arena: a solid wall ring with a 3-wide gate in the middle of each side (monsters spawn there),
+// dirt roads joining the gates, a few pools and themed obstacles.
+function buildArena(zone, seed) {
+  const W = 25, H = 17, th = THEMES[zone.theme], m = makeMap(W, H, zone.name, zone.theme), r = rng(seed), cx = 12, cy = 8;
   for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
     const i = y * W + x;
     m.fv[i] = r() < 0.1 ? 3 : Math.floor(r() * 3);
     const onH = Math.abs(y - cy) <= 0 || (Math.abs(y - cy) === 1 && r() < 0.35);
     const onV = Math.abs(x - cx) <= 0 || (Math.abs(x - cx) === 1 && r() < 0.35);
     const center = Math.abs(x - cx) <= 2 && Math.abs(y - cy) <= 1;
-    if (onH || onV || center) m.floor[i] = 'dirt';
-    const border = x === 0 || y === 0 || x === W - 1 || y === H - 1;
-    if (border) {
+    if (onH || onV || center) m.floor[i] = zone.theme + '_p';
+    if (x === 0 || y === 0 || x === W - 1 || y === H - 1) {
       const gate = ((y === 0 || y === H - 1) && Math.abs(x - cx) <= 1) || ((x === 0 || x === W - 1) && Math.abs(y - cy) <= 1);
-      if (gate) { m.floor[i] = 'dirt'; m.gates.push([x, y]); }
-      else m.obj[i] = (y === 0 || y === H - 1 || x === 0 || x === W - 1) && r() < 0.35 ? 'tree' : 'wall';
+      if (gate) { m.floor[i] = zone.theme + '_p'; m.gates.push([x, y]); }
+      else m.obj[i] = 'wall';
     }
   }
-  // scatter obstacles, keeping roads and the central clearing free
+  // torches flank each gate so spawn points are easy to spot
+  m.torches = [[cx - 2, 0], [cx + 2, 0], [cx - 2, H - 1], [cx + 2, H - 1], [0, cy - 2], [0, cy + 2], [W - 1, cy - 2], [W - 1, cy + 2]];
+  m.spawn = [cx, cy];
+  const free = (x, y) => x > 1 && y > 1 && x < W - 2 && y < H - 2 && !(Math.abs(x - cx) <= 4 && Math.abs(y - cy) <= 2) && Math.abs(x - cx) > 1 && Math.abs(y - cy) > 1;
+  // pools: 2 small blobs
+  for (let p = 0, tries = 0; p < 2 && tries < 60; tries++) {
+    const x0 = 3 + Math.floor(r() * (W - 7)), y0 = 3 + Math.floor(r() * (H - 7)), cells = [];
+    for (let dy = 0; dy < 2; dy++) for (let dx = 0; dx < 3; dx++) if (!(r() < 0.25 && (dx === 0 || dx === 2))) cells.push([x0 + dx, y0 + dy]);
+    if (!cells.every(([x, y]) => free(x, y) && !m.obj[y * W + x])) continue;
+    const old = cells.map(([x, y]) => m.floor[y * W + x]);
+    cells.forEach(([x, y]) => m.floor[y * W + x] = zone.theme + '_w');
+    if (!connected(m)) { cells.forEach(([x, y], k) => m.floor[y * W + x] = old[k]); continue; }
+    p++;
+  }
+  // obstacles, keeping roads and the central clearing free and the field connected
   let placed = 0, tries = 0;
-  while (placed < 30 && tries < 500) {
+  while (placed < 26 && tries < 600) {
     tries++;
     const x = 2 + Math.floor(r() * (W - 4)), y = 2 + Math.floor(r() * (H - 4)), i = y * W + x;
-    if (Math.abs(x - cx) <= 4 && Math.abs(y - cy) <= 2) continue;
-    if (Math.abs(x - cx) <= 1 || Math.abs(y - cy) <= 1) continue;
-    if (m.obj[i]) continue;
-    // keep a free ring around each obstacle so the field never gets sealed off
-    let near = 0; for (const [dx, dy] of DIRS8) if (m.obj[(y + dy) * W + x + dx]) near++;
+    if (!free(x, y) || m.obj[i] || isPool(m.floor[i])) continue;
+    let near = 0; for (const [dx, dy] of DIRS8) { const j = (y + dy) * W + x + dx; if (m.obj[j] || isPool(m.floor[j])) near++; }
     if (near > 1) continue;
-    const k = r();
-    m.obj[i] = k < 0.5 ? 'tree' : k < 0.75 ? 'bush' : 'rock';
+    m.obj[i] = th.deco[Math.floor(r() * th.deco.length)];
+    if (!connected(m)) { m.obj[i] = null; continue; }
     placed++;
   }
-  m.spawn = [cx, cy];
   return finalizeMap(m);
 }
 
 function buildTemple() {
-  const W = 15, H = 10, m = makeMap(W, H, 'Temple'), cx = 7, cy = 5;
+  const W = 15, H = 10, m = makeMap(W, H, 'Temple', 'temple'), cx = 7, cy = 5;
   for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
     const i = y * W + x;
     m.floor[i] = 'stone'; m.fv[i] = (x + y * 3) % 4;
@@ -62,7 +82,10 @@ function buildTemple() {
 }
 
 const MAPS = {};
-function buildMaps() { MAPS.rook = buildRook(); MAPS.temple = buildTemple(); }
+function buildMaps() {
+  ZONES.forEach((z, i) => { MAPS[z.id] = buildArena(z, 1337 + i * 101); });
+  MAPS.temple = buildTemple();
+}
 
 // BFS: first step from (sx,sy) toward any tile satisfying goal(x,y). occ: Set of blocked indices.
 function bfsStep(map, occ, sx, sy, goal, maxN = 900) {

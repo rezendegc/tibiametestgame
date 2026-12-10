@@ -107,6 +107,22 @@ const R = {
     for (let yy = 0; yy < m.H; yy++) for (let xx = 0; xx < m.W; xx++) {
       const i = yy * m.W + xx, set = TILES[m.floor[i]];
       x.drawImage(set[m.fv[i] % set.length], xx * T, yy * T);
+      if (m.theme === 'cave' && isPool(m.floor[i])) { x.fillStyle = 'rgba(255,200,60,' + (0.12 + 0.1 * Math.sin(V.time * 3 + xx + yy * 2)) + ')'; x.fillRect(xx * T, yy * T, T, T); }
+    }
+    // ---- field edge: darken the ring just inside the walls, and mark the gates monsters come through
+    if (m.gates.length) {
+      x.fillStyle = 'rgba(0,0,0,0.28)';
+      x.fillRect(T, T, (m.W - 2) * T, 6); x.fillRect(T, T, 6, (m.H - 2) * T);
+      x.fillStyle = 'rgba(0,0,0,0.14)';
+      x.fillRect(T, (m.H - 1) * T - 4, (m.W - 2) * T, 4); x.fillRect((m.W - 1) * T - 4, T, 4, (m.H - 2) * T);
+      const pulse = 0.35 + 0.25 * Math.sin(V.time * 4);
+      for (const [gx, gy] of m.gates) {
+        x.fillStyle = 'rgba(200,30,20,' + pulse + ')'; x.fillRect(gx * T + 2, gy * T + 2, T - 4, T - 4);
+        x.fillStyle = 'rgba(255,220,120,0.7)';
+        const ix = gx === 0 ? 1 : gx === m.W - 1 ? -1 : 0, iy = gy === 0 ? 1 : gy === m.H - 1 ? -1 : 0, mx = gx * T + 16, my = gy * T + 16;
+        x.beginPath(); x.moveTo(mx + ix * 8, my + iy * 8);
+        x.lineTo(mx - ix * 4 + iy * 7, my - iy * 4 + ix * 7); x.lineTo(mx - ix * 4 - iy * 7, my - iy * 4 - ix * 7); x.fill();
+      }
     }
     // ---- ground effects (blood, corpses)
     for (const f of V.fx) {
@@ -134,15 +150,10 @@ const R = {
     for (let yy = 0; yy < m.H; yy++) {
       for (let xx = 0; xx < m.W; xx++) {
         const o = m.obj[yy * m.W + xx]; if (!o) continue;
-        const px = xx * T, py = yy * T;
-        if (o === 'wall') x.drawImage(TILES.wall, px - 8, py - 8);
-        else if (o === 'tree') x.drawImage(TILES.tree, px - 30, py - 34);
-        else if (o === 'rock') x.drawImage(TILES.rock, px - 6, py - 8);
-        else if (o === 'bush') x.drawImage(TILES.bush, px - 6, py - 8);
-        else if (o === 'pillar') x.drawImage(TILES.pillar, px - 6, py - 40);
-        else if (o === 'altar') x.drawImage(TILES.altar, px - 6, py - 8);
+        const t = o === 'wall' ? TILES['wall_' + m.theme] : TILES[o];
+        if (t) x.drawImage(t.img, xx * T + t.ox, yy * T + t.oy);
       }
-      if (V.map === 'temple') for (const [tx, ty] of m.torches) if (ty === yy) this.torch(tx * T + 8, ty * T - 2);
+      for (const [tx, ty] of m.torches) if (ty === yy) this.torch(tx * T + 8, ty * T - 2);
       rows[yy].sort((a, b) => a[1].rx - b[1].rx);
       for (const [k, c] of rows[yy]) k === 'p' ? this.drawPlayer(c) : this.drawMon(c);
     }
@@ -170,7 +181,7 @@ const R = {
     }
     // ---- names, bars, floating text
     x.textAlign = 'center'; x.textBaseline = 'alphabetic';
-    for (const c of V.ms.values()) this.nameBar(c.rx * T + 8, c.ry * T - 8 - (MSPR[c.ty] && MSPR[c.ty].sc === 3 ? 16 : 0), MONS[c.ty].name, c.hp / c.mhp, false);
+    for (const c of V.ms.values()) this.nameBar(c.rx * T + 8, c.ry * T - 8 - this.big(c), MONS[c.ty].name, c.hp / c.mhp, false);
     for (const c of V.ps.values()) if (!c.dd && c.v) this.nameBar(c.rx * T + 8, c.ry * T - 8, c.n, c.hp / c.mhp, c.id === V.myId, c.mp / Math.max(1, c.mmp));
     for (const f of V.fx) if (f.k === 'num') {
       const p = f.t / f.life;
@@ -180,7 +191,7 @@ const R = {
     }
     for (const s of V.says) {
       const c = s.mid != null ? V.ms.get(s.mid) : V.ps.get(s.id); if (!c) continue;
-      this.text(s.s, c.rx * T + 8, c.ry * T - 26 - (s.mid != null && MSPR[c.ty] && MSPR[c.ty].sc === 3 ? 16 : 0), s.c, 10);
+      this.text(s.s, c.rx * T + 8, c.ry * T - 26 - (s.mid != null ? this.big(c) : 0), s.c, 10);
     }
   },
   torch(px, py) {
@@ -201,16 +212,18 @@ const R = {
     x.restore();
     const bf = c.bf || '';
     if (bf.includes('h')) { x.fillStyle = 'rgba(255,255,255,0.5)'; x.fillRect(c.rx * T - 12, c.ry * T + 10 + bob, 4, 2); x.fillRect(c.rx * T - 14, c.ry * T + 16, 5, 2); }
+    if (bf.includes('p')) { x.fillStyle = 'rgba(120,255,60,0.85)'; const k = Math.floor(V.time * 3) % 3; x.fillRect(c.rx * T - 4 + k * 6, c.ry * T - 2 - k * 3, 3, 3); x.fillRect(c.rx * T + 14 - k * 4, c.ry * T + 4 - k * 2, 2, 2); }
     if (bf.includes('g') || bf.includes('w')) { x.strokeStyle = bf.includes('g') ? 'rgba(200,210,230,0.8)' : 'rgba(80,120,255,0.8)'; x.lineWidth = 1.5; x.beginPath(); x.arc(c.rx * T + 8, c.ry * T + 8, 17, 0, 7); x.stroke(); }
   },
   drawMon(c) {
     const s = MSPR[c.ty]; if (!s) return;
     const x = this.ctx, bob = c.moving ? (Math.floor(V.time * 7) % 2) : 0;
-    const big = s.sc === 3 ? 16 : 0;
+    const big = s.ext;
     const px = c.rx * T - 9 - big, py = c.ry * T - 9 - big - bob;
     if (c.d === 'w') { x.save(); x.translate(px + s.img.width, py); x.scale(-1, 1); x.drawImage(s.img, 0, 0); x.restore(); }
     else x.drawImage(s.img, px, py);
   },
+  big(c) { const s = MSPR[c.ty]; return s ? s.ext : 0; },
   hpCol(r) { return r > 0.75 ? '#00c000' : r > 0.5 ? '#60c000' : r > 0.25 ? '#c0c000' : r > 0.1 ? '#c03000' : '#c00000'; },
   nameBar(cx, top, name, r, mine, mr) {
     const x = this.ctx, col = this.hpCol(r);
@@ -227,7 +240,7 @@ const R = {
   },
   pick(cx, cy) { // monster under the mouse (sprites are drawn up-left by 8px)
     const [wx, wy] = this.toWorld(cx, cy); let best = null, bd = 22;
-    for (const c of V.ms.values()) { const big = MSPR[c.ty] && MSPR[c.ty].sc === 3 ? 16 : 0; const d = Math.hypot(wx - (c.rx * T + 8 - big / 2), wy - (c.ry * T + 8 - big / 2)); if (d < bd + big) { bd = d; best = c; } }
+    for (const c of V.ms.values()) { const big = this.big(c); const d = Math.hypot(wx - (c.rx * T + 8 - big / 2), wy - (c.ry * T + 8 - big / 2)); if (d < bd + big) { bd = d; best = c; } }
     return best;
   },
 };

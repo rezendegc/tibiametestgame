@@ -14,12 +14,12 @@ function addOutline(c, col) {
 }
 // rows: array of 16-char strings, pal: char->color.  Returns canvas (16*sc+2)^2
 function art(rows, pal, sc = 2, outline = '#101010') {
-  const c = mkCanvas(16 * sc + 2, rows.length * sc + 2), x = c.getContext('2d');
+  const c = mkCanvas(Math.ceil(16 * sc) + 2, Math.ceil(16 * sc) + 2), x = c.getContext('2d');
   rows.forEach((r, j) => {
     for (let i = 0; i < 16; i++) {
       const ch = r[i]; if (!ch || ch === '.') continue;
       const col = pal[ch]; if (!col) continue;
-      x.fillStyle = col; x.fillRect(1 + i * sc, 1 + j * sc, sc, sc);
+      x.fillStyle = col; x.fillRect(1 + Math.floor(i * sc), 1 + Math.floor(j * sc), Math.ceil(sc), Math.ceil(sc));
     }
   });
   if (outline) addOutline(c, outline);
@@ -119,6 +119,24 @@ const MON_ART = {
   bug: ['................', '................', '................', '................', '................', '.......kk.......',
     '......kkkk......', '..L.bbbbbbbb.L..', '...bbbBbbBbbb...', '.L.bbbBbbBbbb.L.', '...bbbBbbBbbb...', '..L.bbbbbbbb.L..',
     '.....bbbbbb.....', '................', '................', '................'],
+  blob: ['................', '................', '................', '................', '................', '......gggg......',
+    '....gggggggg....', '...gGGgggggggg..', '..gGgggeggeggg..', '..ggggggggggggg.', '..gggggggggggggg', '..Ggggggggggggg.',
+    '...GGggggggggG..', '....GGGGGGGGG...', '................', '................'],
+  worm: ['................', '................', '................', '................', '................', '................',
+    '..........ww....', '.........wwew...', '...ww...wwwww...', '..wWWw.wWWwW....', '.wWwwWwWwwW.....', '.wwWwwWwwW......',
+    '..wwwwwwww......', '................', '................', '................'],
+  scorpion: ['................', '....ss..........', '...sSs..........', '......s.........', '......ss........', '.......ss.......',
+    '.p...sssss...p..', 'pp..sSSSSSs..pp.', '.pssSSSSSSSssp..', '...sSSeSSeSs....', '..L.sSSSSSs.L...', '.L.L.sssss.L.L..',
+    '.....L...L......', '................', '................', '................'],
+  dragon: ['................', '...ww......ww...', '..wWWw....wWWw..', '.wWWWWw..wWWWWw.', '..wWWWWwwWWWWw..', '....ggggggggg.hh',
+    '...gggggggggghe.', '..ggGGGGGGGgggh.', '.tggGGGGGGGgg...', 'tt.gggggggggg...', '...gg.gg.gg.gg..', '...ff.ff.ff.ff..',
+    '................', '................', '................', '................'],
+  croc: ['................', '................', '................', '................', '................', '................',
+    '.........gggge..', '..gggggggggggggn', 't.gGgGgGgGgggwww', 'tggggggggggggg..', '.GGGGGGGGGGGG...', '..g.g....g.g....',
+    '................', '................', '................', '................'],
+  wisp: ['................', '................', '.......w........', '......wWw.......', '.....wWYWw......', '....wWYYYWw.....',
+    '....wWYYYWw.....', '.....wWYWw......', '......wWw.......', '.......w........', '......w.w.......', '.....w...w......',
+    '................', '................', '................', '................'],
 };
 const MON_PAL = {
   rat:      ['rat', { g: '#8a8a8a', G: '#5a5a5a', p: '#e0a0a0', e: '#101010', n: '#ff9090', t: '#d09090', f: '#d09090' }],
@@ -133,15 +151,52 @@ const MON_PAL = {
   orc:      ['human', { h: '#303030', s: '#6a8a5a', e: '#ff2020', a: '#a02020', b: '#505860', B: '#303038', l: '#4a3a2a', f: '#2a2018' }],
   minotaur: ['human:minotaur', { x: '#f0e8d0', h: '#6a4020', s: '#8a5a30', e: '#ff2020', a: '#a08040', b: '#7a4a28', B: '#3a2010', l: '#5a3818', f: '#2a1808' }],
   gorehorn: ['human:minotaur', { x: '#ffffff', h: '#3a1010', s: '#6a2020', e: '#ffff40', a: '#e0b040', b: '#702020', B: '#200808', l: '#401010', f: '#100404' }],
+  // ---- sewers
+  sewer_rat: ['rat', { g: '#7a6a5a', G: '#4a3a2a', p: '#b08070', e: '#ffd020', n: '#c07060', t: '#a06050', f: '#a06050' }],
+  rot_grub:  ['worm', { w: '#c8c070', W: '#8a8030', e: '#301010' }],
+  slime:     ['blob', { g: '#70e050', G: '#309020', e: '#103010' }],
+  bandit:    ['human:paladin', { h: '#3a3a40', s: '#d0a080', e: '#202020', a: '#a08040', b: '#5a4a3a', B: '#2a2018', l: '#3a3a40', f: '#1a1a1a' }],
+  ghoul:     ['human', { h: '#4a5a40', s: '#8a9a70', e: '#ff3030', a: '#5a4a3a', b: '#6a6a58', B: '#3a3a30', l: '#5a5a48', f: '#2a2a20' }],
+  rat_king:  ['rat', { g: '#6a4a8a', G: '#3a2050', p: '#ffd040', e: '#ff2020', n: '#ff8080', t: '#a080c0', f: '#ffd040' }],
+  // ---- orc fortress
+  orc_grunt: ['human', { h: '#303030', s: '#6a8a5a', e: '#ff2020', a: '#806040', b: '#6a5a40', B: '#3a3020', l: '#4a3a2a', f: '#2a2018' }],
+  orc_spear: ['human', { h: '#5a4020', s: '#6a8a5a', e: '#ff2020', a: '#c0a060', b: '#7a6040', B: '#4a3020', l: '#4a3a2a', f: '#2a2018' }],
+  orc_shaman:['human:druid', { h: '#c0c0c0', s: '#6a8a5a', e: '#40ff40', a: '#40c080', b: '#3a6a5a', B: '#1a3a2a', l: '#2a4a3a', f: '#1a2018' }],
+  warg:      ['wolf', { g: '#4a4a50', G: '#2a2a30', e: '#ff3030', n: '#101010', f: '#202020' }],
+  berserker: ['human', { h: '#a03020', s: '#5a7a4a', e: '#ff2020', a: '#c0c0c0', b: '#7a3020', B: '#3a1008', l: '#4a2a1a', f: '#1a1008' }],
+  grukk:     ['human:minotaur', { x: '#c0c0c0', h: '#202020', s: '#4a6a3a', e: '#ff2020', a: '#ffd040', b: '#5a2020', B: '#200808', l: '#3a2010', f: '#100404' }],
+  // ---- swamp
+  swamp_troll:['human', { h: '#2a3a18', s: '#5a8a40', e: '#ff4020', a: '#4a3a20', b: '#4a6a30', B: '#2a3a18', l: '#3a5028', f: '#1a2810' }],
+  pspider:   ['spider', { b: '#3a6a20', B: '#a0e040', L: '#1a3010', r: '#ff3030' }],
+  wisp:      ['wisp', { w: '#c0ffa0', W: '#60c040', Y: '#ffffe0' }],
+  croc:      ['croc', { g: '#4a6a30', G: '#2a3a18', e: '#ffd020', n: '#203010', t: '#3a5a28', w: '#f0f0e0' }],
+  witch:     ['human:sorcerer', { h: '#402050', s: '#90b080', e: '#ff40ff', a: '#a060c0', b: '#3a2048', B: '#1a0a20', l: '#2a1838', f: '#1a0a20' }],
+  hydra:     ['snake', { g: '#2a6a3a', y: '#a0d060', e: '#ffd020', r: '#ff3030' }],
+  // ---- desert
+  scorpion:  ['scorpion', { s: '#c08030', S: '#805010', p: '#d09040', e: '#ff2020', L: '#603010' }],
+  nomad:     ['human:paladin', { h: '#e0d0b0', s: '#c09070', e: '#202020', a: '#c04020', b: '#d0c0a0', B: '#806040', l: '#c0b090', f: '#5a3a20' }],
+  mummy:     ['human:knight', { h: '#e0d8c0', s: '#e0d8c0', e: '#ff4020', a: '#b0a890', b: '#d8d0b8', B: '#908870', l: '#c8c0a8', f: '#a8a088' }],
+  scarab:    ['bug', { b: '#2a9a9a', B: '#105858', k: '#ffd040', L: '#103030' }],
+  wraith:    ['human:sorcerer', { h: '#a08040', s: '#f0e0a0', e: '#ff2000', a: '#e0c060', b: '#c0a060', B: '#806020' }],
+  pharaoh:   ['human:sorcerer', { h: '#ffd040', s: '#c09060', e: '#40e0ff', a: '#40a0ff', b: '#f0e8d0', B: '#d0a020', l: '#e0d8c0', f: '#806010' }],
+  // ---- dragon's roost
+  hatchling: ['dragon', { w: '#90d060', W: '#508030', g: '#80c050', G: '#e0e080', h: '#f0f0e0', e: '#ff2020', t: '#508030', f: '#406020' }],
+  imp:       ['human:goblin', { h: '#601010', s: '#d03020', e: '#ffff40', a: '#ff8020', b: '#a02010', B: '#501008', l: '#801810', f: '#300808' }],
+  golem:     ['human:knight', { h: '#3a3030', s: '#ff7020', e: '#ffff60', a: '#ff9030', b: '#4a3a34', B: '#2a201c', l: '#3a302a', f: '#1a1410' }],
+  dragon:    ['dragon', { w: '#4a8a30', W: '#2a5018', g: '#3a7a28', G: '#c0c060', h: '#f0f0e0', e: '#ffd020', t: '#2a5018', f: '#1a3010' }],
+  dragon_lord:['dragon', { w: '#c03020', W: '#601010', g: '#b02818', G: '#ffc040', h: '#fff0d0', e: '#ffff40', t: '#601010', f: '#300808' }],
+  ashwing:   ['dragon', { w: '#3a3a40', W: '#ff4010', g: '#2a2a30', G: '#ff8020', h: '#ffffff', e: '#ff2000', t: '#1a1a20', f: '#100808' }],
 };
+// sprite scale (pixels per art pixel): 2 = normal 32px creature, bosses bigger
+const MON_SCALE = { dragon: 2.5, dragon_lord: 2.5, golem: 2.25, croc: 2.25, berserker: 2.25 };
 const MSPR = {};
-function buildMonsters() {
+function buildMonsterSprites() {
   for (const t in MON_PAL) {
     const [tpl, pal] = MON_PAL[t];
     let rows; if (tpl.startsWith('human')) rows = humanRows(tpl.split(':')[1]); else rows = MON_ART[tpl];
-    const sc = MONS[t].boss ? 3 : 2;
+    const sc = MONS[t] && MONS[t].boss ? 3 : (MON_SCALE[t] || 2);
     const c = art(rows, pal, sc);
-    MSPR[t] = { img: c, dead: darken(c, 'rgba(40,0,0,0.6)'), sc };
+    MSPR[t] = { img: c, dead: darken(c, 'rgba(40,0,0,0.6)'), sc, ext: c.width - 34 };
   }
 }
 
@@ -202,24 +257,64 @@ function buildIcons() {
 }
 
 // ===================== Tiles & map objects =====================
-function rng(seed) { let a = seed >>> 0; return () => { a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
+// Every hunting zone has a theme: floor, path, pool (blocking liquid), wall colours and decorations.
+const THEMES = {
+  meadow: { floor: ['#3d7a2a', ['#4a8f34', '#346b22', '#559c3c', '#2e5e1e']], path: ['#8a6b40', ['#9a7a4a', '#7a5c34', '#6a4e2a', '#a8885a']],
+            pool: ['#2a5a9a', '#3a70b8', '#5a90d8'], wall: ['#7c7c86', '#5e5e68', '#9a9aa4', '#3a3a42'], deco: ['tree', 'tree', 'bush', 'rock'], flowers: true },
+  sewer:  { floor: ['#4e4e48', ['#585852', '#444440', '#5e5e56']], path: ['#5e5a50', ['#6a665a', '#52504a']], tiles: true,
+            pool: ['#2e4a30', '#3a5e38', '#5a8a40'], wall: ['#6a5444', '#4e3e32', '#8a7060', '#32281e'], deco: ['barrel', 'rock', 'crate'] },
+  fort:   { floor: ['#7a6440', ['#86704a', '#6c5838', '#90784e']], path: ['#8a6a40', ['#7a5a34', '#9a7a4a']], planks: true,
+            pool: ['#3a3a3a', '#4a4a4a', '#6a6a6a'], wall: ['#7a5430', '#5a3a1e', '#9a7040', '#3a2410'], palisade: true, deco: ['crate', 'barrel', 'rock', 'tree'] },
+  swamp:  { floor: ['#3e5a2c', ['#4a6834', '#344c24', '#56743a', '#2c4220']], path: ['#5a5034', ['#665c3c', '#4a4228']],
+            pool: ['#40602a', '#5a7e34', '#9ab850'], wall: ['#4a5a3a', '#34422a', '#62744c', '#22301a'], deco: ['deadtree', 'bush', 'deadtree', 'rock'] },
+  desert: { floor: ['#d4b474', ['#dcc084', '#c8a868', '#e4cc90']], path: ['#b89a68', ['#c4a674', '#a88a5a']], tiles: true,
+            pool: ['#2a7aa0', '#40a0c8', '#80d0f0'], wall: ['#c8a868', '#a88a50', '#e8cc90', '#7a6030'], deco: ['cactus', 'ruin', 'rock'] },
+  cave:   { floor: ['#3e3436', ['#463a3c', '#342c2e', '#4e4244']], path: ['#4a3a30', ['#564434', '#3e3028']],
+            pool: ['#c03008', '#ff6010', '#ffc040'], lava: true, wall: ['#5a4a4a', '#3e3232', '#7a6464', '#241c1c'], deco: ['crystal', 'rock', 'rock'] },
+};
 const TILES = {};
 function speckle(x, r, base, cols, n) {
   x.fillStyle = base; x.fillRect(0, 0, T, T);
   for (let i = 0; i < n; i++) { x.fillStyle = cols[Math.floor(r() * cols.length)]; x.fillRect(Math.floor(r() * T), Math.floor(r() * T), r() < .3 ? 2 : 1, 1 + (r() < .4 ? 1 : 0)); }
 }
-function buildTiles() {
-  const r = rng(77);
-  TILES.grass = []; TILES.dirt = []; TILES.stone = []; TILES.carpet = [];
+function obj(w, h, ox, oy, draw, outline) { const c = mkCanvas(w, h), x = c.getContext('2d'); draw(x); if (outline) addOutline(c, outline); return { img: c, ox, oy }; }
+function buildThemeTiles(id, th, r) {
+  const F = TILES[id + '_f'] = [], P = TILES[id + '_p'] = [], W = TILES[id + '_w'] = [];
   for (let v = 0; v < 4; v++) {
     let c = mkCanvas(T, T), x = c.getContext('2d');
-    speckle(x, r, '#3d7a2a', ['#4a8f34', '#346b22', '#559c3c', '#2e5e1e'], 70);
-    if (v === 3) { x.fillStyle = '#f0e060'; x.fillRect(8, 9, 2, 2); x.fillStyle = '#ffffff'; x.fillRect(22, 20, 2, 2); x.fillStyle = '#e06060'; x.fillRect(14, 25, 2, 2); }
-    TILES.grass.push(c);
+    speckle(x, r, th.floor[0], th.floor[1], 70);
+    if (th.flowers && v === 3) { x.fillStyle = '#f0e060'; x.fillRect(8, 9, 2, 2); x.fillStyle = '#ffffff'; x.fillRect(22, 20, 2, 2); x.fillStyle = '#e06060'; x.fillRect(14, 25, 2, 2); }
+    if (th.tiles) { x.fillStyle = 'rgba(0,0,0,0.18)'; x.fillRect(0, 31, 32, 1); x.fillRect(31, 0, 1, 32); x.fillRect(0, 15, 32, 1); x.fillRect(v % 2 ? 10 : 20, 0, 1, 15); x.fillRect(v % 2 ? 22 : 6, 16, 1, 15); }
+    F.push(c);
     c = mkCanvas(T, T); x = c.getContext('2d');
-    speckle(x, r, '#8a6b40', ['#9a7a4a', '#7a5c34', '#6a4e2a', '#a8885a'], 60);
-    TILES.dirt.push(c);
+    speckle(x, r, th.path[0], th.path[1], 60);
+    if (th.planks) { x.fillStyle = 'rgba(0,0,0,0.25)'; for (let k = 0; k < 4; k++) x.fillRect(0, k * 8 + 7, 32, 1); x.fillRect(v * 7 % 32, 0, 1, 8); x.fillRect((v * 7 + 13) % 32, 8, 1, 8); }
+    P.push(c);
     c = mkCanvas(T, T); x = c.getContext('2d');
+    x.fillStyle = th.pool[0]; x.fillRect(0, 0, T, T);
+    for (let k = 0; k < 7; k++) { x.fillStyle = th.pool[1]; x.fillRect(r() * 28 | 0, r() * 30 | 0, 4 + (r() * 6 | 0), 2); }
+    x.fillStyle = th.pool[2]; for (let k = 0; k < 3; k++) x.fillRect(r() * 28 | 0, r() * 30 | 0, 3, 1);
+    W.push(c);
+  }
+  // wall block: top face + a dark south/east side so the field edge reads clearly as a raised barrier
+  const [top, line, hi, side] = th.wall;
+  TILES['wall_' + id] = obj(40, 40, -8, -8, w => {
+    w.fillStyle = side; w.fillRect(8, 8, 32, 32);
+    w.fillStyle = top; w.fillRect(0, 0, 32, 32);
+    w.fillStyle = line;
+    if (th.palisade) { for (let xx = 0; xx < 32; xx += 8) w.fillRect(xx + 7, 0, 1, 32); w.fillStyle = hi; for (let xx = 0; xx < 32; xx += 8) w.fillRect(xx + 1, 0, 2, 32); }
+    else for (let yy = 0; yy < 32; yy += 8) { w.fillRect(0, yy + 7, 32, 1); for (let xx = (yy / 8) % 2 ? 4 : 12; xx < 32; xx += 16) w.fillRect(xx, yy, 1, 8); }
+    w.fillStyle = hi; w.fillRect(0, 0, 32, 1); w.fillRect(0, 0, 1, 32);
+    w.fillStyle = '#000'; w.fillRect(31, 0, 1, 32); w.fillRect(0, 31, 32, 1);
+  });
+}
+function buildTiles() {
+  const r = rng(77);
+  for (const id in THEMES) buildThemeTiles(id, THEMES[id], r);
+  // temple floors
+  TILES.stone = []; TILES.carpet = [];
+  for (let v = 0; v < 4; v++) {
+    const c = mkCanvas(T, T), x = c.getContext('2d');
     speckle(x, r, '#7a7a82', ['#86868e', '#6c6c74', '#909098'], 40);
     x.fillStyle = '#5a5a62'; x.fillRect(0, 31, 32, 1); x.fillRect(31, 0, 1, 32); x.fillRect(0, 15, 32, 1); x.fillRect(v % 2 ? 10 : 20, 0, 1, 15); x.fillRect(v % 2 ? 22 : 6, 16, 1, 15);
     x.fillStyle = '#9a9aa2'; x.fillRect(0, 0, 32, 1); x.fillRect(0, 16, 32, 1);
@@ -229,63 +324,74 @@ function buildTiles() {
   speckle(x, r, '#8a1e22', ['#9a2a2e', '#7a161a'], 30);
   x.fillStyle = '#d0a840'; x.fillRect(0, 0, 32, 2); x.fillRect(0, 30, 32, 2);
   TILES.carpet.push(c);
+  TILES.wall_temple = TILES.wall_meadow;
 
-  // ---- objects (drawn with up-left elevation like the classic 2D MMO look)
-  const wall = mkCanvas(40, 40), w = wall.getContext('2d');
-  w.fillStyle = '#4a4a52'; w.fillRect(8, 8, 32, 32);               // shadow side
-  w.fillStyle = '#7c7c86'; w.fillRect(0, 0, 32, 32);               // top face
-  w.fillStyle = '#5e5e68';
-  for (let yy = 0; yy < 32; yy += 8) { w.fillRect(0, yy + 7, 32, 1); for (let xx = (yy / 8) % 2 ? 4 : 12; xx < 32; xx += 16) w.fillRect(xx, yy, 1, 8); }
-  w.fillStyle = '#9a9aa4'; w.fillRect(0, 0, 32, 1); w.fillRect(0, 0, 1, 32);
-  w.fillStyle = '#3a3a42'; for (let i = 0; i < 8; i++) { w.fillRect(32 + i, i, 1, 32 - i + 8 - 8); }
-  w.fillStyle = '#2a2a30'; w.fillRect(31, 0, 1, 32); w.fillRect(0, 31, 32, 1);
-  TILES.wall = wall;
-
-  const tree = mkCanvas(64, 64), t = tree.getContext('2d');
-  t.fillStyle = 'rgba(0,0,0,0.25)'; t.beginPath(); t.ellipse(44, 58, 16, 6, 0, 0, 7); t.fill();
-  t.fillStyle = '#5a3a1a'; t.fillRect(38, 36, 10, 24); t.fillStyle = '#3e2610'; t.fillRect(44, 36, 4, 24); t.fillStyle = '#7a5428'; t.fillRect(39, 38, 2, 18);
-  const blob = (cx, cy, rr, col) => { t.fillStyle = col; t.beginPath(); t.arc(cx, cy, rr, 0, 7); t.fill(); };
-  const tr = rng(5);
-  blob(40, 26, 20, '#1e4a14'); blob(30, 24, 14, '#1e4a14'); blob(50, 22, 13, '#1e4a14');
-  blob(38, 23, 17, '#2e6a1e'); blob(29, 21, 11, '#2e6a1e'); blob(48, 19, 11, '#2e6a1e');
-  blob(34, 17, 9, '#3e8a2a'); blob(44, 14, 7, '#3e8a2a');
-  for (let i = 0; i < 40; i++) { t.fillStyle = tr() < .5 ? '#4f9e34' : '#245416'; t.fillRect(20 + tr() * 40 | 0, 6 + tr() * 34 | 0, 2, 2); }
-  addOutline(tree, 'rgba(10,20,5,0.8)');
-  TILES.tree = tree;
-
-  const rock = mkCanvas(40, 40), k = rock.getContext('2d');
-  k.fillStyle = 'rgba(0,0,0,0.25)'; k.beginPath(); k.ellipse(22, 34, 14, 5, 0, 0, 7); k.fill();
-  k.fillStyle = '#6a6a70'; k.beginPath(); k.moveTo(6, 32); k.lineTo(10, 14); k.lineTo(20, 8); k.lineTo(31, 12); k.lineTo(36, 30); k.closePath(); k.fill();
-  k.fillStyle = '#8a8a92'; k.beginPath(); k.moveTo(10, 16); k.lineTo(20, 9); k.lineTo(29, 13); k.lineTo(22, 20); k.lineTo(12, 22); k.closePath(); k.fill();
-  k.fillStyle = '#4a4a50'; k.beginPath(); k.moveTo(36, 30); k.lineTo(31, 12); k.lineTo(26, 22); k.lineTo(24, 32); k.closePath(); k.fill();
-  addOutline(rock, '#202024');
-  TILES.rock = rock;
-
-  const bush = mkCanvas(40, 40), b = bush.getContext('2d');
-  b.fillStyle = 'rgba(0,0,0,0.25)'; b.beginPath(); b.ellipse(22, 34, 13, 5, 0, 0, 7); b.fill();
-  const bb = (cx, cy, rr, col) => { b.fillStyle = col; b.beginPath(); b.arc(cx, cy, rr, 0, 7); b.fill(); };
-  bb(20, 24, 11, '#1e5a1a'); bb(14, 22, 8, '#2a7024'); bb(25, 20, 8, '#2a7024'); bb(18, 17, 6, '#3a8a30');
-  b.fillStyle = '#e03030'; [[12, 20], [22, 16], [27, 24], [17, 27]].forEach(([a, c2]) => b.fillRect(a, c2, 2, 2));
-  addOutline(bush, '#0e2a0a');
-  TILES.bush = bush;
-
-  const pil = mkCanvas(40, 72), p = pil.getContext('2d');
-  p.fillStyle = 'rgba(0,0,0,0.3)'; p.fillRect(10, 62, 28, 8);
-  p.fillStyle = '#b8b0a0'; p.fillRect(6, 8, 22, 58); p.fillStyle = '#d8d0c0'; p.fillRect(8, 8, 6, 58); p.fillStyle = '#8a8274'; p.fillRect(24, 8, 4, 58);
-  p.fillStyle = '#c8c0b0'; p.fillRect(2, 2, 30, 8); p.fillRect(2, 62, 30, 6); p.fillStyle = '#8a8274'; p.fillRect(2, 9, 30, 1); p.fillRect(2, 67, 30, 1);
-  addOutline(pil, '#202020');
-  TILES.pillar = pil;
-
-  const alt = mkCanvas(40, 40), al = alt.getContext('2d');
-  al.fillStyle = '#5a5a66'; al.fillRect(4, 14, 30, 22); al.fillStyle = '#8a8a96'; al.fillRect(2, 8, 34, 8);
-  al.fillStyle = '#d0a840'; al.fillRect(14, 20, 10, 10); al.fillStyle = '#fff0a0'; al.fillRect(17, 23, 4, 4);
-  al.fillStyle = '#f0f0ff'; al.fillRect(10, 2, 3, 6); al.fillRect(26, 2, 3, 6); al.fillStyle = '#ffd040'; al.fillRect(10, 0, 3, 2); al.fillRect(26, 0, 3, 2);
-  addOutline(alt, '#18181c');
-  TILES.altar = alt;
-
-  const portal = mkCanvas(40, 40), po = portal.getContext('2d');
-  po.fillStyle = '#3a3a48'; po.fillRect(4, 4, 32, 32);
-  TILES.portal = portal;
+  // ---- decorations (drawn with up-left elevation like the classic 2D MMO look)
+  TILES.tree = obj(64, 64, -30, -34, t => {
+    t.fillStyle = 'rgba(0,0,0,0.25)'; t.beginPath(); t.ellipse(44, 58, 16, 6, 0, 0, 7); t.fill();
+    t.fillStyle = '#5a3a1a'; t.fillRect(38, 36, 10, 24); t.fillStyle = '#3e2610'; t.fillRect(44, 36, 4, 24); t.fillStyle = '#7a5428'; t.fillRect(39, 38, 2, 18);
+    const blob = (cx, cy, rr, col) => { t.fillStyle = col; t.beginPath(); t.arc(cx, cy, rr, 0, 7); t.fill(); };
+    const tr = rng(5);
+    blob(40, 26, 20, '#1e4a14'); blob(30, 24, 14, '#1e4a14'); blob(50, 22, 13, '#1e4a14');
+    blob(38, 23, 17, '#2e6a1e'); blob(29, 21, 11, '#2e6a1e'); blob(48, 19, 11, '#2e6a1e');
+    blob(34, 17, 9, '#3e8a2a'); blob(44, 14, 7, '#3e8a2a');
+    for (let i = 0; i < 40; i++) { t.fillStyle = tr() < .5 ? '#4f9e34' : '#245416'; t.fillRect(20 + tr() * 40 | 0, 6 + tr() * 34 | 0, 2, 2); }
+  }, 'rgba(10,20,5,0.8)');
+  TILES.deadtree = obj(64, 64, -30, -34, t => {
+    t.fillStyle = 'rgba(0,0,0,0.25)'; t.beginPath(); t.ellipse(44, 58, 14, 5, 0, 0, 7); t.fill();
+    t.strokeStyle = '#4a3a28'; t.lineWidth = 6; t.beginPath(); t.moveTo(42, 60); t.lineTo(42, 30); t.lineTo(30, 14); t.moveTo(42, 34); t.lineTo(54, 18); t.moveTo(42, 44); t.lineTo(28, 34); t.stroke();
+    t.strokeStyle = '#6a5438'; t.lineWidth = 2; t.beginPath(); t.moveTo(40, 58); t.lineTo(40, 32); t.stroke();
+    t.fillStyle = '#5a7a3a'; [[28, 14], [54, 18], [28, 34], [46, 26]].forEach(([a, b]) => { t.fillRect(a - 3, b, 6, 6); t.fillRect(a - 1, b + 6, 2, 6); });
+  }, '#141008');
+  TILES.rock = obj(40, 40, -6, -8, k => {
+    k.fillStyle = 'rgba(0,0,0,0.25)'; k.beginPath(); k.ellipse(22, 34, 14, 5, 0, 0, 7); k.fill();
+    k.fillStyle = '#6a6a70'; k.beginPath(); k.moveTo(6, 32); k.lineTo(10, 14); k.lineTo(20, 8); k.lineTo(31, 12); k.lineTo(36, 30); k.closePath(); k.fill();
+    k.fillStyle = '#8a8a92'; k.beginPath(); k.moveTo(10, 16); k.lineTo(20, 9); k.lineTo(29, 13); k.lineTo(22, 20); k.lineTo(12, 22); k.closePath(); k.fill();
+    k.fillStyle = '#4a4a50'; k.beginPath(); k.moveTo(36, 30); k.lineTo(31, 12); k.lineTo(26, 22); k.lineTo(24, 32); k.closePath(); k.fill();
+  }, '#202024');
+  TILES.bush = obj(40, 40, -6, -8, b => {
+    b.fillStyle = 'rgba(0,0,0,0.25)'; b.beginPath(); b.ellipse(22, 34, 13, 5, 0, 0, 7); b.fill();
+    const bb = (cx, cy, rr, col) => { b.fillStyle = col; b.beginPath(); b.arc(cx, cy, rr, 0, 7); b.fill(); };
+    bb(20, 24, 11, '#1e5a1a'); bb(14, 22, 8, '#2a7024'); bb(25, 20, 8, '#2a7024'); bb(18, 17, 6, '#3a8a30');
+    b.fillStyle = '#e03030'; [[12, 20], [22, 16], [27, 24], [17, 27]].forEach(([a, c2]) => b.fillRect(a, c2, 2, 2));
+  }, '#0e2a0a');
+  TILES.barrel = obj(40, 40, -4, -10, b => {
+    b.fillStyle = 'rgba(0,0,0,0.3)'; b.beginPath(); b.ellipse(22, 34, 12, 4, 0, 0, 7); b.fill();
+    b.fillStyle = '#7a4a22'; b.fillRect(10, 8, 22, 26); b.fillStyle = '#9a6430'; b.fillRect(12, 8, 6, 26);
+    b.fillStyle = '#3a3a3a'; b.fillRect(10, 12, 22, 2); b.fillRect(10, 28, 22, 2);
+    b.fillStyle = '#5a3418'; b.beginPath(); b.ellipse(21, 8, 11, 4, 0, 0, 7); b.fill();
+  }, '#1a1008');
+  TILES.crate = obj(40, 40, -6, -8, b => {
+    b.fillStyle = '#5a3a1a'; b.fillRect(12, 12, 24, 24);
+    b.fillStyle = '#9a7040'; b.fillRect(6, 6, 24, 24); b.fillStyle = '#6a4a24';
+    b.fillRect(6, 6, 24, 3); b.fillRect(6, 27, 24, 3); b.fillRect(6, 6, 3, 24); b.fillRect(27, 6, 3, 24);
+    for (let k = 0; k < 18; k++) b.fillRect(8 + k, 8 + k, 3, 3);
+  }, '#1a1008');
+  TILES.cactus = obj(40, 48, -4, -18, b => {
+    b.fillStyle = 'rgba(0,0,0,0.25)'; b.beginPath(); b.ellipse(22, 44, 10, 3, 0, 0, 7); b.fill();
+    b.fillStyle = '#3a8a3a'; b.fillRect(16, 6, 10, 38); b.fillRect(6, 18, 6, 12); b.fillRect(6, 26, 10, 5); b.fillRect(30, 12, 6, 14); b.fillRect(26, 22, 8, 5);
+    b.fillStyle = '#5ab05a'; b.fillRect(18, 6, 3, 38); b.fillStyle = '#f0f0c0'; for (let k = 0; k < 8; k++) b.fillRect(15 + (k % 2) * 12, 9 + k * 4, 1, 1);
+  }, '#102010');
+  TILES.ruin = obj(40, 56, -6, -26, p => {
+    p.fillStyle = 'rgba(0,0,0,0.3)'; p.fillRect(10, 48, 28, 6);
+    p.fillStyle = '#c8b080'; p.fillRect(6, 14, 22, 38); p.fillStyle = '#e0cc9c'; p.fillRect(8, 14, 6, 38); p.fillStyle = '#9a8458'; p.fillRect(24, 14, 4, 38);
+    p.fillStyle = '#d8c090'; p.fillRect(2, 46, 30, 6); p.beginPath(); p.moveTo(6, 14); p.lineTo(14, 6); p.lineTo(20, 12); p.lineTo(28, 8); p.lineTo(28, 14); p.fill();
+  }, '#2a2010');
+  TILES.crystal = obj(40, 48, -4, -18, p => {
+    p.fillStyle = 'rgba(255,80,20,0.25)'; p.beginPath(); p.ellipse(20, 40, 14, 5, 0, 0, 7); p.fill();
+    const sh = (x0, h, w, c1, c2) => { p.fillStyle = c1; p.beginPath(); p.moveTo(x0, 42); p.lineTo(x0 + w / 2, 42 - h); p.lineTo(x0 + w, 42); p.fill(); p.fillStyle = c2; p.beginPath(); p.moveTo(x0 + w / 2, 42 - h); p.lineTo(x0 + w, 42); p.lineTo(x0 + w / 2, 42); p.fill(); };
+    sh(6, 22, 10, '#ff7040', '#b03010'); sh(14, 34, 12, '#ff9060', '#c04020'); sh(24, 18, 10, '#ff7040', '#a02808');
+  }, '#200808');
+  TILES.pillar = obj(40, 72, -6, -40, p => {
+    p.fillStyle = 'rgba(0,0,0,0.3)'; p.fillRect(10, 62, 28, 8);
+    p.fillStyle = '#b8b0a0'; p.fillRect(6, 8, 22, 58); p.fillStyle = '#d8d0c0'; p.fillRect(8, 8, 6, 58); p.fillStyle = '#8a8274'; p.fillRect(24, 8, 4, 58);
+    p.fillStyle = '#c8c0b0'; p.fillRect(2, 2, 30, 8); p.fillRect(2, 62, 30, 6); p.fillStyle = '#8a8274'; p.fillRect(2, 9, 30, 1); p.fillRect(2, 67, 30, 1);
+  }, '#202020');
+  TILES.altar = obj(40, 40, -6, -8, al => {
+    al.fillStyle = '#5a5a66'; al.fillRect(4, 14, 30, 22); al.fillStyle = '#8a8a96'; al.fillRect(2, 8, 34, 8);
+    al.fillStyle = '#d0a840'; al.fillRect(14, 20, 10, 10); al.fillStyle = '#fff0a0'; al.fillRect(17, 23, 4, 4);
+    al.fillStyle = '#f0f0ff'; al.fillRect(10, 2, 3, 6); al.fillRect(26, 2, 3, 6); al.fillStyle = '#ffd040'; al.fillRect(10, 0, 3, 2); al.fillRect(26, 0, 3, 2);
+  }, '#18181c');
 }
 
 // Spell icon (used in hotbar & spell list)
@@ -304,4 +410,4 @@ function buildSpellIcons() {
   }
 }
 
-function buildArt() { buildTiles(); buildMonsters(); buildIcons(); buildSpellIcons(); }
+function buildArt() { buildTiles(); buildMonsterSprites(); buildIcons(); buildSpellIcons(); }

@@ -1,30 +1,61 @@
 'use strict';
 // ============================================================
 // Host-authoritative simulation. Only the host runs this.
-// Clients send intents; the host broadcasts snapshots (20/s) and meta (on change).
+// Clients send intents; the host broadcasts delta snapshots (10/s) and meta (on change).
+// Host.headless = true runs the same simulation without network/saving (used by the balance simulator).
 // ============================================================
+const newProg = () => ({ maxTier: 0, clears: 0, best: 0 });
 function newSave(code) {
-  return { v: 1, code, chars: {}, bag: { health_potion: 5, mana_potion: 5 }, gold: 100,
-    prog: { rook: { maxTier: 0, clears: 0, best: 0 } }, run: null, created: Date.now(), updated: Date.now() };
+  return { v: 2, code, chars: {}, bag: { health_potion: 8, mana_potion: 8 }, gold: 150,
+    prog: { rook: newProg() }, run: null, created: Date.now(), updated: Date.now() };
 }
 function newChar(name) {
   return { name, voc: null, level: 1, exp: 0, totalExp: 0, skills: { sword: 10, axe: 10, club: 10, dist: 10, shield: 10, ml: 0 },
     equip: {}, spells: {}, kills: 0, deaths: 0 };
 }
+// v1 saves (Rookguard only) -> v2 (zones + generated gear)
+function migrateSave(sv) {
+  if (!sv.prog) sv.prog = {};
+  if (!sv.prog.rook) sv.prog.rook = newProg();
+  if ((sv.v || 1) < 2) {
+    const fix = id => ITEMS[id] ? id : MIGRATE_ITEMS[id];
+    const bag = {};
+    for (const id in sv.bag) { const n = fix(id); if (n) bag[n] = (bag[n] || 0) + sv.bag[id]; }
+    sv.bag = bag;
+    for (const c of Object.values(sv.chars)) for (const s in c.equip) { const n = fix(c.equip[s]); if (n && ITEMS[n].slot === s) c.equip[s] = n; else delete c.equip[s]; }
+    // a cleared Rookguard unlocks the Sewers
+    if (sv.prog.rook.maxTier > 0 && !sv.prog.sewers) sv.prog.sewers = newProg();
+    sv.run = null; sv.v = 2;
+  }
+  for (const c of Object.values(sv.chars)) for (const id in c.spells) if (!SPELLS[id]) delete c.spells[id];
+  return sv;
+}
+const unlockedZones = sv => ZONES.filter(z => sv.prog[z.id]).length;
+// The shop sells gear up to the highest unlocked zone's tier (it shows that tier and the one below).
+function shopList(sv) {
+  const top = Math.min(5, unlockedZones(sv) - 1), out = ['health_potion', 'mana_potion'];
+  for (const fam in GEAR) for (let t = Math.max(0, top - 1); t <= top; t++) out.push(fam + t);
+  return out;
+}
 const DIRN = (dx, dy) => dx > 0 ? 'e' : dx < 0 ? 'w' : dy < 0 ? 'n' : 's';
+const MON_CAP = 70;
 
 const Host = {
-  S: null, save: null, saveAcc: 0, snapAcc: 0, metaAcc: 0, metaDirty: true, lastSaveAt: 0,
+  S: null, save: null, saveAcc: 0, snapAcc: 0, metaAcc: 0, metaDirty: true, lastSaveAt: 0, headless: false, hooks: null,
 
   init(save) {
-    this.save = save;
+    this.save = migrateSave(save);
     this.S = { phase: 'lobby', map: 'temple', time: 0, players: new Map(), monsters: [], nextMid: 1, occ: new Map(),
-      wave: 0, waveState: 'break', timer: 0, queue: [], spawnT: 0, tier: 0, selTier: 0, counting: false, startT: 0, fx: [], runStats: null };
-    addEventListener('beforeunload', () => this.doSave());
-    document.addEventListener('visibilitychange', () => this.doSave());
+      wave: 0, waveState: 'break', timer: 0, waveMax: 1, queue: [], spawnT: 0, zone: 0, tier: 0, selZone: 0, selTier: 0, counting: false, startT: 0, fx: [], runStats: null };
+    this.S.selZone = unlockedZones(this.save) - 1;
+    if (!this.headless) {
+      addEventListener('beforeunload', () => this.doSave());
+      document.addEventListener('visibilitychange', () => this.doSave());
+    }
   },
   map() { return MAPS[this.S.map]; },
-  fx(o) { this.S.fx.push(o); },
+  waves() { return zoneWaves(this.S.zone); },
+  fx(o) { if (!this.headless) this.S.fx.push(o); },
   tell(P, s, c = '#ffffff') { this.fx({ k: 'log', s, c, to: P.id }); },
   log(s, c = '#e0e0e0') { this.fx({ k: 'log', s, c }); },
   markMeta() { this.metaDirty = true; },
@@ -32,9 +63,10 @@ const Host = {
   bagTake(id, n = 1) { const b = this.save.bag; if ((b[id] || 0) < n) return false; b[id] -= n; if (!b[id]) delete b[id]; return true; },
   mon(id) { return id == null ? null : this.S.monsters.find(m => m.id === id) || null; },
   alivePlayers() { return [...this.S.players.values()].filter(p => !p.dead && p.char.voc); },
+  hook(name, ...a) { if (this.hooks && this.hooks[name]) this.hooks[name](...a); },
 
   doSave() {
-    if (!this.save) return;
+    if (!this.save || this.headless) return;
     try { this.save.updated = Date.now(); localStorage.setItem(SAVE_KEY, JSON.stringify(this.save)); this.lastSaveAt = Date.now(); this.markMeta(); }
     catch (e) { console.warn('save failed', e); }
   },
@@ -66,7 +98,7 @@ const Host = {
     let C = this.save.chars[name];
     if (!C) { C = newChar(name); this.save.chars[name] = C; }
     const P = { id: pid, name, char: C, x: 0, y: 0, dir: 's', inDir: [0, 0], stepT: 0, target: null, hp: 1, mp: 0, dead: false,
-      atkCd: 0, cds: {}, buffs: {}, regT: 1, potCd: 0, ready: false, st: null };
+      atkCd: 0, cds: {}, buffs: {}, regT: 1, potCd: 0, ready: false, st: null, poison: null };
     this.refresh(P); P.hp = P.st.maxHp; P.mp = P.st.maxMp;
     this.S.players.set(pid, P);
     this.rebuildOcc(); this.place(P);
@@ -90,9 +122,9 @@ const Host = {
     const m = this.map(); const [sx, sy] = ox != null ? [ox, oy] : m.spawn;
     for (let r = 0; r < 12; r++) for (let dy = -r; dy <= r; dy++) for (let dx = -r; dx <= r; dx++) {
       if (Math.max(Math.abs(dx), Math.abs(dy)) !== r) continue;
-      if (this.free(sx + dx, sy + dy)) { c.x = sx + dx; c.y = sy + dy; this.S.occ.set(c.y * m.W + c.x, c); return; }
+      if (this.free(sx + dx, sy + dy)) { c.x = sx + dx; c.y = sy + dy; this.S.occ.set(c.y * m.W + c.x, c); return true; }
     }
-    c.x = sx; c.y = sy;
+    c.x = sx; c.y = sy; return false;
   },
   moveTo(c, nx, ny) {
     const W = this.map().W;
@@ -116,9 +148,10 @@ const Host = {
     const S = this.S; S.time += dt;
     this.rebuildOcc();
     for (const P of S.players.values()) this.updatePlayer(P, dt);
-    if (S.phase === 'hunt') { this.updateWave(dt); for (const M of S.monsters.slice()) this.updateMonster(M, dt); }
+    if (S.phase === 'hunt') { this.updateWave(dt); for (const M of S.monsters.slice()) if (M.hp > 0) this.updateMonster(M, dt); }
     else if (S.phase === 'lobby') this.updateLobby(dt);
     else if (S.phase === 'summary') { S.timer -= dt; if (S.timer <= 0) this.toLobby(); }
+    if (this.headless) return;
 
     this.saveAcc += dt; if (this.saveAcc >= SAVE_EVERY) { this.saveAcc = 0; this.doSave(); }
     this.snapAcc += dt;
@@ -137,8 +170,14 @@ const Host = {
     P.regT -= dt;
     if (P.regT <= 0) {
       P.regT = 1;
-      if (S.phase !== 'hunt') { P.hp = Math.min(P.st.maxHp, P.hp + P.st.maxHp * 0.15); P.mp = Math.min(P.st.maxMp, P.mp + P.st.maxMp * 0.15); }
-      else { P.hp = Math.min(P.st.maxHp, P.hp + P.st.hpR); P.mp = Math.min(P.st.maxMp, P.mp + P.st.mpR); }
+      if (S.phase !== 'hunt') { P.hp = Math.min(P.st.maxHp, P.hp + P.st.maxHp * 0.15); P.mp = Math.min(P.st.maxMp, P.mp + P.st.maxMp * 0.15); P.poison = null; }
+      else {
+        P.hp = Math.min(P.st.maxHp, P.hp + P.st.hpR); P.mp = Math.min(P.st.maxMp, P.mp + P.st.mpR);
+        if (P.poison) {
+          if (P.poison.until <= S.time) P.poison = null;
+          else { const d = P.poison.dmg; P.hp -= d; this.fx({ k: 'num', x: P.x, y: P.y, v: d, c: '#60e030' }); if (P.hp <= 0) return this.killPlayer(P); }
+        }
+      }
     }
     P.stepT -= dt;
     if (P.stepT <= 0 && (P.inDir[0] || P.inDir[1])) this.tryStep(P, P.inDir[0], P.inDir[1], this.speedOf(P));
@@ -171,79 +210,110 @@ const Host = {
   },
 
   // ---------------------------------------------------------- waves
+  // Every wave has a time limit. Clear it early for a speed bonus and a short breather;
+  // if the timer runs out the next wave pours in on top of whatever is still alive.
   startHunt() {
-    const S = this.S, sv = this.save, zone = ZONES.rook;
-    S.tier = clamp(S.selTier | 0, 0, sv.prog.rook.maxTier);
-    const resume = sv.run && sv.run.zone === 'rook' && sv.run.tier === S.tier ? sv.run.wave : 0;
-    S.phase = 'hunt'; S.map = zone.map; S.monsters = []; S.queue = []; S.wave = resume; S.waveState = 'break'; S.timer = 4;
-    S.runStats = { exp: 0, gold: 0, items: 0, startWave: resume };
-    this.rebuildOcc(); this.S.occ.clear();
-    for (const P of S.players.values()) { P.dead = false; P.target = null; P.ready = false; P.hp = P.st.maxHp; P.mp = P.st.maxMp; P.inDir = [0, 0]; this.place(P); }
-    sv.run = { zone: 'rook', tier: S.tier, wave: resume };
-    this.fx({ k: 'ban', s: zone.name + (S.tier ? ' — Tier ' + S.tier : ''), sub: resume ? 'Resuming from wave ' + (resume + 1) : 'Survive ' + zone.waves.length + ' waves!' });
+    const S = this.S, sv = this.save;
+    S.zone = clamp(S.selZone | 0, 0, unlockedZones(sv) - 1);
+    const zone = ZONES[S.zone], pr = sv.prog[zone.id];
+    S.tier = clamp(S.selTier | 0, 0, pr.maxTier);
+    const resume = sv.run && sv.run.zone === zone.id && sv.run.tier === S.tier ? sv.run.wave : 0;
+    S.phase = 'hunt'; S.map = zone.id; S.monsters = []; S.queue = []; S.wave = resume; S.waveState = 'break'; S.timer = 5; S.waveMax = 5;
+    S.runStats = { exp: 0, gold: 0, items: 0, startWave: resume, kills: 0, t0: S.time };
+    S.occ.clear();
+    for (const P of S.players.values()) { P.dead = false; P.target = null; P.ready = false; P.poison = null; P.hp = P.st.maxHp; P.mp = P.st.maxMp; P.inDir = [0, 0]; this.place(P); }
+    sv.run = { zone: zone.id, tier: S.tier, wave: resume };
+    this.fx({ k: 'ban', s: zone.name + (S.tier ? ' — Tier ' + S.tier : ''), sub: resume ? 'Resuming from wave ' + (resume + 1) : 'Survive ' + WAVE_TPL.length + ' waves — they come on a timer!' });
     this.markMeta(); this.doSave();
+    this.hook('start', S.zone, S.tier);
   },
   buildQueue(w) {
     const n = Math.max(1, this.S.players.size), q = [], bosses = [];
-    for (const [type, cnt] of ZONES.rook.waves[w - 1]) {
+    for (const [type, cnt] of this.waves()[w - 1]) {
       if (MONS[type].boss) { for (let i = 0; i < cnt; i++) bosses.push(type); continue; }
-      const c = Math.round(cnt * (1 + 0.6 * (n - 1)));
+      const c = Math.max(1, Math.round(cnt * BAL.partyCount(n)));
       for (let i = 0; i < c; i++) q.push(type);
     }
     for (let i = q.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [q[i], q[j]] = [q[j], q[i]]; }
-    return q.concat(bosses);
+    return bosses.concat(q);
+  },
+  nextWave() {
+    const S = this.S, total = WAVE_TPL.length;
+    S.wave++;
+    const carry = S.queue; S.queue = this.buildQueue(S.wave).concat(carry);
+    S.waveState = 'fight'; S.timer = S.waveMax = WAVE_TIME[S.wave - 1]; S.spawnT = 0.3;
+    S.spawnGap = clamp(S.waveMax * 0.35 / Math.max(1, S.queue.length), 0.2, 0.8);
+    this.save.run.wave = S.wave - 1;
+    // fallen friends return at the start of every wave
+    let rev = 0;
+    for (const P of S.players.values()) if (P.dead) { P.dead = false; P.poison = null; P.hp = P.st.maxHp * 0.5; P.mp = P.st.maxMp * 0.5; this.rebuildOcc(); this.place(P); rev++; }
+    const boss = S.queue.some(t => MONS[t].boss);
+    this.fx({ k: 'ban', s: 'Wave ' + S.wave + ' / ' + total, sub: boss ? 'A mighty foe approaches!' : (rev ? 'Fallen friends rejoin the fight' : S.waveMax + 's on the clock') });
+    this.markMeta();
   },
   updateWave(dt) {
-    const S = this.S, total = ZONES.rook.waves.length;
+    const S = this.S, total = WAVE_TPL.length;
+    S.timer -= dt;
     if (S.waveState === 'break') {
-      S.timer -= dt;
-      if (S.timer <= 0) {
-        S.wave++; S.queue = this.buildQueue(S.wave); S.waveState = 'fight'; S.spawnT = 0.5;
-        const boss = S.queue.some(t => MONS[t].boss);
-        this.fx({ k: 'ban', s: 'Wave ' + S.wave + ' / ' + total, sub: boss ? 'A mighty foe approaches!' : '' });
-      }
+      if (S.timer <= 0) this.nextWave();
     } else {
       S.spawnT -= dt;
-      if (S.spawnT <= 0 && S.queue.length) { if (this.spawn(S.queue[0])) S.queue.shift(); S.spawnT = 0.6; }
+      while (S.spawnT <= 0 && S.queue.length && S.monsters.length < MON_CAP) {
+        if (!this.spawn(S.queue[0])) { S.spawnT = 0.2; break; }
+        S.queue.shift(); S.spawnT += S.spawnGap;
+      }
+      const best = this.save.prog[ZONES[S.zone].id];
       if (!S.queue.length && !S.monsters.length) {
-        const sv = this.save; sv.run.wave = S.wave; sv.prog.rook.best = Math.max(sv.prog.rook.best, S.wave);
+        best.best = Math.max(best.best, S.wave); this.save.run.wave = S.wave;
         if (S.wave >= total) return this.endRun(true);
-        S.waveState = 'break'; S.timer = 7;
-        let rev = 0;
-        for (const P of S.players.values()) if (P.dead) { P.dead = false; P.hp = P.st.maxHp * 0.5; P.mp = P.st.maxMp * 0.5; this.rebuildOcc(); this.place(P); rev++; }
-        this.fx({ k: 'ban', s: 'Wave ' + S.wave + ' cleared!', sub: rev ? 'Fallen friends return to the fight' : 'Next wave in 7s' });
+        const left = Math.max(0, S.timer), z = zoneBase(S.zone), bonus = Math.round(left * z.gold * tierMul(S.tier).gold * 0.6);
+        if (bonus > 0) { this.save.gold += bonus; if (S.runStats) S.runStats.gold += bonus; }
+        S.waveState = 'break'; S.timer = S.waveMax = 3;
+        this.fx({ k: 'ban', s: 'Wave ' + S.wave + ' cleared!', sub: bonus ? 'Speed bonus: +' + bonus + ' gold' : '' });
         this.markMeta();
+      } else if (S.timer <= 0 && S.wave < total) {
+        best.best = Math.max(best.best, S.wave);
+        this.log("Time's up — the next wave is already here!", '#ff9060');
+        this.nextWave();
       }
     }
     if (S.players.size && !this.alivePlayers().length) this.endRun(false);
   },
-  spawn(type) {
+  spawn(type, at) {
     const S = this.S, m = this.map();
-    const gates = m.gates.filter(([x, y]) => this.free(x, y));
-    if (!gates.length) return false;
-    const [x, y] = gates[Math.floor(Math.random() * gates.length)];
+    let x, y;
+    if (at) { const o = {}; this.rebuildOcc(); if (!this.place(o, at.x, at.y)) return false; S.occ.delete(o.y * m.W + o.x); x = o.x; y = o.y; }
+    else {
+      const gates = m.gates.filter(([gx, gy]) => this.free(gx, gy));
+      if (!gates.length) return false;
+      [x, y] = gates[Math.floor(Math.random() * gates.length)];
+    }
     const d = MONS[type], tm = tierMul(S.tier), n = Math.max(1, S.players.size);
-    const hp = Math.round(d.hp * tm.hp * (d.boss ? 1 + 0.6 * (n - 1) : 1));
-    const M = { id: S.nextMid++, type, x, y, hp, mhp: hp, dir: 's', stepT: 0.4, atkCd: 1, spCd: 3, threat: {}, target: null, slowUntil: 0, dm: tm.dmg };
+    const hp = Math.round(d.hp * tm.hp * (d.boss ? BAL.bossHp(n) : 1));
+    const M = { id: S.nextMid++, type, x, y, hp, mhp: hp, dir: 's', stepT: 0.4, atkCd: 1, spCd: (d.aoe ? d.aoe.cd * 0.6 : 3), sumCd: d.summon ? d.summon.cd * 0.5 : 0, healCd: 2, rCd: 1,
+      threat: {}, target: null, slowUntil: 0, dm: tm.dmg, summoned: !!at };
     S.monsters.push(M); S.occ.set(y * m.W + x, M);
     if (d.boss) this.log(d.name + ' has appeared!', '#ff6060');
     return true;
   },
   endRun(win) {
-    const S = this.S, sv = this.save, rs = S.runStats || { exp: 0, gold: 0 };
+    const S = this.S, sv = this.save, rs = S.runStats || { exp: 0, gold: 0 }, zone = ZONES[S.zone], pr = sv.prog[zone.id];
     if (S.phase !== 'hunt') return;
     if (win) {
-      const bonus = 150 * (S.tier + 1); sv.gold += bonus; rs.gold += bonus;
-      const pr = sv.prog.rook; pr.clears++;
+      const bonus = Math.round(zoneBase(S.zone).gold * 80 * tierMul(S.tier).gold); sv.gold += bonus; rs.gold += bonus;
+      pr.clears++;
       const newTier = S.tier + 1 > pr.maxTier; pr.maxTier = Math.max(pr.maxTier, S.tier + 1);
-      this.fx({ k: 'ban', s: 'VICTORY!', sub: 'Rookguard cleared · +' + bonus + ' gold bonus' + (newTier ? ' · Tier ' + (S.tier + 1) + ' unlocked!' : '') });
-      this.log('Rookguard cleared! Next hunting ground: ' + ZONES.rook.next + '. Harder tiers are now available.', '#ffe080');
+      const nz = ZONES[S.zone + 1]; let unlocked = '';
+      if (nz && !sv.prog[nz.id]) { sv.prog[nz.id] = newProg(); unlocked = nz.name; S.selZone = S.zone + 1; S.selTier = 0; }
+      this.fx({ k: 'ban', s: 'VICTORY!', sub: zone.name + ' cleared · +' + bonus + ' gold' + (unlocked ? ' · ' + unlocked + ' unlocked!' : newTier ? ' · Tier ' + (S.tier + 1) + ' unlocked!' : '') });
+      if (unlocked) this.log('A new hunting ground is open: ' + unlocked + '! New gear is in the shop.', '#ffe080');
     } else {
       this.fx({ k: 'ban', s: 'DEFEATED', sub: 'The party fell on wave ' + S.wave + '. You keep all exp & loot.' });
     }
     this.log('Run summary: +' + rs.exp + ' exp each, +' + rs.gold + ' gold, ' + rs.items + ' items looted.', '#ffe080');
     sv.run = null;
     S.phase = 'summary'; S.timer = 6;
+    this.hook('end', win, S.zone, S.tier, S.wave, rs, S.time - (rs.t0 || 0));
     this.markMeta(); this.doSave();
   },
   toLobby() {
@@ -251,7 +321,7 @@ const Host = {
     S.phase = 'lobby'; S.map = 'temple'; S.monsters = []; S.queue = []; S.counting = false;
     S.occ.clear();
     for (const P of S.players.values()) {
-      P.dead = false; P.target = null; P.ready = false; P.hp = P.st.maxHp; P.mp = P.st.maxMp; P.buffs = {}; P.inDir = [0, 0]; this.place(P);
+      P.dead = false; P.target = null; P.ready = false; P.poison = null; P.hp = P.st.maxHp; P.mp = P.st.maxMp; P.buffs = {}; P.inDir = [0, 0]; this.place(P);
     }
     this.markMeta();
   },
@@ -259,7 +329,21 @@ const Host = {
   // ---------------------------------------------------------- monsters
   updateMonster(M, dt) {
     const S = this.S, d = MONS[M.type];
-    M.atkCd -= dt; M.stepT -= dt; M.spCd -= dt;
+    M.atkCd -= dt; M.stepT -= dt; M.spCd -= dt; M.sumCd -= dt; M.healCd -= dt; M.rCd -= dt;
+    // --- support: shamans & witches heal the most wounded ally in range
+    if (d.heal && M.healCd <= 0) {
+      const hurt = S.monsters.filter(o => o.hp < o.mhp * 0.8 && cheb(o, M) <= d.heal.r).sort((a, b) => a.hp / a.mhp - b.hp / b.mhp)[0];
+      if (hurt) {
+        M.healCd = d.heal.cd; const a = Math.min(hurt.mhp - hurt.hp, Math.round(d.heal.amt * tierMul(S.tier).hp));
+        hurt.hp += a; this.fx({ k: 'area', x: hurt.x, y: hurt.y, r: 0, c: '#60ff60' }); this.fx({ k: 'num', x: hurt.x, y: hurt.y, v: '+' + a, c: '#60ff60' });
+      }
+    }
+    // --- summoners
+    if (d.summon && M.sumCd <= 0 && S.monsters.length < MON_CAP - d.summon.n) {
+      M.sumCd = d.summon.cd;
+      this.fx({ k: 'say', mid: M.id, s: d.boss ? 'Rise, my servants!' : '...', c: '#ff60ff' });
+      for (let i = 0; i < d.summon.n; i++) this.spawn(d.summon.type, M);
+    }
     // --- targeting: closest player first, then whoever generates the most threat
     let tgt = M.target != null ? S.players.get(M.target) : null;
     if (tgt && (tgt.dead || !tgt.char.voc)) { tgt = null; M.target = null; }
@@ -278,33 +362,36 @@ const Host = {
     if (!tgt) return;
     const dist = cheb(M, tgt);
 
-    // --- boss stomp
-    if (d.stomp && M.spCd <= 0) {
-      const hit = this.alivePlayers().filter(p => cheb(p, M) <= d.stomp.r);
-      if (hit.length) {
-        M.spCd = d.stomp.cd;
-        this.fx({ k: 'say', mid: M.id, s: 'GRAAAH!', c: '#ff4040' });
-        this.fx({ k: 'area', x: M.x, y: M.y, r: d.stomp.r, c: '#a07040' });
-        for (const p of hit) this.hurtPlayer(p, ri(d.stomp.dmg[0], d.stomp.dmg[1]) * M.dm, false);
+    // --- area attacks (boss stomps, dragon breath, hydra spit)
+    if (d.aoe && M.spCd <= 0) {
+      const c = d.aoe.at === 'self' ? M : tgt, reach = d.aoe.at === 'self' ? 0 : 4;
+      if (dist <= reach || d.aoe.at === 'self') {
+        const hit = this.alivePlayers().filter(p => cheb(p, c) <= d.aoe.r);
+        if (hit.length) {
+          M.spCd = d.aoe.cd;
+          if (d.boss) this.fx({ k: 'say', mid: M.id, s: 'GRAAAH!', c: '#ff4040' });
+          if (c !== M) this.fx({ k: 'proj', x1: M.x, y1: M.y, x2: c.x, y2: c.y, c: d.aoe.color, s: 8 });
+          this.fx({ k: 'area', x: c.x, y: c.y, r: d.aoe.r, c: d.aoe.color });
+          for (const p of hit) this.hurtPlayer(p, ri(d.aoe.dmg[0], d.aoe.dmg[1]) * M.dm, false, M);
+        }
       }
     }
-    // --- attacks
-    if (M.atkCd <= 0) {
-      if (dist <= 1) {
-        M.atkCd = 2; M.dir = DIRN(Math.sign(tgt.x - M.x), Math.sign(tgt.y - M.y));
-        this.hurtPlayer(tgt, ri(d.atk[0], d.atk[1]) * M.dm, true);
-      } else if (d.ranged && dist <= d.ranged.range) {
-        M.atkCd = d.ranged.cd;
-        this.fx({ k: 'proj', x1: M.x, y1: M.y, x2: tgt.x, y2: tgt.y, c: d.ranged.color, s: 3 });
-        this.hurtPlayer(tgt, ri(d.ranged.dmg[0], d.ranged.dmg[1]) * M.dm, false);
-      }
+    // --- attacks: melee when adjacent, ranged attackers shoot on their own clock
+    if (dist <= 1 && M.atkCd <= 0) {
+      M.atkCd = 2; M.dir = DIRN(Math.sign(tgt.x - M.x), Math.sign(tgt.y - M.y));
+      const dmg = this.hurtPlayer(tgt, ri(d.atk[0], d.atk[1]) * M.dm, true, M);
+      if (d.drain && dmg > 0) M.hp = Math.min(M.mhp, M.hp + Math.round(dmg * d.drain));
+      if (d.poison && Math.random() < d.poison.ch) this.poisonPlayer(tgt, d.poison, M.dm);
+    } else if (d.ranged && dist > 1 && dist <= d.ranged.r && M.rCd <= 0) {
+      M.rCd = d.ranged.cd;
+      this.fx({ k: 'proj', x1: M.x, y1: M.y, x2: tgt.x, y2: tgt.y, c: d.ranged.color, s: d.ranged.magic ? 5 : 3 });
+      this.hurtPlayer(tgt, ri(d.ranged.dmg[0], d.ranged.dmg[1]) * M.dm, false, M, d.ranged.magic);
     }
     // --- movement
     if (M.stepT <= 0) {
-      const want = d.ranged ? (dist > d.ranged.range) : dist > 1;
-      if (want) {
-        const spd = d.spd * (M.slowUntil > S.time ? 0.55 : 1), m = this.map(), W = m.W;
-        const range = d.ranged ? d.ranged.range : 1;
+      const range = d.ranged ? Math.min(3, d.ranged.r) : 1;
+      if (dist > range) {
+        const spd = d.spd * (M.slowUntil > S.time ? 0.55 : 1), m = this.map();
         const blocked = new Set(S.occ.keys());
         let step = bfsStep(m, blocked, M.x, M.y, (x, y) => Math.max(Math.abs(x - tgt.x), Math.abs(y - tgt.y)) <= range);
         if (!step) { // path blocked by creatures: greedy fallback
@@ -321,11 +408,13 @@ const Host = {
   },
   hitMon(M, raw, P, o = {}) {
     const d = MONS[M.type];
-    let dmg = Math.round(raw - (o.phys ? ri(0, d.arm) : 0));
+    if (M.hp <= 0) return;
+    let dmg = Math.round(raw - (o.phys ? ri(0, d.arm) : ri(0, d.arm) * 0.3));
     if (dmg <= 0) { this.fx({ k: 'puff', x: M.x, y: M.y }); M.threat[P.id] = (M.threat[P.id] || 0) + 1; return; }
     dmg = Math.min(dmg, M.hp);
     M.hp -= dmg;
     M.threat[P.id] = (M.threat[P.id] || 0) + dmg + 1;
+    if (this.S.runStats) this.S.runStats.dmg = (this.S.runStats.dmg || 0) + dmg;
     this.fx({ k: 'num', x: M.x, y: M.y, v: dmg, c: o.c || '#ff3030' }); // red numbers also draw blood on the client
     if (M.hp <= 0) this.killMon(M, P);
   },
@@ -335,57 +424,75 @@ const Host = {
     const W = this.map().W; if (S.occ.get(M.y * W + M.x) === M) S.occ.delete(M.y * W + M.x);
     for (const P of S.players.values()) if (P.target === M.id) P.target = null;
     this.fx({ k: 'die', x: M.x, y: M.y, ty: M.type });
-    const exp = Math.round(d.exp * tm.exp);
+    const exp = Math.round(d.exp * tm.exp * (M.summoned ? 0.3 : 1) * BAL.partyExp(Math.max(1, S.players.size)));
     for (const P of S.players.values()) { if (!P.char.voc) continue; P.char.exp += exp; P.char.totalExp += exp; }
     if (killer) killer.char.kills++;
     this.fx({ k: 'num', x: M.x, y: M.y, v: '+' + exp + ' exp', c: '#ffffff', up: 1 });
-    if (S.runStats) S.runStats.exp += exp;
+    if (S.runStats) { S.runStats.exp += exp; S.runStats.kills++; }
+    if (M.summoned) return this.markMeta();
     // loot (auto-collected into the shared bag)
-    const parts = [];
+    const parts = [], add = (id, n = 1) => { this.bagAdd(id, n); parts.push((n > 1 ? n + ' ' : '') + ITEMS[id].name); if (S.runStats) S.runStats.items += n; };
     const gold = Math.round(ri(d.gold[0], d.gold[1]) * tm.gold);
     if (gold > 0) { sv.gold += gold; parts.push(gold + ' gold'); if (S.runStats) S.runStats.gold += gold; }
     let gotRare = false;
-    for (const [id, ch] of d.loot) {
-      if (Math.random() < ch * (1 + 0.15 * S.tier)) { this.bagAdd(id); parts.push(ITEMS[id].name); if (S.runStats) S.runStats.items++; if (ITEMS[id].rare) gotRare = true; }
+    if (d.junkId && Math.random() < 0.45) add(d.junkId);
+    if (Math.random() < 0.035) add(Math.random() < 0.5 ? 'health_potion' : 'mana_potion');
+    const gearRolls = d.boss ? 2 : (Math.random() < 0.022 * d.relHp * tm.loot ? 1 : 0);
+    const fams = Object.keys(GEAR);
+    for (let i = 0; i < gearRolls; i++) {
+      const t = Math.min(GEAR_TIERS - 1, S.zone + (Math.random() < (d.boss ? 0.5 : 0.12) + 0.03 * S.tier ? 1 : 0));
+      const id = fams[Math.floor(Math.random() * fams.length)] + t; add(id); if (t > S.zone) gotRare = true;
     }
-    if (d.boss && !d.loot.some(([id]) => parts.includes(ITEMS[id].name))) {
-      const [id] = d.loot[Math.floor(Math.random() * d.loot.length)]; this.bagAdd(id); parts.push(ITEMS[id].name); gotRare = true;
-    }
+    if (d.boss && d.unique && Math.random() < 0.35 + 0.1 * S.tier) { add(d.unique); gotRare = true; }
+    if (d.boss) { add('health_potion', 3); add('mana_potion', 3); }
     this.log('Loot of ' + (d.boss ? d.name : 'a ' + d.name.toLowerCase()) + ': ' + (parts.length ? parts.join(', ') : 'nothing') + '.', gotRare ? '#ffb040' : '#9ad0ff');
     this.markMeta();
   },
 
   // ---------------------------------------------------------- damage & healing on players
-  hurtPlayer(P, raw, melee) {
-    if (P.dead) return;
-    const C = P.char, st = P.st;
+  hurtPlayer(P, raw, melee, src, magic) {
+    if (P.dead) return 0;
+    const C = P.char, st = P.st, pierce = src && MONS[src.type].pierce;
     let d = raw;
     if (melee && st.def) d -= ri(0, Math.floor(st.def * (C.skills.shield + 5) / 30));
-    d -= ri(Math.floor(st.arm / 2), st.arm);
+    if (!pierce) d -= magic ? ri(0, Math.floor(st.arm / 2)) : ri(Math.floor(st.arm / 2), st.arm);
     if (P.buffs.guard > this.S.time) d *= 0.6;
     d = Math.round(d);
-    if (d <= 0) { this.fx({ k: 'puff', x: P.x, y: P.y }); return; }
+    if (src) { // monsters remember who they are fighting
+      if (src.target == null) src.target = P.id;
+    }
+    if (d <= 0) { this.fx({ k: 'puff', x: P.x, y: P.y }); return 0; }
     if (P.buffs.ward > this.S.time && P.mp > 0) {
       const a = Math.min(Math.floor(P.mp), d); P.mp -= a; d -= a;
       this.fx({ k: 'num', x: P.x, y: P.y, v: a, c: '#4060ff' });
-      if (d <= 0) return;
+      if (d <= 0) return a;
     }
     P.hp -= d;
+    if (this.S.runStats) this.S.runStats.taken = (this.S.runStats.taken || 0) + d;
     this.fx({ k: 'num', x: P.x, y: P.y, v: d, c: '#ff3030' });
     if (P.hp <= 0) this.killPlayer(P);
+    return d;
+  },
+  poisonPlayer(P, po, mul) {
+    if (P.dead || P.st.pimm) return;
+    const dmg = Math.max(1, Math.round(po.dmg * mul));
+    if (!P.poison || P.poison.dmg <= dmg) P.poison = { dmg, until: this.S.time + po.t };
+    else P.poison.until = Math.max(P.poison.until, this.S.time + po.t);
   },
   killPlayer(P) {
     const S = this.S;
-    P.hp = 0; P.dead = true; P.target = null; P.char.deaths++;
+    P.hp = 0; P.dead = true; P.target = null; P.char.deaths++; P.poison = null;
     const W = this.map().W; if (S.occ.get(P.y * W + P.x) === P) S.occ.delete(P.y * W + P.x);
     for (const M of S.monsters) { delete M.threat[P.id]; if (M.target === P.id) M.target = null; }
     this.fx({ k: 'pdie', x: P.x, y: P.y });
-    this.log(P.name + ' has fallen! They will return when the wave is cleared.', '#ff6060');
+    if (S.runStats) S.runStats.deaths = (S.runStats.deaths || 0) + 1;
+    this.log(P.name + ' has fallen! They return when the next wave starts.', '#ff6060');
   },
-  healPlayer(P, amt) {
+  healPlayer(P, amt, cure) {
     if (P.dead) return;
     const h = Math.min(Math.round(amt), Math.round(P.st.maxHp - P.hp));
     P.hp = Math.min(P.st.maxHp, P.hp + amt);
+    if (cure) P.poison = null;
     this.fx({ k: 'num', x: P.x, y: P.y, v: '+' + Math.max(0, h), c: '#60ff60' });
   },
 
@@ -409,11 +516,11 @@ const Host = {
     this.fx({ k: 'say', id: P.id, s: sp.words, c: '#ffa040' });
     const cellsAround = (cx, cy, r) => S.monsters.filter(m => Math.max(Math.abs(m.x - cx), Math.abs(m.y - cy)) <= r);
     switch (sp.kind) {
-      case 'heal': this.healPlayer(P, roll()); this.fx({ k: 'area', x: P.x, y: P.y, r: 0, c: sp.color }); break;
+      case 'heal': this.healPlayer(P, roll(), true); this.fx({ k: 'area', x: P.x, y: P.y, r: 0, c: sp.color }); break;
       case 'healAlly': {
         let best = P, br = P.hp / P.st.maxHp;
         for (const q of this.alivePlayers()) { const r = q.hp / q.st.maxHp; if (cheb(q, P) <= sp.range && r < br) { br = r; best = q; } }
-        this.healPlayer(best, roll()); this.fx({ k: 'area', x: best.x, y: best.y, r: 0, c: sp.color });
+        this.healPlayer(best, roll(), id === 'soothe'); this.fx({ k: 'area', x: best.x, y: best.y, r: 0, c: sp.color });
         if (best !== P) this.fx({ k: 'proj', x1: P.x, y1: P.y, x2: best.x, y2: best.y, c: sp.color, s: 5 });
         break;
       }
@@ -427,7 +534,7 @@ const Host = {
         this.hitMon(M, roll(), P, { phys: sp.phys, c: sp.phys ? '#ff3030' : sp.color });
         break;
       case 'chain': {
-        const jumps = sp.jumps + (lv >= 3 ? 1 : 0) + (lv >= 5 ? 1 : 0);
+        const jumps = sp.jumps + (lv >= 3 ? 1 : 0) + (lv >= 6 ? 1 : 0);
         const hit = [M]; let last = M;
         for (let j = 0; j < jumps; j++) {
           const nx = S.monsters.filter(m => !hit.includes(m) && cheb(m, last) <= 3).sort((a, b) => cheb(a, last) - cheb(b, last))[0];
@@ -466,8 +573,9 @@ const Host = {
     if (!it || !it.use || P.dead || P.potCd > 0 || !P.char.voc) return;
     if (!this.bagTake(id)) return this.tell(P, 'The party has no ' + it.name + 's left.', '#ff9090');
     P.potCd = 1;
-    if (it.use === 'hp') this.healPlayer(P, ri(60, 90) + P.char.level * 3);
-    else { const a = ri(50, 80) + P.char.level * 2; P.mp = Math.min(P.st.maxMp, P.mp + a); this.fx({ k: 'num', x: P.x, y: P.y, v: '+' + a, c: '#6080ff' }); }
+    const L = P.char.level;
+    if (it.use === 'hp') this.healPlayer(P, 60 + 5 * L + ri(0, 20));
+    else { const a = 50 + 4 * L + ri(0, 20); P.mp = Math.min(P.st.maxMp, P.mp + a); this.fx({ k: 'num', x: P.x, y: P.y, v: '+' + a, c: '#6080ff' }); }
     this.fx({ k: 'area', x: P.x, y: P.y, r: 0, c: it.use === 'hp' ? '#ff6060' : '#6080ff' });
     this.markMeta();
   },
@@ -503,6 +611,7 @@ const Host = {
           this.refresh(P); P.hp = P.st.maxHp; P.mp = P.st.maxMp;
           if (m.s === 'level') { this.log(P.name + ' advanced to level ' + C.level + '!', '#ffffff'); this.fx({ k: 'say', id: P.id, s: 'Level ' + C.level + '!', c: '#ffffff' }); }
           else this.tell(P, 'You advanced to ' + SKILL_NAMES[m.s] + ' ' + C.skills[m.s] + '.', '#ffffff');
+          this.hook('upgrade', P, m.s, did);
           this.markMeta();
         }
         break;
@@ -513,6 +622,7 @@ const Host = {
         if (C.level < sp.lvl) return this.tell(P, 'You need level ' + sp.lvl + ' to learn ' + sp.name + '.', '#ff9090');
         if (sv.gold < sp.price) return this.tell(P, 'The party needs ' + sp.price + ' gold.', '#ff9090');
         sv.gold -= sp.price; C.spells[m.s] = 1;
+        this.hook('upgrade', P, 'learn', 1);
         this.log(P.name + ' learned ' + sp.name + '!', '#ffe080'); this.markMeta();
         break;
       }
@@ -522,6 +632,7 @@ const Host = {
         const cost = spellUpCost(m.s, lv);
         if (sv.gold < cost) return this.tell(P, 'The party needs ' + cost + ' gold.', '#ff9090');
         sv.gold -= cost; C.spells[m.s] = lv + 1;
+        this.hook('upgrade', P, 'upspell', 1);
         this.log(P.name + "'s " + SPELLS[m.s].name + ' is now level ' + (lv + 1) + '.', '#ffe080'); this.markMeta();
         break;
       }
@@ -538,7 +649,7 @@ const Host = {
       case 'unequip': if (C.equip[m.s]) { this.bagAdd(C.equip[m.s]); delete C.equip[m.s]; this.refresh(P); this.markMeta(); } break;
       case 'buy': {
         const it = ITEMS[m.i]; const n = clamp(m.n | 0, 1, 100);
-        if (!lobby || !it || !it.price || !SHOP_LIST.includes(m.i)) return;
+        if (!lobby || !it || !it.price || !shopList(sv).includes(m.i)) return;
         if (sv.gold < it.price * n) return this.tell(P, 'Not enough gold.', '#ff9090');
         sv.gold -= it.price * n; this.bagAdd(m.i, n); this.markMeta();
         break;
@@ -561,7 +672,13 @@ const Host = {
         this.fx({ k: 'chat', id: P.id, n: P.name, s });
         break;
       }
-      case 'tier': if (pid === 'host' && lobby) { S.selTier = clamp(m.v | 0, 0, sv.prog.rook.maxTier); this.markMeta(); } break;
+      case 'zone':
+        if (pid === 'host' && lobby) {
+          S.selZone = clamp(m.z | 0, 0, unlockedZones(sv) - 1);
+          S.selTier = clamp(m.v | 0, 0, sv.prog[ZONES[S.selZone].id].maxTier); this.markMeta();
+        }
+        break;
+      case 'tier': if (pid === 'host' && lobby) { S.selTier = clamp(m.v | 0, 0, sv.prog[ZONES[S.selZone].id].maxTier); this.markMeta(); } break;
       case 'retreat': if (pid === 'host' && S.phase === 'hunt') { this.log('The host called a retreat.', '#ffb040'); this.endRun(false); } break;
       case 'abandon': if (pid === 'host' && lobby) { sv.run = null; this.markMeta(); } break;
     }
@@ -581,8 +698,8 @@ const Host = {
     if (full) { pv.p.clear(); pv.m.clear(); pv.me.clear(); pv.h = ''; pv.key = S.time; pv.map = S.map; this.forceFull = false; }
     const out = { t: 's' };
     if (full) out.f = 1;
-    const h = { ph: S.phase, mp: S.map, w: S.wave, wt: ZONES.rook.waves.length, ws: S.waveState, tm: Math.ceil(S.timer), left: S.queue.length + S.monsters.length,
-      tier: S.tier, st: S.counting ? Math.ceil(S.startT) : 0 };
+    const h = { ph: S.phase, mp: S.map, z: S.zone, w: S.wave, wt: WAVE_TPL.length, ws: S.waveState, tm: Math.max(0, Math.ceil(S.timer)), tmx: S.waveMax,
+      left: S.queue.length + S.monsters.length, tier: S.tier, st: S.counting ? Math.ceil(S.startT) : 0 };
     const hk = JSON.stringify(h); if (hk !== pv.h) { pv.h = hk; out.h = h; }
     const diff = (store, rows, key) => {
       const changed = [], seen = new Set();
@@ -592,7 +709,7 @@ const Host = {
       if (gone.length) out['g' + key] = gone;
     };
     diff(pv.p, [...S.players.values()].map(P => {
-      const bf = (P.buffs.haste > S.time ? 'h' : '') + (P.buffs.guard > S.time ? 'g' : '') + (P.buffs.ward > S.time ? 'w' : '');
+      const bf = (P.buffs.haste > S.time ? 'h' : '') + (P.buffs.guard > S.time ? 'g' : '') + (P.buffs.ward > S.time ? 'w' : '') + (P.poison ? 'p' : '');
       return [P.id, P.name, P.char.voc, P.char.level, P.x, P.y, Math.ceil(P.hp), P.st.maxHp, Math.floor(P.mp), P.st.maxMp, P.dir, P.target,
         P.dead ? 1 : 0, r1(this.speedOf(P)), P.ready ? 1 : 0, P.char.equip.weapon || '', P.char.equip.shield || '', bf];
     }), 'p');
@@ -611,6 +728,6 @@ const Host = {
   metaMsg() {
     const sv = this.save, chars = {};
     for (const P of this.S.players.values()) chars[P.name] = P.char; // only characters currently in the room
-    return { t: 'm', chars, bag: sv.bag, gold: sv.gold, prog: sv.prog, run: sv.run, sel: this.S.selTier, code: Net.code, online: Net.online, saved: this.lastSaveAt };
+    return { t: 'm', chars, bag: sv.bag, gold: sv.gold, prog: sv.prog, run: sv.run, sel: this.S.selTier, selZ: this.S.selZone, code: Net.code, online: Net.online, saved: this.lastSaveAt };
   },
 };

@@ -1,0 +1,13 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8"><title>Rookguard Hunts — balance simulator</title></head>
+<body style="background:#111;color:#ddd;font:13px monospace">
+<p>Headless balance simulator. Parameters: ?players=4&amp;hours=6&amp;voc=knight. Results in <code>window.SIM</code>.</p>
+<pre id="out"></pre>
+<script src="js/data.js"></script>
+<script src="js/sprites.js"></script>
+<script src="js/world.js"></script>
+<script src="js/host.js"></script>
+<script>const Net = { code: 'SIM', online: false }; buildMaps();</script>
+<script src="js/sim.js"></script>
+<script>setInterval(() => { document.getElementById('out').textContent = 'clock ' + Math.round((SIM.clock || 0) / 60) + ' min, runs ' + SIM.runs.length + (SIM.done ? '\n' + JSON.stringify(SIM.summary, null, 1) : ''); }, 1000);</script>
+</body></html>

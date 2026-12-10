@@ -116,6 +116,11 @@ table.tr button { padding: 2px 6px; margin-left: 2px; font-size: 11px; }
 .cls img { width: 68px; height: 68px; } .cls h3 { margin: 6px 0; } .cls p { font-size: 11px; color: #bbb; min-height: 58px; }
 #overlay { position: fixed; inset: 0; background: #000c; display: flex; align-items: center; justify-content: center; z-index: 20; }
 #overlay .pwin { padding: 20px; width: 420px; text-align: center; }
+.zone.sel { border-color: #c9a040; box-shadow: 0 0 0 1px #c9a040 inset; }
+.zone h3 small { color: #9a9; font-weight: normal; }
+.wtime i { display: inline-block; width: 70px; height: 6px; background: #000; border: 1px solid #444; vertical-align: middle; margin-left: 4px; }
+.wtime u { display: block; height: 100%; background: #e0b040; text-decoration: none; }
+.wtime.urgent { color: #ff7050; } .wtime.urgent u { background: #ff4020; }
 
 </style>
 <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
@@ -183,6 +188,26 @@ const ri = (a, b) => Math.floor(a + Math.random() * (b - a + 1));
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const cheb = (a, b) => Math.max(Math.abs(a.x - b.x), Math.abs(a.y - b.y));
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+function rng(seed) { let a = seed >>> 0; return () => { a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
+
+// ============================================================
+// BALANCE KNOBS — every number the simulator tunes lives here.
+// Design (see BALANCE.md): costs grow exponentially (~1.1x per step) while each zone multiplies
+// exp/gold by roughly the same factor over ~12 levels, so time-between-upgrades stays steady.
+// ============================================================
+const BAL = {
+  lvl: [20, 6, 2],                            // exp for level L -> L+1 = a + b * L^c
+  skill: [8, 2.2, 2],                         // melee/distance/shielding (start at 10): a + b * (v-9)^c
+  ml: [15, 6, 2],                             // magic level (start at 0-2): a + b * (v+1)^c
+  zone: { hp: 2.3, atk: 1.75, exp: 3.0, gold: 2.6 },   // per-zone growth of monster stats
+  base: { hp: 38, atk: 10, exp: 4, gold: 2 },           // zone 0 "1.0" monster
+  partyCount: n => 0.25 + 0.1875 * n,         // monster count multiplier: 1 player 44%, 4 players 100%
+  bossHp: n => 0.4 + 0.15 * n,
+  partyExp: n => Math.pow(4 / n, 0.35),       // small parties fight fewer monsters, so each kill is worth a bit more
+  tier: t => ({ hp: 1 + 0.6 * t, dmg: 1 + 0.35 * t, exp: 1 + 0.5 * t, gold: 1 + 0.5 * t, loot: 1 + 0.2 * t }),
+  gearPrice: 2.7,                             // shop price multiplier per gear tier
+};
+const tierMul = t => BAL.tier(t);
 
 const SKILLS = ['sword', 'axe', 'club', 'dist', 'shield', 'ml'];
 const SKILL_NAMES = { sword: 'Sword Fighting', axe: 'Axe Fighting', club: 'Club Fighting', dist: 'Distance Fighting', shield: 'Shielding', ml: 'Magic Level' };
@@ -194,32 +219,28 @@ const VOCS = {
     desc: 'Frontline melee fighter. Most HP, cheap melee & shielding training, can taunt monsters off friends.',
     hpLv: 15, mpLv: 5, hpRegen: 2, mpRegen: 1,
     mult: { sword: 1, axe: 1, club: 1, dist: 2.5, shield: 1, ml: 4 },
-    start: { weapon: 'short_sword', shield: 'wooden_shield', body: 'leather_armor', head: 'leather_helmet' },
-    startSkills: {}
+    start: { weapon: 'sword0', shield: 'shield0', body: 'armor0', head: 'helmet0' }, startSkills: {}
   },
   paladin: {
     name: 'Paladin', color: '#e8d27a',
     desc: 'Ranged fighter with spears & bows. Balanced HP/mana, holy shots and a support heal.',
     hpLv: 10, mpLv: 15, hpRegen: 1.5, mpRegen: 2,
     mult: { sword: 1.6, axe: 1.6, club: 1.6, dist: 1, shield: 1.3, ml: 2 },
-    start: { weapon: 'spear', shield: 'wooden_shield', body: 'leather_armor', legs: 'leather_legs' },
-    startSkills: { ml: 1 }
+    start: { weapon: 'bow0', body: 'armor0', legs: 'legs0' }, startSkills: { ml: 1 }
   },
   sorcerer: {
     name: 'Sorcerer', color: '#8fa8ff',
-    desc: 'Glass cannon. Huge mana pool, devastating fire & energy spells, wands.',
+    desc: 'Glass cannon. Huge mana pool, devastating fire & energy area spells, wands.',
     hpLv: 5, mpLv: 30, hpRegen: 1, mpRegen: 3,
     mult: { sword: 3, axe: 3, club: 3, dist: 3, shield: 1.8, ml: 1 },
-    start: { weapon: 'spark_wand', body: 'leather_armor', feet: 'leather_boots' },
-    startSkills: { ml: 2 }
+    start: { weapon: 'wand0', body: 'robe0', feet: 'boots0' }, startSkills: { ml: 2 }
   },
   druid: {
     name: 'Druid', color: '#7fe0a0',
     desc: 'Healer & nature caster. Heals the whole party, ice and earth spells, rods.',
     hpLv: 5, mpLv: 30, hpRegen: 1, mpRegen: 3,
     mult: { sword: 3, axe: 3, club: 3, dist: 3, shield: 1.8, ml: 1 },
-    start: { weapon: 'frost_rod', body: 'leather_armor', feet: 'leather_boots' },
-    startSkills: { ml: 2 }
+    start: { weapon: 'rod0', body: 'robe0', feet: 'boots0' }, startSkills: { ml: 2 }
   }
 };
 
@@ -227,88 +248,95 @@ const SLOTS = ['head', 'neck', 'body', 'weapon', 'shield', 'legs', 'ring', 'feet
 const SLOT_NAMES = { head: 'Head', neck: 'Amulet', body: 'Armor', weapon: 'Weapon', shield: 'Shield', legs: 'Legs', ring: 'Ring', feet: 'Boots' };
 
 // ===================== Items =====================
-// icon: [template, palette]  (templates live in sprites.js)
-const P_IRON = { w: '#e4e8f0', W: '#9aa2b0' }, P_STEEL = { w: '#f4f8ff', W: '#b8c4d8' }, P_DARK = { w: '#a0a0b4', W: '#5c5c6c' };
-const P_GOLD = { w: '#ffe890', W: '#d0a030' }, P_RUNE = { w: '#c8f0ff', W: '#5090d0' }, P_RED = { w: '#ffb0a0', W: '#b04030' };
-const wpn = (p, g = '#c9a040') => Object.assign({ g, G: '#7a5a20', h: '#6b4423', H: '#3e2512' }, p);
-const arm = (a, A) => ({ a, A });
-
-const ITEMS = {
-  // ---- swords
-  dagger:      { name: 'Dagger', slot: 'weapon', kind: 'sword', atk: 8, value: 6, price: 25, icon: ['dagger', wpn(P_IRON, '#8a6a3a')] },
-  short_sword: { name: 'Short Sword', slot: 'weapon', kind: 'sword', atk: 11, value: 15, price: 80, icon: ['sword', wpn(P_IRON)] },
-  sabre:       { name: 'Sabre', slot: 'weapon', kind: 'sword', atk: 14, value: 40, price: 220, icon: ['sword', wpn(P_STEEL)] },
-  longsword:   { name: 'Longsword', slot: 'weapon', kind: 'sword', atk: 18, value: 120, icon: ['sword', wpn(P_DARK, '#d0d0d0')] },
-  runeblade:   { name: 'Runeblade', slot: 'weapon', kind: 'sword', atk: 27, value: 800, icon: ['sword', wpn(P_RUNE, '#60d0ff')], rare: true },
-  // ---- axes
-  hand_axe:    { name: 'Hand Axe', slot: 'weapon', kind: 'axe', atk: 11, value: 12, price: 80, icon: ['axe', wpn(P_IRON)] },
-  hatchet:     { name: 'Hatchet', slot: 'weapon', kind: 'axe', atk: 14, value: 35, price: 220, icon: ['axe', wpn(P_STEEL)] },
-  battle_axe:  { name: 'Battle Axe', slot: 'weapon', kind: 'axe', atk: 19, value: 130, icon: ['axe', wpn(P_DARK)] },
-  gorehorn_axe:{ name: "Gorehorn's Cleaver", slot: 'weapon', kind: 'axe', atk: 28, value: 900, icon: ['axe', wpn(P_RED, '#ff6040')], rare: true },
-  // ---- clubs
-  club:        { name: 'Club', slot: 'weapon', kind: 'club', atk: 9, value: 5, price: 25, icon: ['club', { w: '#a07040', W: '#6b4423', h: '#6b4423', H: '#3e2512' }] },
-  mace:        { name: 'Mace', slot: 'weapon', kind: 'club', atk: 14, value: 40, price: 220, icon: ['club', wpn(P_IRON)] },
-  morning_star:{ name: 'Morning Star', slot: 'weapon', kind: 'club', atk: 19, value: 130, icon: ['club', wpn(P_DARK)] },
-  // ---- distance
-  spear:       { name: 'Spear', slot: 'weapon', kind: 'dist', atk: 13, range: 4, value: 8, price: 50, icon: ['spear', wpn(P_IRON)] },
-  short_bow:   { name: 'Short Bow', slot: 'weapon', kind: 'dist', atk: 17, range: 6, twoHand: true, value: 60, price: 320, icon: ['bow', { h: '#8b5a2b', t: '#e8e0c8' }] },
-  crossbow:    { name: 'Crossbow', slot: 'weapon', kind: 'dist', atk: 23, range: 6, twoHand: true, value: 220, icon: ['bow', { h: '#5a3a20', t: '#c0c0c0' }] },
-  // ---- wands & rods (magic auto attack, scale with magic level)
-  spark_wand:  { name: 'Spark Wand', slot: 'weapon', kind: 'wand', dmg: [6, 13], range: 5, color: '#c080ff', value: 20, price: 100, icon: ['wand', { h: '#5a3a6a', G: '#c080ff', g: '#f0d0ff' }] },
-  frost_rod:   { name: 'Frost Rod', slot: 'weapon', kind: 'wand', dmg: [6, 13], range: 5, color: '#80d8ff', value: 20, price: 100, icon: ['wand', { h: '#4a5a6a', G: '#60c8ff', g: '#e0f8ff' }] },
-  ember_wand:  { name: 'Ember Wand', slot: 'weapon', kind: 'wand', dmg: [12, 23], range: 5, color: '#ff8040', value: 160, price: 900, icon: ['wand', { h: '#6a2a1a', G: '#ff7030', g: '#ffe0a0' }] },
-  moss_rod:    { name: 'Moss Rod', slot: 'weapon', kind: 'wand', dmg: [12, 23], range: 5, color: '#80e060', value: 160, price: 900, icon: ['wand', { h: '#3a4a2a', G: '#70d050', g: '#e0ffd0' }] },
-  // ---- head
-  leather_helmet: { name: 'Leather Helmet', slot: 'head', arm: 1, value: 5, price: 30, icon: ['helmet', arm('#a0703a', '#6b4423')] },
-  chain_helmet:   { name: 'Chain Helmet', slot: 'head', arm: 2, value: 25, price: 150, icon: ['helmet', arm('#c8ccd4', '#80848c')] },
-  iron_helmet:    { name: 'Iron Helmet', slot: 'head', arm: 3, value: 80, icon: ['helmet', arm('#9aa2b0', '#50545c')] },
-  horned_helm:    { name: 'Horned Helm', slot: 'head', arm: 4, hp: 40, value: 500, icon: ['helmet', arm('#b04030', '#601a10')], rare: true },
-  // ---- body
-  leather_armor:  { name: 'Leather Armor', slot: 'body', arm: 3, value: 10, price: 60, icon: ['armor', arm('#a0703a', '#6b4423')] },
-  studded_armor:  { name: 'Studded Armor', slot: 'body', arm: 4, value: 40, price: 250, icon: ['armor', arm('#8a6a4a', '#c0c0c0')] },
-  chain_armor:    { name: 'Chain Armor', slot: 'body', arm: 6, value: 120, icon: ['armor', arm('#c8ccd4', '#80848c')] },
-  scale_armor:    { name: 'Scale Armor', slot: 'body', arm: 8, value: 300, icon: ['armor', arm('#70a070', '#3a5a3a')], rare: true },
-  mage_robe:      { name: 'Mage Robe', slot: 'body', arm: 2, mp: 40, value: 150, price: 700, icon: ['armor', arm('#4050c0', '#202870')] },
-  // ---- legs
-  leather_legs:   { name: 'Leather Legs', slot: 'legs', arm: 1, value: 5, price: 30, icon: ['legs', arm('#a0703a', '#6b4423')] },
-  studded_legs:   { name: 'Studded Legs', slot: 'legs', arm: 2, value: 30, price: 150, icon: ['legs', arm('#8a6a4a', '#c0c0c0')] },
-  chain_legs:     { name: 'Chain Legs', slot: 'legs', arm: 3, value: 90, icon: ['legs', arm('#c8ccd4', '#80848c')] },
-  // ---- feet
-  leather_boots:  { name: 'Leather Boots', slot: 'feet', arm: 1, value: 5, price: 30, icon: ['boots', arm('#a0703a', '#5a3a1a')] },
-  swift_boots:    { name: 'Swift Boots', slot: 'feet', arm: 1, spd: 0.4, value: 400, icon: ['boots', arm('#60c0e0', '#205070')], rare: true },
-  // ---- shields
-  wooden_shield:  { name: 'Wooden Shield', slot: 'shield', def: 8, value: 5, price: 40, icon: ['shield', { s: '#6b4423', S: '#a0703a', c: '#c0c0c0' }] },
-  studded_shield: { name: 'Studded Shield', slot: 'shield', def: 12, value: 30, price: 220, icon: ['shield', { s: '#5a3a1a', S: '#8a6a4a', c: '#e0e0e0' }] },
-  brass_shield:   { name: 'Brass Shield', slot: 'shield', def: 16, value: 90, icon: ['shield', { s: '#8a6020', S: '#d0a040', c: '#fff0a0' }] },
-  tome:           { name: 'Spellbook', slot: 'shield', def: 4, mp: 30, value: 120, price: 500, icon: ['book', { b: '#6a2040', B: '#3a1020', p: '#f0e8d0', g: '#e0c060' }] },
-  // ---- neck & ring
-  bronze_amulet:  { name: 'Bronze Amulet', slot: 'neck', arm: 1, hp: 15, value: 80, price: 400, icon: ['amulet', { c: '#c0a070', g: '#a06020', G: '#e09040' }] },
-  garnet_amulet:  { name: 'Garnet Amulet', slot: 'neck', hp: 30, mp: 30, value: 300, icon: ['amulet', { c: '#e0d080', g: '#700a20', G: '#e03050' }], rare: true },
-  life_ring:      { name: 'Life Ring', slot: 'ring', hpR: 2, mpR: 2, value: 120, price: 600, icon: ['ring', { r: '#d0b040', G: '#40e060', g: '#c0ffc0' }] },
-  swift_ring:     { name: 'Swift Ring', slot: 'ring', spd: 0.3, value: 150, icon: ['ring', { r: '#c0c8d0', G: '#40a0ff', g: '#c0e0ff' }], rare: true },
-  // ---- consumables
-  health_potion:  { name: 'Health Potion', use: 'hp', value: 15, price: 40, icon: ['potion', { c: '#8a6a4a', g: '#d0d8e0', L: '#d02020', l: '#ff8080' }] },
-  mana_potion:    { name: 'Mana Potion', use: 'mp', value: 15, price: 40, icon: ['potion', { c: '#8a6a4a', g: '#d0d8e0', L: '#2040d0', l: '#80a0ff' }] },
-  // ---- creature products (sell them!)
-  cheese:      { name: 'Cheese', junk: true, value: 2, icon: ['cheese', { y: '#f0d040', Y: '#c09a20' }] },
-  snake_skin:  { name: 'Snake Skin', junk: true, value: 8, icon: ['pelt', { p: '#60a040', P: '#3a6a2a' }] },
-  spider_silk: { name: 'Spider Silk', junk: true, value: 10, icon: ['pelt', { p: '#f0f0f0', P: '#b0b0c0' }] },
-  meat:        { name: 'Meat', junk: true, value: 3, icon: ['meat', { m: '#c04040', M: '#802020', b: '#f0e0d0' }] },
-  wolf_paw:    { name: 'Wolf Paw', junk: true, value: 12, icon: ['pelt', { p: '#909090', P: '#505050' }] },
-  goblin_ear:  { name: 'Goblin Ear', junk: true, value: 8, icon: ['meat', { m: '#90b040', M: '#506020', b: '#c0d080' }] },
-  troll_hair:  { name: 'Troll Hair', junk: true, value: 10, icon: ['pelt', { p: '#6a4a2a', P: '#3a2a1a' }] },
-  bone:        { name: 'Bone', junk: true, value: 4, icon: ['bone', { b: '#f0ead8', B: '#b0a890' }] },
-  orc_tooth:   { name: 'Orc Tooth', junk: true, value: 15, icon: ['bone', { b: '#f0f0c0', B: '#a0a060' }] },
-  mino_horn:   { name: 'Minotaur Horn', junk: true, value: 30, icon: ['bone', { b: '#e0d0a0', B: '#806040' }] },
+// Gear is generated in 7 tiers (0-6). Tier t is sold in the shop once zone t is unlocked; tier 6 only drops.
+const TIER_METAL = [['#d8dce4', '#8a92a0'], ['#f0f4fa', '#a8b4c8'], ['#9ca0b0', '#50545e'], ['#a8c8ff', '#4060b0'], ['#a8f0b0', '#2a8a4a'], ['#ffb090', '#b03020'], ['#fff0a0', '#c89020']];
+const TIER_ARMOR = [['#a0703a', '#6b4423'], ['#8a6a4a', '#c0c0c0'], ['#c8ccd4', '#80848c'], ['#e0e4ec', '#9098a8'], ['#6080d0', '#2a3a80'], ['#d04030', '#601a10'], ['#f0c840', '#8a6010']];
+const TIER_CLOTH = [['#6a5a90', '#3a2a60'], ['#4050c0', '#202870'], ['#2a7a8a', '#104050'], ['#8030a0', '#401060'], ['#30a060', '#105030'], ['#e06020', '#702010'], ['#202030', '#c0a0ff']];
+const GEAR = {
+  sword:  { slot: 'weapon', kind: 'sword', icon: 'sword', price: 80, atk: [11, 16, 22, 30, 40, 52, 66],
+            names: ['Short Sword', 'Sabre', 'Broadsword', 'Knight Blade', 'Serpent Blade', 'Fire Sword', 'Runeblade'] },
+  axe:    { slot: 'weapon', kind: 'axe', icon: 'axe', price: 80, atk: [11, 16, 22, 30, 40, 52, 66],
+            names: ['Hand Axe', 'Hatchet', 'Battle Axe', 'Barbarian Axe', 'Crescent Axe', 'Dragon Axe', 'Titan Axe'] },
+  club:   { slot: 'weapon', kind: 'club', icon: 'club', price: 80, atk: [11, 16, 22, 30, 40, 52, 66],
+            names: ['Mace', 'Morning Star', 'War Hammer', 'Skull Crusher', 'Thunder Hammer', 'Magma Maul', 'Titan Hammer'] },
+  bow:    { slot: 'weapon', kind: 'dist', icon: 'bow', price: 80, atk: [13, 18, 25, 34, 45, 58, 73], range: [4, 6, 6, 6, 6, 7, 7],
+            names: ['Spear', 'Short Bow', 'Crossbow', 'Composite Bow', 'Elven Bow', 'Dragon Bow', 'Starfall Bow'] },
+  wand:   { slot: 'weapon', kind: 'wand', icon: 'wand', price: 90, dmg: [10, 17, 26, 38, 52, 70, 92], colors: ['#c080ff', '#ff8040', '#80a0ff', '#ff5020', '#ffff60', '#ff3030', '#e0a0ff'],
+            names: ['Spark Wand', 'Ember Wand', 'Storm Wand', 'Inferno Wand', 'Starstorm Wand', 'Dragonbreath Wand', 'Void Wand'] },
+  rod:    { slot: 'weapon', kind: 'wand', icon: 'wand', price: 90, dmg: [10, 17, 26, 38, 52, 70, 92], colors: ['#80d8ff', '#80e060', '#a0f0ff', '#60c040', '#c0ffff', '#40ff90', '#a0ffd0'],
+            names: ['Frost Rod', 'Moss Rod', 'Glacier Rod', 'Thorn Rod', 'Tempest Rod', 'Ancient Root Rod', 'Rod of Eternity'] },
+  helmet: { slot: 'head', icon: 'helmet', price: 35, arm: [1, 2, 3, 4, 5, 6, 8],
+            names: ['Leather Helmet', 'Chain Helmet', 'Iron Helmet', 'Steel Helmet', 'Crusader Helmet', 'Dragon Helm', 'Titan Helm'] },
+  armor:  { slot: 'body', icon: 'armor', price: 60, arm: [3, 4, 6, 8, 10, 12, 15],
+            names: ['Leather Armor', 'Studded Armor', 'Chain Armor', 'Plate Armor', 'Knight Armor', 'Dragon Scale Mail', 'Titan Plate'] },
+  legs:   { slot: 'legs', icon: 'legs', price: 35, arm: [1, 2, 3, 4, 5, 6, 8],
+            names: ['Leather Legs', 'Studded Legs', 'Chain Legs', 'Plate Legs', 'Knight Legs', 'Dragon Legs', 'Titan Legs'] },
+  boots:  { slot: 'feet', icon: 'boots', price: 35, arm: [1, 1, 2, 3, 4, 5, 6],
+            names: ['Leather Boots', 'Sturdy Boots', 'Iron Boots', 'Steel Boots', 'Guardian Boots', 'Dragon Boots', 'Titan Boots'] },
+  shield: { slot: 'shield', icon: 'shield', price: 45, def: [8, 12, 16, 21, 26, 31, 37],
+            names: ['Wooden Shield', 'Studded Shield', 'Brass Shield', 'Battle Shield', 'Tower Shield', 'Dragon Shield', 'Titan Shield'] },
+  robe:   { slot: 'body', icon: 'armor', price: 70, arm: [1, 2, 3, 4, 5, 6, 7], mp: [10, 25, 50, 90, 150, 240, 380], cloth: true,
+            names: ['Apprentice Robe', 'Mage Robe', 'Mystic Robe', 'Arcane Robe', 'Archmage Robe', 'Phoenix Robe', 'Void Robe'] },
+  book:   { slot: 'shield', icon: 'book', price: 90, def: [3, 5, 7, 9, 11, 13, 15], mp: [15, 35, 70, 120, 200, 320, 500], cloth: true,
+            names: ['Spellbook', 'Tome of Sparks', 'Grimoire', 'Codex of Storms', 'Book of Ages', 'Dragon Codex', 'Void Tome'] },
+  amulet: { slot: 'neck', icon: 'amulet', price: 120, hp: [15, 35, 70, 130, 220, 350, 550], arm: [0, 1, 1, 2, 2, 3, 4],
+            names: ['Bronze Amulet', 'Silver Amulet', 'Garnet Amulet', 'Sapphire Amulet', 'Emerald Amulet', 'Ruby Amulet', 'Starlight Amulet'] },
+  ring:   { slot: 'ring', icon: 'ring', price: 150, hpR: [1, 2, 4, 7, 11, 16, 24],
+            names: ['Copper Ring', 'Life Ring', 'Ring of Healing', 'Vital Ring', 'Ring of Renewal', 'Phoenix Ring', 'Eternal Ring'] },
 };
-for (const id in ITEMS) ITEMS[id].id = id;
-
-const SHOP_LIST = ['health_potion', 'mana_potion', 'dagger', 'club', 'short_sword', 'hand_axe', 'spear', 'sabre', 'hatchet', 'mace', 'short_bow',
-  'spark_wand', 'frost_rod', 'ember_wand', 'moss_rod', 'leather_helmet', 'chain_helmet', 'leather_armor', 'studded_armor', 'mage_robe',
-  'leather_legs', 'studded_legs', 'leather_boots', 'wooden_shield', 'studded_shield', 'tome', 'bronze_amulet', 'life_ring'];
+const GEAR_TIERS = 7;
+const ITEMS = {};
+for (const fam in GEAR) {
+  const g = GEAR[fam];
+  for (let t = 0; t < GEAR_TIERS; t++) {
+    const it = { name: g.names[t], fam, tier: t, slot: g.slot, price: t < 6 ? Math.round(g.price * Math.pow(BAL.gearPrice, t)) : 0 };
+    it.value = Math.round(g.price * Math.pow(BAL.gearPrice, t) * 0.3);
+    if (g.kind) it.kind = g.kind;
+    if (g.atk) it.atk = g.atk[t];
+    if (g.dmg) { it.dmg = [Math.round(g.dmg[t] * 0.75), Math.round(g.dmg[t] * 1.25)]; it.range = 5; it.color = g.colors[t]; }
+    if (g.range) { it.range = g.range[t]; if (t > 0) it.twoHand = true; }
+    if (g.arm) it.arm = g.arm[t];
+    if (g.def) it.def = g.def[t];
+    if (g.mp) it.mp = g.mp[t];
+    if (g.hp) it.hp = g.hp[t];
+    if (g.hpR) { it.hpR = g.hpR[t]; it.mpR = g.hpR[t]; }
+    const m = TIER_METAL[t], a = g.cloth ? TIER_CLOTH[t] : TIER_ARMOR[t];
+    let icon;
+    if (fam === 'wand' || fam === 'rod') icon = [g.icon, { h: t > 3 ? '#3a2a4a' : '#5a3a2a', G: g.colors[t], g: '#ffffff' }];
+    else if (fam === 'bow') icon = [t === 0 ? 'spear' : 'bow', { w: m[0], W: m[1], h: t >= 5 ? '#7a2010' : '#8b5a2b', H: '#3e2512', t: '#e8e0c8', g: '#c9a040', G: '#7a5a20' }];
+    else if (g.slot === 'weapon') icon = [g.icon, { w: m[0], W: m[1], g: '#c9a040', G: '#7a5a20', h: '#6b4423', H: '#3e2512' }];
+    else if (fam === 'shield') icon = ['shield', { s: a[1], S: a[0], c: m[0] }];
+    else if (fam === 'book') icon = ['book', { b: a[0], B: a[1], p: '#f0e8d0', g: '#e0c060' }];
+    else if (fam === 'amulet') icon = ['amulet', { c: '#c0a070', g: m[1], G: ['#e09040', '#d0d8e0', '#e03050', '#4060ff', '#30d060', '#ff3030', '#fff080'][t] }];
+    else if (fam === 'ring') icon = ['ring', { r: '#d0b040', G: ['#c08040', '#40e060', '#60ff60', '#ff6080', '#40ffc0', '#ff8020', '#ffffff'][t], g: '#ffffff' }];
+    else icon = [g.icon, { a: a[0], A: a[1] }];
+    it.icon = icon;
+    ITEMS[fam + t] = it;
+  }
+}
+// unique boss drops
+Object.assign(ITEMS, {
+  gorehorn_helm:  { name: "Gorehorn's Helm", slot: 'head', arm: 4, hp: 50, value: 400, rare: true, icon: ['helmet', { a: '#b04030', A: '#601a10' }] },
+  vermin_ring:    { name: "Rat King's Ring", slot: 'ring', spd: 0.4, hpR: 4, mpR: 4, value: 1200, rare: true, icon: ['ring', { r: '#a08040', G: '#a0a0a0', g: '#fff' }] },
+  warlord_amulet: { name: "Warlord's Amulet", slot: 'neck', hp: 180, dmg: 0.1, value: 3500, rare: true, icon: ['amulet', { c: '#606060', g: '#401010', G: '#ff2020' }] },
+  hydra_scale:    { name: 'Hydra Scale Armor', slot: 'body', arm: 11, hp: 250, poisonImmune: true, value: 9000, rare: true, icon: ['armor', { a: '#40a060', A: '#104020' }] },
+  pharaoh_ankh:   { name: "Pharaoh's Ankh", slot: 'neck', mp: 500, hp: 200, dmg: 0.12, value: 25000, rare: true, icon: ['amulet', { c: '#e0c060', g: '#806010', G: '#40e0ff' }] },
+  ashwing_crown:  { name: "Ashwing's Crown", slot: 'head', arm: 9, hp: 500, mp: 500, dmg: 0.15, value: 70000, rare: true, icon: ['helmet', { a: '#ffd040', A: '#a03010' }] },
+  swift_boots:    { name: 'Swift Boots', slot: 'feet', arm: 2, spd: 0.4, value: 600, rare: true, icon: ['boots', { a: '#60c0e0', A: '#205070' }] },
+  health_potion:  { name: 'Health Potion', use: 'hp', value: 12, price: 40, icon: ['potion', { c: '#8a6a4a', g: '#d0d8e0', L: '#d02020', l: '#ff8080' }] },
+  mana_potion:    { name: 'Mana Potion', use: 'mp', value: 12, price: 40, icon: ['potion', { c: '#8a6a4a', g: '#d0d8e0', L: '#2040d0', l: '#80a0ff' }] },
+});
+// old save item ids -> new ids
+const MIGRATE_ITEMS = { dagger: 'sword0', short_sword: 'sword0', sabre: 'sword1', longsword: 'sword2', runeblade: 'sword3', hand_axe: 'axe0', hatchet: 'axe1',
+  battle_axe: 'axe2', gorehorn_axe: 'axe3', club: 'club0', mace: 'club0', morning_star: 'club1', spear: 'bow0', short_bow: 'bow1', crossbow: 'bow2',
+  spark_wand: 'wand0', frost_rod: 'rod0', ember_wand: 'wand1', moss_rod: 'rod1', leather_helmet: 'helmet0', chain_helmet: 'helmet1', iron_helmet: 'helmet2',
+  horned_helm: 'gorehorn_helm', leather_armor: 'armor0', studded_armor: 'armor1', chain_armor: 'armor2', scale_armor: 'armor3', mage_robe: 'robe1',
+  leather_legs: 'legs0', studded_legs: 'legs1', chain_legs: 'legs2', leather_boots: 'boots0', wooden_shield: 'shield0', studded_shield: 'shield1',
+  brass_shield: 'shield2', tome: 'book0', bronze_amulet: 'amulet0', garnet_amulet: 'amulet2', life_ring: 'ring1', swift_ring: 'ring2' };
 
 function itemDesc(it) {
   const p = [];
+  if (it.tier != null) p.push('tier ' + it.tier);
   if (it.atk) p.push('Atk ' + it.atk);
   if (it.dmg) p.push('Dmg ' + it.dmg[0] + '-' + it.dmg[1]);
   if (it.range) p.push('Range ' + it.range);
@@ -318,131 +346,221 @@ function itemDesc(it) {
   if (it.arm) p.push('Arm ' + it.arm);
   if (it.hp) p.push('+' + it.hp + ' HP');
   if (it.mp) p.push('+' + it.mp + ' Mana');
+  if (it.dmg && !Array.isArray(it.dmg)) p.push('+' + Math.round(it.dmg * 100) + '% damage');
   if (it.spd) p.push('+' + Math.round(it.spd * 100 / 3) + '% speed');
   if (it.hpR) p.push('regen +' + it.hpR + ' HP/MP');
-  if (it.use === 'hp') p.push('restores health');
-  if (it.use === 'mp') p.push('restores mana');
-  if (it.junk) p.push('creature product');
+  if (it.poisonImmune) p.push('poison immunity');
+  if (it.use === 'hp') p.push('restores 60 + 5×level health');
+  if (it.use === 'mp') p.push('restores 50 + 4×level mana');
+  if (it.junk) p.push('creature product — sell it');
   return p.join(', ');
 }
 
 // ===================== Spells =====================
-// pow: which formula scales the spell (see spellPow).  kind decides behaviour.
 const SPELLS = {
-  mend:      { name: 'Mend', words: 'Mend!', vocs: 'all', lvl: 1, mana: 20, cd: 1.5, price: 0, kind: 'heal', pow: 'magic', base: [10, 16], mul: [2, 3.2], color: '#7fd8ff', desc: 'Heals yourself.' },
+  mend:      { name: 'Mend', words: 'Mend!', vocs: 'all', lvl: 1, mana: 20, cd: 1.5, price: 0, kind: 'heal', pow: 'magic', base: [10, 16], mul: [2, 3.2], color: '#7fd8ff', desc: 'Heals yourself and cures poison.' },
   swift:     { name: 'Swiftness', words: 'Swift Feet!', vocs: 'all', lvl: 5, mana: 40, cd: 15, price: 300, kind: 'buff', buff: 'haste', dur: 8, durLv: 2, color: '#ffffff', desc: '+40% movement speed for 8s (+2s per spell level).' },
   // knight
   crush:     { name: 'Crushing Blow', words: 'Crush!', vocs: ['knight'], lvl: 2, mana: 15, cd: 2, price: 150, kind: 'target', range: 1, pow: 'melee', mul: [1.4, 2.1], phys: true, color: '#ff5050', desc: 'A brutal strike on your adjacent target.' },
   challenge: { name: 'Challenge', words: 'Face me!', vocs: ['knight'], lvl: 4, mana: 30, cd: 8, price: 300, kind: 'taunt', r: 3, color: '#ffb040', desc: 'Forces every monster within 3 sqm to attack you.' },
   whirl:     { name: 'Whirlwind', words: 'Whirlwind!', vocs: ['knight'], lvl: 6, mana: 40, cd: 6, price: 600, kind: 'aoeSelf', r: 1, pow: 'melee', mul: [1.0, 1.6], phys: true, color: '#ff7060', desc: 'Hits every monster next to you.' },
   ironskin:  { name: 'Iron Skin', words: 'Iron Skin!', vocs: ['knight'], lvl: 10, mana: 60, cd: 20, price: 1200, kind: 'buff', buff: 'guard', dur: 6, durLv: 1, color: '#c0c8d8', desc: 'Take 40% less damage for 6s (+1s per spell level).' },
+  berserk:   { name: 'Berserk', words: 'Berserk!', vocs: ['knight'], lvl: 20, mana: 90, cd: 5, price: 6000, kind: 'aoeSelf', r: 1, pow: 'melee', mul: [1.8, 2.8], phys: true, color: '#ff3020', desc: 'A furious spin that devastates everything next to you.' },
+  annihilate:{ name: 'Annihilation', words: 'Annihilate!', vocs: ['knight'], lvl: 35, mana: 120, cd: 6, price: 30000, kind: 'target', range: 1, pow: 'melee', mul: [3.0, 4.5], phys: true, color: '#ff0040', desc: 'Obliterates a single adjacent target.' },
   // paladin
   holyshot:  { name: 'Holy Shot', words: 'Holy Shot!', vocs: ['paladin'], lvl: 2, mana: 20, cd: 2, price: 150, kind: 'target', range: 6, pow: 'dist', mul: [1.4, 2.2], color: '#fff080', desc: 'Fires a blessed bolt at your target.' },
   blessed:   { name: 'Blessed Touch', words: 'Bless!', vocs: ['paladin'], lvl: 5, mana: 50, cd: 4, price: 400, kind: 'healAlly', range: 6, pow: 'holy', base: [15, 25], mul: [2, 3], color: '#fff080', desc: 'Heals the most wounded party member within 6 sqm.' },
   arrowrain: { name: 'Arrow Rain', words: 'Arrow Rain!', vocs: ['paladin'], lvl: 7, mana: 60, cd: 8, price: 700, kind: 'aoeTarget', range: 6, r: 2, pow: 'dist', mul: [0.9, 1.5], phys: true, color: '#e0d0a0', desc: 'Showers arrows on everything within 2 sqm of your target.' },
+  caldera:   { name: 'Divine Caldera', words: 'Caldera!', vocs: ['paladin'], lvl: 20, mana: 110, cd: 6, price: 6000, kind: 'aoeSelf', r: 2, pow: 'holy', mul: [1.4, 2.2], color: '#fff6b0', desc: 'Holy fire bursts around you (2 sqm).' },
+  etherspear:{ name: 'Ethereal Spear', words: 'Ethereal Spear!', vocs: ['paladin'], lvl: 30, mana: 90, cd: 3, price: 20000, kind: 'target', range: 7, pow: 'dist', mul: [2.6, 3.8], color: '#d0f0ff', desc: 'A spear of light that pierces your target.' },
+  salvation: { name: 'Salvation', words: 'Salvation!', vocs: ['paladin'], lvl: 40, mana: 200, cd: 8, price: 45000, kind: 'massHeal', r: 4, pow: 'holy', base: [30, 50], mul: [2.2, 3.2], color: '#fffad0', desc: 'Heals every party member within 4 sqm.' },
   // sorcerer
   firebolt:  { name: 'Fire Bolt', words: 'Fire Bolt!', vocs: ['sorcerer'], lvl: 2, mana: 20, cd: 2, price: 150, kind: 'target', range: 6, pow: 'magic', mul: [1.6, 2.6], color: '#ff8030', desc: 'Hurls a bolt of fire at your target.' },
-  arc:       { name: 'Arc Lightning', words: 'Arc!', vocs: ['sorcerer'], lvl: 5, mana: 35, cd: 4, price: 450, kind: 'chain', range: 6, jumps: 2, pow: 'magic', mul: [1.2, 2.0], color: '#c080ff', desc: 'Lightning that jumps to 2 more monsters (+1 jump at spell level 3 and 5).' },
+  arc:       { name: 'Arc Lightning', words: 'Arc!', vocs: ['sorcerer'], lvl: 5, mana: 35, cd: 4, price: 450, kind: 'chain', range: 6, jumps: 2, pow: 'magic', mul: [1.2, 2.0], color: '#c080ff', desc: 'Lightning that jumps to 2 more monsters (+1 jump at spell level 3 and 6).' },
   manaward:  { name: 'Mana Ward', words: 'Ward!', vocs: ['sorcerer', 'druid'], lvl: 6, mana: 30, cd: 30, price: 600, kind: 'buff', buff: 'ward', dur: 12, durLv: 2, color: '#6080ff', desc: 'Damage drains mana before health for 12s (+2s per spell level).' },
   inferno:   { name: 'Inferno', words: 'Inferno!', vocs: ['sorcerer'], lvl: 8, mana: 70, cd: 8, price: 900, kind: 'aoeSelf', r: 2, pow: 'magic', mul: [1.3, 2.2], color: '#ff6020', desc: 'Engulfs everything within 2 sqm in flames.' },
+  meteor:    { name: 'Meteor', words: 'Meteor!', vocs: ['sorcerer'], lvl: 18, mana: 110, cd: 5, price: 5000, kind: 'aoeTarget', range: 6, r: 2, pow: 'magic', mul: [1.6, 2.6], color: '#ff4010', desc: 'Calls a meteor onto your target (2 sqm blast).' },
+  thunder:   { name: 'Thunderstorm', words: 'Thunderstorm!', vocs: ['sorcerer'], lvl: 30, mana: 180, cd: 8, price: 20000, kind: 'aoeSelf', r: 3, pow: 'magic', mul: [1.5, 2.5], color: '#a0a0ff', desc: 'Lightning strikes everything within 3 sqm.' },
+  skyrage:   { name: 'Rage of the Skies', words: 'Rage of the Skies!', vocs: ['sorcerer'], lvl: 45, mana: 320, cd: 12, price: 60000, kind: 'aoeSelf', r: 4, pow: 'magic', mul: [2.2, 3.4], color: '#e0c0ff', desc: 'The sky itself tears apart everything within 4 sqm.' },
   // druid
   iceshard:  { name: 'Ice Shard', words: 'Ice Shard!', vocs: ['druid'], lvl: 2, mana: 20, cd: 2, price: 150, kind: 'target', range: 6, pow: 'magic', mul: [1.5, 2.4], color: '#80e0ff', desc: 'Launches a shard of ice at your target.' },
-  soothe:    { name: 'Soothing Light', words: 'Soothe!', vocs: ['druid'], lvl: 3, mana: 40, cd: 3, price: 250, kind: 'healAlly', range: 7, pow: 'magic', base: [15, 25], mul: [2.4, 3.6], color: '#a0ffa0', desc: 'Heals the most wounded party member within 7 sqm.' },
+  soothe:    { name: 'Soothing Light', words: 'Soothe!', vocs: ['druid'], lvl: 3, mana: 40, cd: 3, price: 250, kind: 'healAlly', range: 7, pow: 'magic', base: [15, 25], mul: [2.4, 3.6], color: '#a0ffa0', desc: 'Heals the most wounded party member within 7 sqm and cures poison.' },
   quake:     { name: 'Earthquake', words: 'Quake!', vocs: ['druid'], lvl: 6, mana: 60, cd: 8, price: 700, kind: 'aoeSelf', r: 2, pow: 'magic', mul: [1.1, 1.9], slow: 3, color: '#b09060', desc: 'Damages and slows everything within 2 sqm for 3s.' },
   grove:     { name: 'Grove Blessing', words: 'Grove!', vocs: ['druid'], lvl: 8, mana: 90, cd: 6, price: 900, kind: 'massHeal', r: 4, pow: 'magic', base: [10, 20], mul: [1.8, 2.8], color: '#80ff80', desc: 'Heals every party member within 4 sqm.' },
+  avalanche: { name: 'Avalanche', words: 'Avalanche!', vocs: ['druid'], lvl: 18, mana: 110, cd: 5, price: 5000, kind: 'aoeTarget', range: 6, r: 2, pow: 'magic', mul: [1.5, 2.5], color: '#c0f0ff', desc: 'Buries your target and everything around it in ice.' },
+  terrawave: { name: 'Terra Wave', words: 'Terra Wave!', vocs: ['druid'], lvl: 30, mana: 180, cd: 8, price: 20000, kind: 'aoeSelf', r: 3, pow: 'magic', mul: [1.4, 2.4], slow: 3, color: '#90c060', desc: 'The earth erupts in 3 sqm, slowing survivors.' },
+  wrath:     { name: 'Wrath of Nature', words: 'Wrath of Nature!', vocs: ['druid'], lvl: 45, mana: 320, cd: 12, price: 60000, kind: 'aoeSelf', r: 4, pow: 'magic', mul: [2.1, 3.3], color: '#60ff60', desc: 'Nature crushes everything within 4 sqm.' },
 };
-const SPELL_MAX = 5;
+const SPELL_MAX = 10;
 const spellAllowed = (id, voc) => SPELLS[id].vocs === 'all' || SPELLS[id].vocs.includes(voc);
-function spellUpCost(id, lv) { const s = SPELLS[id]; return Math.round((s.price || 120) * 0.5 * lv + 80 * lv * lv); }
-function spellCd(id, lv) { return SPELLS[id].cd * (1 - 0.06 * (lv - 1)); }
+function spellUpCost(id, lv) { const s = SPELLS[id]; return Math.round(Math.max(s.price, 100) * 0.6 * Math.pow(lv, 1.6)); }
+function spellCd(id, lv) { return SPELLS[id].cd * (1 - 0.05 * (lv - 1)); }
 
 // ===================== Progression formulas =====================
-function levelCost(L) { return Math.round(30 * Math.pow(L, 1.7)); }
+function levelCost(L) { const [a, b, c] = BAL.lvl; return Math.round(a + b * Math.pow(L, c)); }
 function skillCost(C, sk) {
   const m = VOCS[C.voc].mult[sk], v = C.skills[sk];
-  return sk === 'ml' ? Math.round(25 * m * Math.pow(1.22, v)) : Math.round(12 * m * Math.pow(1.1, v - 10));
+  const [a, b, c] = sk === 'ml' ? BAL.ml : BAL.skill;
+  return Math.round(m * (a + b * Math.pow(sk === 'ml' ? v + 1 : v - 9, c)));
 }
 function cstats(C) {
   const v = VOCS[C.voc] || VOCS.knight;
-  let arm = 0, def = 0, hp = 0, mp = 0, spd = 0, hpR = 0, mpR = 0;
+  let arm = 0, def = 0, hp = 0, mp = 0, spd = 0, hpR = 0, mpR = 0, dmg = 0, pimm = false;
   for (const s in C.equip) {
     const it = ITEMS[C.equip[s]]; if (!it) continue;
     arm += it.arm || 0; def += it.def || 0; hp += it.hp || 0; mp += it.mp || 0; spd += it.spd || 0; hpR += it.hpR || 0; mpR += it.mpR || 0;
+    if (typeof it.dmg === 'number') dmg += it.dmg;
+    if (it.poisonImmune) pimm = true;
   }
+  const L = C.level;
   return {
-    maxHp: 65 + v.hpLv * C.level + hp, maxMp: 10 + v.mpLv * C.level + mp, arm, def,
-    speed: 2.6 + C.level * 0.04 + spd,
-    hpR: v.hpRegen + C.level * 0.05 + hpR, mpR: v.mpRegen + C.level * 0.08 + C.skills.ml * 0.1 + mpR,
+    maxHp: 50 + v.hpLv * L + hp, maxMp: 10 + v.mpLv * L + mp, arm, def, pimm,
+    speed: 2.6 + L * 0.012 + spd, dmgMul: 1 + dmg,
+    hpR: v.hpRegen * (1 + L * 0.05) + hpR, mpR: v.mpRegen * (1 + L * 0.05) + C.skills.ml * 0.15 + mpR,
     weapon: ITEMS[C.equip.weapon] || null
   };
 }
 function weaponRange(w) { return w && w.range ? w.range : 1; }
 function autoDmgRange(C) {
-  const w = ITEMS[C.equip.weapon] || { kind: 'club', atk: 5 };
-  if (w.kind === 'wand') { const k = 1 + C.skills.ml * 0.04 + C.level * 0.01; return [Math.round(w.dmg[0] * k), Math.round(w.dmg[1] * k)]; }
+  const w = ITEMS[C.equip.weapon] || { kind: 'club', atk: 5 }, st = cstats(C);
+  if (w.kind === 'wand') { const k = (1 + C.skills.ml * 0.05 + C.level * 0.01) * st.dmgMul; return [Math.round(w.dmg[0] * k), Math.round(w.dmg[1] * k)]; }
   const sk = C.skills[w.kind];
-  const max = w.atk * (sk + 8) / 16 + C.level * 0.3;
-  return [Math.ceil(max * 0.4), Math.round(max)];
+  const max = (w.atk * (sk + 8) / 16 + C.level * 0.4) * st.dmgMul;
+  return [Math.ceil(max * 0.45), Math.round(max)];
 }
 function spellPow(C, p) {
-  const L = C.level * 0.25, s = C.skills, w = ITEMS[C.equip.weapon], watk = (w && w.atk) || 5;
-  if (p === 'holy') return L + s.ml * 1.4 + s.dist * 0.3 + 4;
-  if (p === 'dist') return L + s.dist * 0.8 + watk * 0.5;
-  if (p === 'melee') { const k = w && ['sword', 'axe', 'club'].includes(w.kind) ? w.kind : 'club'; return L + s[k] * 0.8 + watk * 0.5; }
-  return L + s.ml * 1.5 + 4; // magic
+  const L = C.level * 0.3, s = C.skills, w = ITEMS[C.equip.weapon], watk = (w && w.atk) || (w && w.dmg ? w.dmg[1] * 0.6 : 5);
+  if (p === 'holy') return L + s.ml * 1.4 + s.dist * 0.4 + 5;
+  if (p === 'dist') return L + s.dist * 0.8 + watk * 0.6;
+  if (p === 'melee') { const k = w && ['sword', 'axe', 'club'].includes(w.kind) ? w.kind : 'club'; return L + s[k] * 0.8 + watk * 0.6; }
+  return L + s.ml * 1.6 + 5; // magic
 }
 function spellRange(id, C, lv) {
-  const s = SPELLS[id], sc = 1 + 0.15 * (lv - 1), pw = spellPow(C, s.pow || 'magic');
+  const s = SPELLS[id], sc = (1 + 0.15 * (lv - 1)) * cstats(C).dmgMul, pw = spellPow(C, s.pow || 'magic');
   if (!s.mul) return null;
   const b = s.base || [0, 0];
   return [Math.round((b[0] + s.mul[0] * pw) * sc), Math.round((b[1] + s.mul[1] * pw) * sc)];
 }
 
 // ===================== Monsters =====================
-const MONS = {
-  rat:      { name: 'Rat', hp: 20, exp: 5, atk: [1, 6], arm: 0, spd: 2.0, gold: [0, 4], loot: [['cheese', .3]] },
-  cave_rat: { name: 'Cave Rat', hp: 30, exp: 9, atk: [2, 8], arm: 1, spd: 2.1, gold: [0, 6], loot: [['cheese', .35]] },
-  snake:    { name: 'Snake', hp: 22, exp: 8, atk: [1, 8], arm: 0, spd: 1.8, gold: [0, 3], loot: [['snake_skin', .2]] },
-  spider:   { name: 'Spider', hp: 26, exp: 9, atk: [2, 8], arm: 1, spd: 2.4, gold: [0, 4], loot: [['spider_silk', .2]] },
-  wolf:     { name: 'Wolf', hp: 38, exp: 15, atk: [2, 11], arm: 1, spd: 2.9, gold: [0, 0], loot: [['meat', .4], ['wolf_paw', .15]] },
-  bug:      { name: 'Bug', hp: 32, exp: 11, atk: [2, 9], arm: 3, spd: 2.0, gold: [0, 5], loot: [] },
-  goblin:   { name: 'Goblin', hp: 45, exp: 20, atk: [2, 8], arm: 2, spd: 2.3, gold: [2, 10], ranged: { range: 3, dmg: [3, 10], cd: 2.2, color: '#b0b0b0' },
-              loot: [['dagger', .08], ['short_sword', .04], ['goblin_ear', .2], ['leather_helmet', .05]] },
-  troll:    { name: 'Troll', hp: 60, exp: 24, atk: [4, 14], arm: 3, spd: 2.2, gold: [3, 12],
-              loot: [['hand_axe', .06], ['spear', .06], ['leather_legs', .06], ['leather_boots', .06], ['troll_hair', .15], ['studded_shield', .02]] },
-  skeleton: { name: 'Skeleton', hp: 55, exp: 28, atk: [4, 13], arm: 4, spd: 2.0, gold: [2, 10],
-              loot: [['bone', .4], ['mace', .04], ['chain_helmet', .04], ['club', .08]] },
-  orc:      { name: 'Orc', hp: 80, exp: 34, atk: [5, 17], arm: 5, spd: 2.3, gold: [5, 18],
-              loot: [['orc_tooth', .2], ['sabre', .05], ['studded_armor', .05], ['studded_legs', .05], ['hatchet', .04], ['health_potion', .08]] },
-  minotaur: { name: 'Minotaur', hp: 130, exp: 65, atk: [6, 22], arm: 6, spd: 2.4, gold: [8, 30],
-              loot: [['mino_horn', .25], ['brass_shield', .04], ['chain_armor', .04], ['chain_legs', .04], ['longsword', .03], ['battle_axe', .03],
-                     ['morning_star', .03], ['crossbow', .02], ['iron_helmet', .03], ['mana_potion', .1], ['health_potion', .1]] },
-  gorehorn: { name: 'Gorehorn', boss: true, hp: 1000, exp: 600, atk: [12, 40], arm: 8, spd: 2.2, gold: [150, 250],
-              stomp: { r: 2, dmg: [10, 30], cd: 7 },
-              loot: [['horned_helm', .5], ['gorehorn_axe', .4], ['runeblade', .25], ['swift_boots', .2], ['scale_armor', .3], ['garnet_amulet', .3], ['swift_ring', .2], ['mage_robe', .25]] },
+// Stats are relative to their zone's baseline (BAL.base * BAL.zone^z) so whole zones can be retuned at once.
+// spr: [template, palette] (templates in sprites.js).  Abilities:
+//   ranged {r, dmg (rel), cd, color, magic}  poison {ch, dmg (rel per s), t}  heal {r, amt (rel), cd}
+//   aoe {r, dmg (rel), cd, color, at:'self'|'target'}  summon {type, n, cd}  drain (fraction of melee dmg healed)
+const MON_DEFS = {
+  // ---- Rookguard (zone 0)
+  rat:       { z: 0, name: 'Rat', hp: .8, atk: .8, spd: 2.1, junk: ['Rat Tail', 'pelt', '#d09090', '#905050'] },
+  snake:     { z: 0, name: 'Snake', hp: .9, atk: .8, spd: 1.8, poison: { ch: .35, dmg: .12, t: 4 }, junk: ['Snake Skin', 'pelt', '#60a040', '#3a6a2a'] },
+  cave_rat:  { z: 0, name: 'Cave Rat', hp: 1.1, atk: 1, spd: 2.2, junk: ['Cheese', 'cheese', '#f0d040', '#c09a20'] },
+  spider:    { z: 0, name: 'Spider', hp: 1, atk: 1.1, spd: 2.5, junk: ['Spider Silk', 'pelt', '#f0f0f0', '#b0b0c0'] },
+  bug:       { z: 0, name: 'Bug', hp: 1.2, atk: 1, arm: 2, spd: 2, junk: ['Bug Shell', 'pelt', '#8a5a2a', '#4a2a10'] },
+  wolf:      { z: 0, name: 'Wolf', hp: 1.4, atk: 1.2, spd: 2.9, junk: ['Wolf Paw', 'pelt', '#909090', '#505050'] },
+  goblin:    { z: 0, name: 'Goblin', hp: 1.5, atk: 1, spd: 2.3, ranged: { r: 3, dmg: 1, cd: 2.2, color: '#b0b0b0' }, junk: ['Goblin Ear', 'meat', '#90b040', '#506020'] },
+  troll:     { z: 0, name: 'Troll', hp: 2.2, atk: 1.4, arm: 1.3, spd: 2.2, junk: ['Troll Hair', 'pelt', '#6a4a2a', '#3a2a1a'] },
+  skeleton:  { z: 0, name: 'Skeleton', hp: 2, atk: 1.3, arm: 1.6, spd: 2, junk: ['Bone', 'bone', '#f0ead8', '#b0a890'] },
+  orc:       { z: 0, name: 'Orc', hp: 2.6, atk: 1.6, arm: 1.6, spd: 2.3, junk: ['Orc Tooth', 'bone', '#f0f0c0', '#a0a060'] },
+  minotaur:  { z: 0, name: 'Minotaur', hp: 3.6, atk: 1.9, arm: 2, spd: 2.4, junk: ['Minotaur Horn', 'bone', '#e0d0a0', '#806040'] },
+  gorehorn:  { z: 0, name: 'Gorehorn', boss: true, hp: 45, atk: 2.6, arm: 2.5, spd: 2.2, aoe: { r: 2, dmg: 1.6, cd: 7, color: '#a07040', at: 'self' }, unique: 'gorehorn_helm' },
+  // ---- Old Sewers (zone 1)
+  sewer_rat: { z: 1, name: 'Sewer Rat', hp: .8, atk: .8, spd: 2.5, junk: ['Greasy Tail', 'pelt', '#8a7a6a', '#4a3a2a'] },
+  rot_grub:  { z: 1, name: 'Rot Grub', hp: 1.1, atk: .8, spd: 1.8, poison: { ch: .45, dmg: .12, t: 5 }, junk: ['Grub Slime', 'meat', '#c0c060', '#707020'] },
+  slime:     { z: 1, name: 'Acid Slime', hp: 1.6, atk: .9, spd: 1.6, pierce: true, junk: ['Slime Gel', 'meat', '#80e060', '#308020'] },
+  bandit:    { z: 1, name: 'Sewer Bandit', hp: 1.4, atk: 1.1, spd: 2.4, ranged: { r: 3, dmg: 1, cd: 2, color: '#c0c0c0' }, junk: ['Stolen Purse', 'pelt', '#8a6a3a', '#5a3a1a'] },
+  ghoul:     { z: 1, name: 'Ghoul', hp: 2.4, atk: 1.5, arm: 1.3, spd: 2.1, drain: .5, junk: ['Rotten Flesh', 'meat', '#808a60', '#404a20'] },
+  rat_king:  { z: 1, name: 'The Rat King', boss: true, hp: 36, atk: 2.2, arm: 2, spd: 2.3, summon: { type: 'sewer_rat', n: 2, cd: 11 }, aoe: { r: 1, dmg: 1.4, cd: 6, color: '#806040', at: 'self' }, unique: 'vermin_ring' },
+  // ---- Orc Fortress (zone 2)
+  orc_grunt: { z: 2, name: 'Orc Grunt', hp: 1, atk: 1, arm: 1.2, spd: 2.3, junk: ['Orc Tooth', 'bone', '#f0f0c0', '#a0a060'] },
+  orc_spear: { z: 2, name: 'Orc Spearman', hp: .9, atk: .8, spd: 2.3, ranged: { r: 4, dmg: 1, cd: 2.2, color: '#d0c0a0' }, junk: ['Broken Spear', 'bone', '#a08060', '#604020'] },
+  orc_shaman:{ z: 2, name: 'Orc Shaman', hp: .8, atk: .7, spd: 2.1, ranged: { r: 4, dmg: 1.1, cd: 2.6, color: '#60ff60', magic: true }, heal: { r: 4, amt: .5, cd: 5 }, junk: ['Shaman Beads', 'bone', '#60c0a0', '#206040'] },
+  warg:      { z: 2, name: 'Warg', hp: 1.2, atk: 1.1, spd: 3.1, junk: ['Warg Pelt', 'pelt', '#5a5a60', '#2a2a30'] },
+  berserker: { z: 2, name: 'Orc Berserker', hp: 2, atk: 1.8, arm: 1.2, spd: 2.6, junk: ['Berserker Braid', 'pelt', '#a03020', '#501010'] },
+  grukk:     { z: 2, name: 'Warlord Grukk', boss: true, hp: 45, atk: 2.6, arm: 2.2, spd: 2.3, aoe: { r: 2, dmg: 1.5, cd: 7, color: '#c04020', at: 'self' }, summon: { type: 'orc_grunt', n: 2, cd: 12 }, unique: 'warlord_amulet' },
+  // ---- Mirewood Swamp (zone 3)
+  swamp_troll:{ z: 3, name: 'Swamp Troll', hp: 1, atk: 1, spd: 2.2, junk: ['Swamp Moss', 'pelt', '#5a8a3a', '#2a4a1a'] },
+  pspider:   { z: 3, name: 'Poison Spider', hp: .9, atk: .9, spd: 2.6, poison: { ch: .5, dmg: .15, t: 5 }, junk: ['Venom Gland', 'meat', '#a0e040', '#507010'] },
+  wisp:      { z: 3, name: 'Bog Wisp', hp: .7, atk: .9, spd: 3, ranged: { r: 4, dmg: 1.1, cd: 2.2, color: '#c0ffa0', magic: true }, junk: ['Wisp Light', 'bone', '#f0ffc0', '#90c060'] },
+  croc:      { z: 3, name: 'Bog Crocodile', hp: 1.9, atk: 1.5, arm: 2, spd: 2.2, junk: ['Croc Leather', 'pelt', '#5a7a3a', '#2a3a1a'] },
+  witch:     { z: 3, name: 'Mire Witch', hp: 1.2, atk: 1, spd: 2.2, ranged: { r: 4, dmg: 1.2, cd: 2.4, color: '#c060ff', magic: true }, heal: { r: 3, amt: .4, cd: 6 }, junk: ['Witch Hat', 'pelt', '#503060', '#201030'] },
+  hydra:     { z: 3, name: 'Hydra Matriarch', boss: true, hp: 50, atk: 2.6, arm: 2.2, spd: 2, aoe: { r: 2, dmg: 1.3, cd: 6, color: '#60c040', at: 'target' }, poison: { ch: .6, dmg: .2, t: 5 }, unique: 'hydra_scale' },
+  // ---- Sunscorch Ruins (zone 4)
+  scorpion:  { z: 4, name: 'Scorpion', hp: 1, atk: 1.05, arm: 1.3, spd: 2.4, poison: { ch: .4, dmg: .15, t: 4 }, junk: ['Scorpion Tail', 'bone', '#c08030', '#604010'] },
+  nomad:     { z: 4, name: 'Nomad', hp: .9, atk: .9, spd: 2.5, ranged: { r: 4, dmg: 1, cd: 2, color: '#e0d0b0' }, junk: ['Desert Scarf', 'pelt', '#e0c080', '#906030'] },
+  mummy:     { z: 4, name: 'Mummy', hp: 1.7, atk: 1.2, arm: 1.2, spd: 1.7, drain: .4, junk: ['Old Bandage', 'pelt', '#e0d8c0', '#908870'] },
+  scarab:    { z: 4, name: 'Ancient Scarab', hp: 1.5, atk: 1.1, arm: 2.6, spd: 2.1, junk: ['Scarab Shell', 'pelt', '#30a0a0', '#105050'] },
+  wraith:    { z: 4, name: 'Sand Wraith', hp: 1.3, atk: 1.2, spd: 2.6, ranged: { r: 4, dmg: 1.2, cd: 2.4, color: '#e0c060', magic: true }, junk: ['Wraith Dust', 'bone', '#f0e0a0', '#a09050'] },
+  pharaoh:   { z: 4, name: 'The Sand Pharaoh', boss: true, hp: 50, atk: 2.6, arm: 2.2, spd: 2.1, aoe: { r: 2, dmg: 1.4, cd: 6, color: '#ffd040', at: 'target' }, summon: { type: 'mummy', n: 2, cd: 11 }, unique: 'pharaoh_ankh' },
+  // ---- Dragon's Roost (zone 5)
+  hatchling: { z: 5, name: 'Dragon Hatchling', hp: 1, atk: 1, arm: 1.2, spd: 2.3, aoe: { r: 1, dmg: .8, cd: 6, color: '#ff8030', at: 'target' }, junk: ['Hatchling Scale', 'pelt', '#80c050', '#406020'] },
+  imp:       { z: 5, name: 'Fire Imp', hp: .7, atk: .9, spd: 3, ranged: { r: 4, dmg: 1.1, cd: 2, color: '#ff6020', magic: true }, junk: ['Imp Horn', 'bone', '#e04020', '#701010'] },
+  golem:     { z: 5, name: 'Lava Golem', hp: 2.2, atk: 1.3, arm: 2.6, spd: 1.7, junk: ['Molten Core', 'bone', '#ff9030', '#902010'] },
+  dragon:    { z: 5, name: 'Dragon', hp: 2.6, atk: 1.6, arm: 1.8, spd: 2.3, aoe: { r: 1, dmg: 1.2, cd: 6, color: '#ff5020', at: 'target' }, junk: ['Dragon Scale', 'pelt', '#60a040', '#204010'] },
+  dragon_lord:{ z: 5, name: 'Dragon Lord', hp: 3.4, atk: 1.9, arm: 2, spd: 2.4, aoe: { r: 2, dmg: 1.3, cd: 6, color: '#ff3010', at: 'target' }, junk: ['Red Dragon Scale', 'pelt', '#d03020', '#601010'] },
+  ashwing:   { z: 5, name: 'Ashwing the Elder', boss: true, hp: 55, atk: 2.8, arm: 2.4, spd: 2.2, aoe: { r: 2, dmg: 1.5, cd: 5, color: '#ff4000', at: 'target' }, summon: { type: 'hatchling', n: 2, cd: 12 }, unique: 'ashwing_crown' },
 };
+// Compute absolute stats per monster from the zone baseline.
+const MONS = {};
+function zoneBase(z) {
+  const b = BAL.base, g = BAL.zone;
+  return { hp: b.hp * Math.pow(g.hp, z), atk: b.atk * Math.pow(g.atk, z), exp: b.exp * Math.pow(g.exp, z), gold: b.gold * Math.pow(g.gold, z), arm: 1 + 2.5 * z };
+}
+function buildMonsters() {
+  for (const k in MONS) delete MONS[k];
+  for (const id in MON_DEFS) {
+    const d = MON_DEFS[id], b = zoneBase(d.z), A = b.atk * d.atk;
+    const m = Object.assign({}, d, { id,
+      hp: Math.round(b.hp * d.hp), atk: [Math.max(1, Math.round(A * 0.45)), Math.round(A * 1.35)], arm: Math.round(b.arm * (d.arm || 1)),
+      exp: Math.round(b.exp * d.hp * (0.55 + 0.45 * d.atk) * (d.ranged || d.aoe || d.poison ? 1.15 : 1)),
+      gold: [Math.round(b.gold * d.hp * 0.4), Math.round(b.gold * d.hp * 1.4)], relHp: d.hp });
+    if (d.ranged) m.ranged = Object.assign({}, d.ranged, { dmg: [Math.round(b.atk * d.ranged.dmg * 0.45), Math.round(b.atk * d.ranged.dmg * 1.3)] });
+    if (d.poison) m.poison = Object.assign({}, d.poison, { dmg: Math.max(1, Math.round(b.atk * d.poison.dmg)) });
+    if (d.heal) m.heal = Object.assign({}, d.heal, { amt: Math.round(b.hp * d.heal.amt) });
+    if (d.aoe) m.aoe = Object.assign({}, d.aoe, { dmg: [Math.round(b.atk * d.aoe.dmg * 0.6), Math.round(b.atk * d.aoe.dmg * 1.3)] });
+    if (d.junk) {
+      const jid = 'j_' + id;
+      ITEMS[jid] = { id: jid, name: d.junk[0], junk: true, value: Math.max(2, Math.round(b.gold * d.hp * 1.5)), icon: [d.junk[1], { p: d.junk[2], P: d.junk[3], y: d.junk[2], Y: d.junk[3], m: d.junk[2], M: d.junk[3], b: d.junk[2], B: d.junk[3] }] };
+      m.junkId = jid;
+    }
+    MONS[id] = m;
+  }
+}
+buildMonsters();
+for (const id in ITEMS) ITEMS[id].id = id;
 
 // ===================== Zones / waves =====================
-const ZONES = {
-  rook: {
-    name: 'Rookguard', map: 'rook',
-    desc: 'A small island meadow. Rats, wolves and trolls pour in from every road — and something big lurks in the north.',
-    waves: [
-      [['rat', 6]],
-      [['rat', 5], ['snake', 3]],
-      [['cave_rat', 6], ['spider', 3]],
-      [['wolf', 5], ['bug', 3]],
-      [['goblin', 5], ['wolf', 3]],
-      [['troll', 6], ['goblin', 3]],
-      [['skeleton', 6], ['troll', 4]],
-      [['orc', 6], ['skeleton', 3]],
-      [['minotaur', 3], ['orc', 5]],
-      [['gorehorn', 1], ['minotaur', 4]],
-    ],
-    next: 'The Mainland (coming soon)'
-  }
-};
-function tierMul(t) { return { hp: 1 + 0.6 * t, dmg: 1 + 0.35 * t, exp: 1 + 0.5 * t, gold: 1 + 0.5 * t }; }
+// Waves are written for a party of 4 and scaled down for smaller parties (BAL.partyCount).
+// Each wave has a time limit: if it isn't cleared in time, the next wave arrives anyway.
+const WAVE_TPL = [
+  [[0, 16]],
+  [[0, 12], [1, 6]],
+  [[1, 10], [0, 7]],
+  [[1, 8], [2, 5]],
+  [[2, 9], [0, 8]],
+  [[2, 8], [3, 4], [1, 6]],
+  [[3, 8], [2, 6]],
+  [[3, 8], [4, 3], [1, 8]],
+  [[4, 7], [3, 6], [2, 4]],
+  [['B', 1], [4, 5], [3, 5]],
+];
+const WAVE_TIME = [40, 42, 45, 45, 48, 50, 52, 55, 58, 120];
+const ZONES = [
+  { id: 'rook', name: 'Rookguard', theme: 'meadow', lvl: '1-12', desc: 'A small island meadow. Rats, wolves and trolls pour in from every road — and a minotaur warlord lurks in the north.',
+    slots: [['rat', 'snake'], ['cave_rat', 'spider', 'bug'], ['wolf', 'goblin'], ['troll', 'skeleton'], ['orc', 'minotaur']], boss: 'gorehorn' },
+  { id: 'sewers', name: 'Old Sewers', theme: 'sewer', lvl: '12-24', desc: 'Beneath the mainland city: vermin, poisonous grubs, acid slimes and bandits — ruled by the Rat King.',
+    slots: [['sewer_rat'], ['rot_grub'], ['slime', 'bandit'], ['bandit', 'slime'], ['ghoul']], boss: 'rat_king' },
+  { id: 'fort', name: 'Orc Fortress', theme: 'fort', lvl: '24-36', desc: 'A palisade fort full of orcs. Shamans heal their allies — kill them first! Warlord Grukk calls reinforcements.',
+    slots: [['orc_grunt'], ['orc_spear', 'warg'], ['orc_shaman', 'warg'], ['warg', 'orc_spear'], ['berserker']], boss: 'grukk' },
+  { id: 'swamp', name: 'Mirewood Swamp', theme: 'swamp', lvl: '36-50', desc: 'Poison everywhere. Witches heal, wisps snipe from afar, and the Hydra Matriarch spits venom.',
+    slots: [['swamp_troll'], ['pspider'], ['wisp', 'witch'], ['croc'], ['croc', 'witch']], boss: 'hydra' },
+  { id: 'desert', name: 'Sunscorch Ruins', theme: 'desert', lvl: '50-65', desc: 'Ancient ruins in the dunes. Mummies drain life, scarabs shrug off blows, the Pharaoh raises the dead.',
+    slots: [['scorpion'], ['nomad'], ['mummy', 'wraith'], ['scarab'], ['wraith', 'mummy']], boss: 'pharaoh' },
+  { id: 'roost', name: "Dragon's Roost", theme: 'cave', lvl: '65+', desc: 'A volcanic cave. Dragons breathe fire in wide cones; Ashwing the Elder rules them all. Endless tiers await.',
+    slots: [['hatchling'], ['imp'], ['golem', 'imp'], ['dragon'], ['dragon_lord']], boss: 'ashwing' },
+];
+const ZONE_IDX = {}; ZONES.forEach((z, i) => { ZONE_IDX[z.id] = i; z.idx = i; });
+function zoneWaves(zi) {
+  const z = ZONES[zi];
+  return WAVE_TPL.map((w, wi) => w.map(([slot, n], j) => slot === 'B' ? [z.boss, n] : [z.slots[slot][(wi + j) % z.slots[slot].length], n]));
+}
 
 </script>
 <script>
@@ -462,12 +580,12 @@ function addOutline(c, col) {
 }
 // rows: array of 16-char strings, pal: char->color.  Returns canvas (16*sc+2)^2
 function art(rows, pal, sc = 2, outline = '#101010') {
-  const c = mkCanvas(16 * sc + 2, rows.length * sc + 2), x = c.getContext('2d');
+  const c = mkCanvas(Math.ceil(16 * sc) + 2, Math.ceil(16 * sc) + 2), x = c.getContext('2d');
   rows.forEach((r, j) => {
     for (let i = 0; i < 16; i++) {
       const ch = r[i]; if (!ch || ch === '.') continue;
       const col = pal[ch]; if (!col) continue;
-      x.fillStyle = col; x.fillRect(1 + i * sc, 1 + j * sc, sc, sc);
+      x.fillStyle = col; x.fillRect(1 + Math.floor(i * sc), 1 + Math.floor(j * sc), Math.ceil(sc), Math.ceil(sc));
     }
   });
   if (outline) addOutline(c, outline);
@@ -567,6 +685,24 @@ const MON_ART = {
   bug: ['................', '................', '................', '................', '................', '.......kk.......',
     '......kkkk......', '..L.bbbbbbbb.L..', '...bbbBbbBbbb...', '.L.bbbBbbBbbb.L.', '...bbbBbbBbbb...', '..L.bbbbbbbb.L..',
     '.....bbbbbb.....', '................', '................', '................'],
+  blob: ['................', '................', '................', '................', '................', '......gggg......',
+    '....gggggggg....', '...gGGgggggggg..', '..gGgggeggeggg..', '..ggggggggggggg.', '..gggggggggggggg', '..Ggggggggggggg.',
+    '...GGggggggggG..', '....GGGGGGGGG...', '................', '................'],
+  worm: ['................', '................', '................', '................', '................', '................',
+    '..........ww....', '.........wwew...', '...ww...wwwww...', '..wWWw.wWWwW....', '.wWwwWwWwwW.....', '.wwWwwWwwW......',
+    '..wwwwwwww......', '................', '................', '................'],
+  scorpion: ['................', '....ss..........', '...sSs..........', '......s.........', '......ss........', '.......ss.......',
+    '.p...sssss...p..', 'pp..sSSSSSs..pp.', '.pssSSSSSSSssp..', '...sSSeSSeSs....', '..L.sSSSSSs.L...', '.L.L.sssss.L.L..',
+    '.....L...L......', '................', '................', '................'],
+  dragon: ['................', '...ww......ww...', '..wWWw....wWWw..', '.wWWWWw..wWWWWw.', '..wWWWWwwWWWWw..', '....ggggggggg.hh',
+    '...gggggggggghe.', '..ggGGGGGGGgggh.', '.tggGGGGGGGgg...', 'tt.gggggggggg...', '...gg.gg.gg.gg..', '...ff.ff.ff.ff..',
+    '................', '................', '................', '................'],
+  croc: ['................', '................', '................', '................', '................', '................',
+    '.........gggge..', '..gggggggggggggn', 't.gGgGgGgGgggwww', 'tggggggggggggg..', '.GGGGGGGGGGGG...', '..g.g....g.g....',
+    '................', '................', '................', '................'],
+  wisp: ['................', '................', '.......w........', '......wWw.......', '.....wWYWw......', '....wWYYYWw.....',
+    '....wWYYYWw.....', '.....wWYWw......', '......wWw.......', '.......w........', '......w.w.......', '.....w...w......',
+    '................', '................', '................', '................'],
 };
 const MON_PAL = {
   rat:      ['rat', { g: '#8a8a8a', G: '#5a5a5a', p: '#e0a0a0', e: '#101010', n: '#ff9090', t: '#d09090', f: '#d09090' }],
@@ -581,15 +717,52 @@ const MON_PAL = {
   orc:      ['human', { h: '#303030', s: '#6a8a5a', e: '#ff2020', a: '#a02020', b: '#505860', B: '#303038', l: '#4a3a2a', f: '#2a2018' }],
   minotaur: ['human:minotaur', { x: '#f0e8d0', h: '#6a4020', s: '#8a5a30', e: '#ff2020', a: '#a08040', b: '#7a4a28', B: '#3a2010', l: '#5a3818', f: '#2a1808' }],
   gorehorn: ['human:minotaur', { x: '#ffffff', h: '#3a1010', s: '#6a2020', e: '#ffff40', a: '#e0b040', b: '#702020', B: '#200808', l: '#401010', f: '#100404' }],
+  // ---- sewers
+  sewer_rat: ['rat', { g: '#7a6a5a', G: '#4a3a2a', p: '#b08070', e: '#ffd020', n: '#c07060', t: '#a06050', f: '#a06050' }],
+  rot_grub:  ['worm', { w: '#c8c070', W: '#8a8030', e: '#301010' }],
+  slime:     ['blob', { g: '#70e050', G: '#309020', e: '#103010' }],
+  bandit:    ['human:paladin', { h: '#3a3a40', s: '#d0a080', e: '#202020', a: '#a08040', b: '#5a4a3a', B: '#2a2018', l: '#3a3a40', f: '#1a1a1a' }],
+  ghoul:     ['human', { h: '#4a5a40', s: '#8a9a70', e: '#ff3030', a: '#5a4a3a', b: '#6a6a58', B: '#3a3a30', l: '#5a5a48', f: '#2a2a20' }],
+  rat_king:  ['rat', { g: '#6a4a8a', G: '#3a2050', p: '#ffd040', e: '#ff2020', n: '#ff8080', t: '#a080c0', f: '#ffd040' }],
+  // ---- orc fortress
+  orc_grunt: ['human', { h: '#303030', s: '#6a8a5a', e: '#ff2020', a: '#806040', b: '#6a5a40', B: '#3a3020', l: '#4a3a2a', f: '#2a2018' }],
+  orc_spear: ['human', { h: '#5a4020', s: '#6a8a5a', e: '#ff2020', a: '#c0a060', b: '#7a6040', B: '#4a3020', l: '#4a3a2a', f: '#2a2018' }],
+  orc_shaman:['human:druid', { h: '#c0c0c0', s: '#6a8a5a', e: '#40ff40', a: '#40c080', b: '#3a6a5a', B: '#1a3a2a', l: '#2a4a3a', f: '#1a2018' }],
+  warg:      ['wolf', { g: '#4a4a50', G: '#2a2a30', e: '#ff3030', n: '#101010', f: '#202020' }],
+  berserker: ['human', { h: '#a03020', s: '#5a7a4a', e: '#ff2020', a: '#c0c0c0', b: '#7a3020', B: '#3a1008', l: '#4a2a1a', f: '#1a1008' }],
+  grukk:     ['human:minotaur', { x: '#c0c0c0', h: '#202020', s: '#4a6a3a', e: '#ff2020', a: '#ffd040', b: '#5a2020', B: '#200808', l: '#3a2010', f: '#100404' }],
+  // ---- swamp
+  swamp_troll:['human', { h: '#2a3a18', s: '#5a8a40', e: '#ff4020', a: '#4a3a20', b: '#4a6a30', B: '#2a3a18', l: '#3a5028', f: '#1a2810' }],
+  pspider:   ['spider', { b: '#3a6a20', B: '#a0e040', L: '#1a3010', r: '#ff3030' }],
+  wisp:      ['wisp', { w: '#c0ffa0', W: '#60c040', Y: '#ffffe0' }],
+  croc:      ['croc', { g: '#4a6a30', G: '#2a3a18', e: '#ffd020', n: '#203010', t: '#3a5a28', w: '#f0f0e0' }],
+  witch:     ['human:sorcerer', { h: '#402050', s: '#90b080', e: '#ff40ff', a: '#a060c0', b: '#3a2048', B: '#1a0a20', l: '#2a1838', f: '#1a0a20' }],
+  hydra:     ['snake', { g: '#2a6a3a', y: '#a0d060', e: '#ffd020', r: '#ff3030' }],
+  // ---- desert
+  scorpion:  ['scorpion', { s: '#c08030', S: '#805010', p: '#d09040', e: '#ff2020', L: '#603010' }],
+  nomad:     ['human:paladin', { h: '#e0d0b0', s: '#c09070', e: '#202020', a: '#c04020', b: '#d0c0a0', B: '#806040', l: '#c0b090', f: '#5a3a20' }],
+  mummy:     ['human:knight', { h: '#e0d8c0', s: '#e0d8c0', e: '#ff4020', a: '#b0a890', b: '#d8d0b8', B: '#908870', l: '#c8c0a8', f: '#a8a088' }],
+  scarab:    ['bug', { b: '#2a9a9a', B: '#105858', k: '#ffd040', L: '#103030' }],
+  wraith:    ['human:sorcerer', { h: '#a08040', s: '#f0e0a0', e: '#ff2000', a: '#e0c060', b: '#c0a060', B: '#806020' }],
+  pharaoh:   ['human:sorcerer', { h: '#ffd040', s: '#c09060', e: '#40e0ff', a: '#40a0ff', b: '#f0e8d0', B: '#d0a020', l: '#e0d8c0', f: '#806010' }],
+  // ---- dragon's roost
+  hatchling: ['dragon', { w: '#90d060', W: '#508030', g: '#80c050', G: '#e0e080', h: '#f0f0e0', e: '#ff2020', t: '#508030', f: '#406020' }],
+  imp:       ['human:goblin', { h: '#601010', s: '#d03020', e: '#ffff40', a: '#ff8020', b: '#a02010', B: '#501008', l: '#801810', f: '#300808' }],
+  golem:     ['human:knight', { h: '#3a3030', s: '#ff7020', e: '#ffff60', a: '#ff9030', b: '#4a3a34', B: '#2a201c', l: '#3a302a', f: '#1a1410' }],
+  dragon:    ['dragon', { w: '#4a8a30', W: '#2a5018', g: '#3a7a28', G: '#c0c060', h: '#f0f0e0', e: '#ffd020', t: '#2a5018', f: '#1a3010' }],
+  dragon_lord:['dragon', { w: '#c03020', W: '#601010', g: '#b02818', G: '#ffc040', h: '#fff0d0', e: '#ffff40', t: '#601010', f: '#300808' }],
+  ashwing:   ['dragon', { w: '#3a3a40', W: '#ff4010', g: '#2a2a30', G: '#ff8020', h: '#ffffff', e: '#ff2000', t: '#1a1a20', f: '#100808' }],
 };
+// sprite scale (pixels per art pixel): 2 = normal 32px creature, bosses bigger
+const MON_SCALE = { dragon: 2.5, dragon_lord: 2.5, golem: 2.25, croc: 2.25, berserker: 2.25 };
 const MSPR = {};
-function buildMonsters() {
+function buildMonsterSprites() {
   for (const t in MON_PAL) {
     const [tpl, pal] = MON_PAL[t];
     let rows; if (tpl.startsWith('human')) rows = humanRows(tpl.split(':')[1]); else rows = MON_ART[tpl];
-    const sc = MONS[t].boss ? 3 : 2;
+    const sc = MONS[t] && MONS[t].boss ? 3 : (MON_SCALE[t] || 2);
     const c = art(rows, pal, sc);
-    MSPR[t] = { img: c, dead: darken(c, 'rgba(40,0,0,0.6)'), sc };
+    MSPR[t] = { img: c, dead: darken(c, 'rgba(40,0,0,0.6)'), sc, ext: c.width - 34 };
   }
 }
 
@@ -650,24 +823,64 @@ function buildIcons() {
 }
 
 // ===================== Tiles & map objects =====================
-function rng(seed) { let a = seed >>> 0; return () => { a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
+// Every hunting zone has a theme: floor, path, pool (blocking liquid), wall colours and decorations.
+const THEMES = {
+  meadow: { floor: ['#3d7a2a', ['#4a8f34', '#346b22', '#559c3c', '#2e5e1e']], path: ['#8a6b40', ['#9a7a4a', '#7a5c34', '#6a4e2a', '#a8885a']],
+            pool: ['#2a5a9a', '#3a70b8', '#5a90d8'], wall: ['#7c7c86', '#5e5e68', '#9a9aa4', '#3a3a42'], deco: ['tree', 'tree', 'bush', 'rock'], flowers: true },
+  sewer:  { floor: ['#4e4e48', ['#585852', '#444440', '#5e5e56']], path: ['#5e5a50', ['#6a665a', '#52504a']], tiles: true,
+            pool: ['#2e4a30', '#3a5e38', '#5a8a40'], wall: ['#6a5444', '#4e3e32', '#8a7060', '#32281e'], deco: ['barrel', 'rock', 'crate'] },
+  fort:   { floor: ['#7a6440', ['#86704a', '#6c5838', '#90784e']], path: ['#8a6a40', ['#7a5a34', '#9a7a4a']], planks: true,
+            pool: ['#3a3a3a', '#4a4a4a', '#6a6a6a'], wall: ['#7a5430', '#5a3a1e', '#9a7040', '#3a2410'], palisade: true, deco: ['crate', 'barrel', 'rock', 'tree'] },
+  swamp:  { floor: ['#3e5a2c', ['#4a6834', '#344c24', '#56743a', '#2c4220']], path: ['#5a5034', ['#665c3c', '#4a4228']],
+            pool: ['#40602a', '#5a7e34', '#9ab850'], wall: ['#4a5a3a', '#34422a', '#62744c', '#22301a'], deco: ['deadtree', 'bush', 'deadtree', 'rock'] },
+  desert: { floor: ['#d4b474', ['#dcc084', '#c8a868', '#e4cc90']], path: ['#b89a68', ['#c4a674', '#a88a5a']], tiles: true,
+            pool: ['#2a7aa0', '#40a0c8', '#80d0f0'], wall: ['#c8a868', '#a88a50', '#e8cc90', '#7a6030'], deco: ['cactus', 'ruin', 'rock'] },
+  cave:   { floor: ['#3e3436', ['#463a3c', '#342c2e', '#4e4244']], path: ['#4a3a30', ['#564434', '#3e3028']],
+            pool: ['#c03008', '#ff6010', '#ffc040'], lava: true, wall: ['#5a4a4a', '#3e3232', '#7a6464', '#241c1c'], deco: ['crystal', 'rock', 'rock'] },
+};
 const TILES = {};
 function speckle(x, r, base, cols, n) {
   x.fillStyle = base; x.fillRect(0, 0, T, T);
   for (let i = 0; i < n; i++) { x.fillStyle = cols[Math.floor(r() * cols.length)]; x.fillRect(Math.floor(r() * T), Math.floor(r() * T), r() < .3 ? 2 : 1, 1 + (r() < .4 ? 1 : 0)); }
 }
-function buildTiles() {
-  const r = rng(77);
-  TILES.grass = []; TILES.dirt = []; TILES.stone = []; TILES.carpet = [];
+function obj(w, h, ox, oy, draw, outline) { const c = mkCanvas(w, h), x = c.getContext('2d'); draw(x); if (outline) addOutline(c, outline); return { img: c, ox, oy }; }
+function buildThemeTiles(id, th, r) {
+  const F = TILES[id + '_f'] = [], P = TILES[id + '_p'] = [], W = TILES[id + '_w'] = [];
   for (let v = 0; v < 4; v++) {
     let c = mkCanvas(T, T), x = c.getContext('2d');
-    speckle(x, r, '#3d7a2a', ['#4a8f34', '#346b22', '#559c3c', '#2e5e1e'], 70);
-    if (v === 3) { x.fillStyle = '#f0e060'; x.fillRect(8, 9, 2, 2); x.fillStyle = '#ffffff'; x.fillRect(22, 20, 2, 2); x.fillStyle = '#e06060'; x.fillRect(14, 25, 2, 2); }
-    TILES.grass.push(c);
+    speckle(x, r, th.floor[0], th.floor[1], 70);
+    if (th.flowers && v === 3) { x.fillStyle = '#f0e060'; x.fillRect(8, 9, 2, 2); x.fillStyle = '#ffffff'; x.fillRect(22, 20, 2, 2); x.fillStyle = '#e06060'; x.fillRect(14, 25, 2, 2); }
+    if (th.tiles) { x.fillStyle = 'rgba(0,0,0,0.18)'; x.fillRect(0, 31, 32, 1); x.fillRect(31, 0, 1, 32); x.fillRect(0, 15, 32, 1); x.fillRect(v % 2 ? 10 : 20, 0, 1, 15); x.fillRect(v % 2 ? 22 : 6, 16, 1, 15); }
+    F.push(c);
     c = mkCanvas(T, T); x = c.getContext('2d');
-    speckle(x, r, '#8a6b40', ['#9a7a4a', '#7a5c34', '#6a4e2a', '#a8885a'], 60);
-    TILES.dirt.push(c);
+    speckle(x, r, th.path[0], th.path[1], 60);
+    if (th.planks) { x.fillStyle = 'rgba(0,0,0,0.25)'; for (let k = 0; k < 4; k++) x.fillRect(0, k * 8 + 7, 32, 1); x.fillRect(v * 7 % 32, 0, 1, 8); x.fillRect((v * 7 + 13) % 32, 8, 1, 8); }
+    P.push(c);
     c = mkCanvas(T, T); x = c.getContext('2d');
+    x.fillStyle = th.pool[0]; x.fillRect(0, 0, T, T);
+    for (let k = 0; k < 7; k++) { x.fillStyle = th.pool[1]; x.fillRect(r() * 28 | 0, r() * 30 | 0, 4 + (r() * 6 | 0), 2); }
+    x.fillStyle = th.pool[2]; for (let k = 0; k < 3; k++) x.fillRect(r() * 28 | 0, r() * 30 | 0, 3, 1);
+    W.push(c);
+  }
+  // wall block: top face + a dark south/east side so the field edge reads clearly as a raised barrier
+  const [top, line, hi, side] = th.wall;
+  TILES['wall_' + id] = obj(40, 40, -8, -8, w => {
+    w.fillStyle = side; w.fillRect(8, 8, 32, 32);
+    w.fillStyle = top; w.fillRect(0, 0, 32, 32);
+    w.fillStyle = line;
+    if (th.palisade) { for (let xx = 0; xx < 32; xx += 8) w.fillRect(xx + 7, 0, 1, 32); w.fillStyle = hi; for (let xx = 0; xx < 32; xx += 8) w.fillRect(xx + 1, 0, 2, 32); }
+    else for (let yy = 0; yy < 32; yy += 8) { w.fillRect(0, yy + 7, 32, 1); for (let xx = (yy / 8) % 2 ? 4 : 12; xx < 32; xx += 16) w.fillRect(xx, yy, 1, 8); }
+    w.fillStyle = hi; w.fillRect(0, 0, 32, 1); w.fillRect(0, 0, 1, 32);
+    w.fillStyle = '#000'; w.fillRect(31, 0, 1, 32); w.fillRect(0, 31, 32, 1);
+  });
+}
+function buildTiles() {
+  const r = rng(77);
+  for (const id in THEMES) buildThemeTiles(id, THEMES[id], r);
+  // temple floors
+  TILES.stone = []; TILES.carpet = [];
+  for (let v = 0; v < 4; v++) {
+    const c = mkCanvas(T, T), x = c.getContext('2d');
     speckle(x, r, '#7a7a82', ['#86868e', '#6c6c74', '#909098'], 40);
     x.fillStyle = '#5a5a62'; x.fillRect(0, 31, 32, 1); x.fillRect(31, 0, 1, 32); x.fillRect(0, 15, 32, 1); x.fillRect(v % 2 ? 10 : 20, 0, 1, 15); x.fillRect(v % 2 ? 22 : 6, 16, 1, 15);
     x.fillStyle = '#9a9aa2'; x.fillRect(0, 0, 32, 1); x.fillRect(0, 16, 32, 1);
@@ -677,63 +890,74 @@ function buildTiles() {
   speckle(x, r, '#8a1e22', ['#9a2a2e', '#7a161a'], 30);
   x.fillStyle = '#d0a840'; x.fillRect(0, 0, 32, 2); x.fillRect(0, 30, 32, 2);
   TILES.carpet.push(c);
+  TILES.wall_temple = TILES.wall_meadow;
 
-  // ---- objects (drawn with up-left elevation like the classic 2D MMO look)
-  const wall = mkCanvas(40, 40), w = wall.getContext('2d');
-  w.fillStyle = '#4a4a52'; w.fillRect(8, 8, 32, 32);               // shadow side
-  w.fillStyle = '#7c7c86'; w.fillRect(0, 0, 32, 32);               // top face
-  w.fillStyle = '#5e5e68';
-  for (let yy = 0; yy < 32; yy += 8) { w.fillRect(0, yy + 7, 32, 1); for (let xx = (yy / 8) % 2 ? 4 : 12; xx < 32; xx += 16) w.fillRect(xx, yy, 1, 8); }
-  w.fillStyle = '#9a9aa4'; w.fillRect(0, 0, 32, 1); w.fillRect(0, 0, 1, 32);
-  w.fillStyle = '#3a3a42'; for (let i = 0; i < 8; i++) { w.fillRect(32 + i, i, 1, 32 - i + 8 - 8); }
-  w.fillStyle = '#2a2a30'; w.fillRect(31, 0, 1, 32); w.fillRect(0, 31, 32, 1);
-  TILES.wall = wall;
-
-  const tree = mkCanvas(64, 64), t = tree.getContext('2d');
-  t.fillStyle = 'rgba(0,0,0,0.25)'; t.beginPath(); t.ellipse(44, 58, 16, 6, 0, 0, 7); t.fill();
-  t.fillStyle = '#5a3a1a'; t.fillRect(38, 36, 10, 24); t.fillStyle = '#3e2610'; t.fillRect(44, 36, 4, 24); t.fillStyle = '#7a5428'; t.fillRect(39, 38, 2, 18);
-  const blob = (cx, cy, rr, col) => { t.fillStyle = col; t.beginPath(); t.arc(cx, cy, rr, 0, 7); t.fill(); };
-  const tr = rng(5);
-  blob(40, 26, 20, '#1e4a14'); blob(30, 24, 14, '#1e4a14'); blob(50, 22, 13, '#1e4a14');
-  blob(38, 23, 17, '#2e6a1e'); blob(29, 21, 11, '#2e6a1e'); blob(48, 19, 11, '#2e6a1e');
-  blob(34, 17, 9, '#3e8a2a'); blob(44, 14, 7, '#3e8a2a');
-  for (let i = 0; i < 40; i++) { t.fillStyle = tr() < .5 ? '#4f9e34' : '#245416'; t.fillRect(20 + tr() * 40 | 0, 6 + tr() * 34 | 0, 2, 2); }
-  addOutline(tree, 'rgba(10,20,5,0.8)');
-  TILES.tree = tree;
-
-  const rock = mkCanvas(40, 40), k = rock.getContext('2d');
-  k.fillStyle = 'rgba(0,0,0,0.25)'; k.beginPath(); k.ellipse(22, 34, 14, 5, 0, 0, 7); k.fill();
-  k.fillStyle = '#6a6a70'; k.beginPath(); k.moveTo(6, 32); k.lineTo(10, 14); k.lineTo(20, 8); k.lineTo(31, 12); k.lineTo(36, 30); k.closePath(); k.fill();
-  k.fillStyle = '#8a8a92'; k.beginPath(); k.moveTo(10, 16); k.lineTo(20, 9); k.lineTo(29, 13); k.lineTo(22, 20); k.lineTo(12, 22); k.closePath(); k.fill();
-  k.fillStyle = '#4a4a50'; k.beginPath(); k.moveTo(36, 30); k.lineTo(31, 12); k.lineTo(26, 22); k.lineTo(24, 32); k.closePath(); k.fill();
-  addOutline(rock, '#202024');
-  TILES.rock = rock;
-
-  const bush = mkCanvas(40, 40), b = bush.getContext('2d');
-  b.fillStyle = 'rgba(0,0,0,0.25)'; b.beginPath(); b.ellipse(22, 34, 13, 5, 0, 0, 7); b.fill();
-  const bb = (cx, cy, rr, col) => { b.fillStyle = col; b.beginPath(); b.arc(cx, cy, rr, 0, 7); b.fill(); };
-  bb(20, 24, 11, '#1e5a1a'); bb(14, 22, 8, '#2a7024'); bb(25, 20, 8, '#2a7024'); bb(18, 17, 6, '#3a8a30');
-  b.fillStyle = '#e03030'; [[12, 20], [22, 16], [27, 24], [17, 27]].forEach(([a, c2]) => b.fillRect(a, c2, 2, 2));
-  addOutline(bush, '#0e2a0a');
-  TILES.bush = bush;
-
-  const pil = mkCanvas(40, 72), p = pil.getContext('2d');
-  p.fillStyle = 'rgba(0,0,0,0.3)'; p.fillRect(10, 62, 28, 8);
-  p.fillStyle = '#b8b0a0'; p.fillRect(6, 8, 22, 58); p.fillStyle = '#d8d0c0'; p.fillRect(8, 8, 6, 58); p.fillStyle = '#8a8274'; p.fillRect(24, 8, 4, 58);
-  p.fillStyle = '#c8c0b0'; p.fillRect(2, 2, 30, 8); p.fillRect(2, 62, 30, 6); p.fillStyle = '#8a8274'; p.fillRect(2, 9, 30, 1); p.fillRect(2, 67, 30, 1);
-  addOutline(pil, '#202020');
-  TILES.pillar = pil;
-
-  const alt = mkCanvas(40, 40), al = alt.getContext('2d');
-  al.fillStyle = '#5a5a66'; al.fillRect(4, 14, 30, 22); al.fillStyle = '#8a8a96'; al.fillRect(2, 8, 34, 8);
-  al.fillStyle = '#d0a840'; al.fillRect(14, 20, 10, 10); al.fillStyle = '#fff0a0'; al.fillRect(17, 23, 4, 4);
-  al.fillStyle = '#f0f0ff'; al.fillRect(10, 2, 3, 6); al.fillRect(26, 2, 3, 6); al.fillStyle = '#ffd040'; al.fillRect(10, 0, 3, 2); al.fillRect(26, 0, 3, 2);
-  addOutline(alt, '#18181c');
-  TILES.altar = alt;
-
-  const portal = mkCanvas(40, 40), po = portal.getContext('2d');
-  po.fillStyle = '#3a3a48'; po.fillRect(4, 4, 32, 32);
-  TILES.portal = portal;
+  // ---- decorations (drawn with up-left elevation like the classic 2D MMO look)
+  TILES.tree = obj(64, 64, -30, -34, t => {
+    t.fillStyle = 'rgba(0,0,0,0.25)'; t.beginPath(); t.ellipse(44, 58, 16, 6, 0, 0, 7); t.fill();
+    t.fillStyle = '#5a3a1a'; t.fillRect(38, 36, 10, 24); t.fillStyle = '#3e2610'; t.fillRect(44, 36, 4, 24); t.fillStyle = '#7a5428'; t.fillRect(39, 38, 2, 18);
+    const blob = (cx, cy, rr, col) => { t.fillStyle = col; t.beginPath(); t.arc(cx, cy, rr, 0, 7); t.fill(); };
+    const tr = rng(5);
+    blob(40, 26, 20, '#1e4a14'); blob(30, 24, 14, '#1e4a14'); blob(50, 22, 13, '#1e4a14');
+    blob(38, 23, 17, '#2e6a1e'); blob(29, 21, 11, '#2e6a1e'); blob(48, 19, 11, '#2e6a1e');
+    blob(34, 17, 9, '#3e8a2a'); blob(44, 14, 7, '#3e8a2a');
+    for (let i = 0; i < 40; i++) { t.fillStyle = tr() < .5 ? '#4f9e34' : '#245416'; t.fillRect(20 + tr() * 40 | 0, 6 + tr() * 34 | 0, 2, 2); }
+  }, 'rgba(10,20,5,0.8)');
+  TILES.deadtree = obj(64, 64, -30, -34, t => {
+    t.fillStyle = 'rgba(0,0,0,0.25)'; t.beginPath(); t.ellipse(44, 58, 14, 5, 0, 0, 7); t.fill();
+    t.strokeStyle = '#4a3a28'; t.lineWidth = 6; t.beginPath(); t.moveTo(42, 60); t.lineTo(42, 30); t.lineTo(30, 14); t.moveTo(42, 34); t.lineTo(54, 18); t.moveTo(42, 44); t.lineTo(28, 34); t.stroke();
+    t.strokeStyle = '#6a5438'; t.lineWidth = 2; t.beginPath(); t.moveTo(40, 58); t.lineTo(40, 32); t.stroke();
+    t.fillStyle = '#5a7a3a'; [[28, 14], [54, 18], [28, 34], [46, 26]].forEach(([a, b]) => { t.fillRect(a - 3, b, 6, 6); t.fillRect(a - 1, b + 6, 2, 6); });
+  }, '#141008');
+  TILES.rock = obj(40, 40, -6, -8, k => {
+    k.fillStyle = 'rgba(0,0,0,0.25)'; k.beginPath(); k.ellipse(22, 34, 14, 5, 0, 0, 7); k.fill();
+    k.fillStyle = '#6a6a70'; k.beginPath(); k.moveTo(6, 32); k.lineTo(10, 14); k.lineTo(20, 8); k.lineTo(31, 12); k.lineTo(36, 30); k.closePath(); k.fill();
+    k.fillStyle = '#8a8a92'; k.beginPath(); k.moveTo(10, 16); k.lineTo(20, 9); k.lineTo(29, 13); k.lineTo(22, 20); k.lineTo(12, 22); k.closePath(); k.fill();
+    k.fillStyle = '#4a4a50'; k.beginPath(); k.moveTo(36, 30); k.lineTo(31, 12); k.lineTo(26, 22); k.lineTo(24, 32); k.closePath(); k.fill();
+  }, '#202024');
+  TILES.bush = obj(40, 40, -6, -8, b => {
+    b.fillStyle = 'rgba(0,0,0,0.25)'; b.beginPath(); b.ellipse(22, 34, 13, 5, 0, 0, 7); b.fill();
+    const bb = (cx, cy, rr, col) => { b.fillStyle = col; b.beginPath(); b.arc(cx, cy, rr, 0, 7); b.fill(); };
+    bb(20, 24, 11, '#1e5a1a'); bb(14, 22, 8, '#2a7024'); bb(25, 20, 8, '#2a7024'); bb(18, 17, 6, '#3a8a30');
+    b.fillStyle = '#e03030'; [[12, 20], [22, 16], [27, 24], [17, 27]].forEach(([a, c2]) => b.fillRect(a, c2, 2, 2));
+  }, '#0e2a0a');
+  TILES.barrel = obj(40, 40, -4, -10, b => {
+    b.fillStyle = 'rgba(0,0,0,0.3)'; b.beginPath(); b.ellipse(22, 34, 12, 4, 0, 0, 7); b.fill();
+    b.fillStyle = '#7a4a22'; b.fillRect(10, 8, 22, 26); b.fillStyle = '#9a6430'; b.fillRect(12, 8, 6, 26);
+    b.fillStyle = '#3a3a3a'; b.fillRect(10, 12, 22, 2); b.fillRect(10, 28, 22, 2);
+    b.fillStyle = '#5a3418'; b.beginPath(); b.ellipse(21, 8, 11, 4, 0, 0, 7); b.fill();
+  }, '#1a1008');
+  TILES.crate = obj(40, 40, -6, -8, b => {
+    b.fillStyle = '#5a3a1a'; b.fillRect(12, 12, 24, 24);
+    b.fillStyle = '#9a7040'; b.fillRect(6, 6, 24, 24); b.fillStyle = '#6a4a24';
+    b.fillRect(6, 6, 24, 3); b.fillRect(6, 27, 24, 3); b.fillRect(6, 6, 3, 24); b.fillRect(27, 6, 3, 24);
+    for (let k = 0; k < 18; k++) b.fillRect(8 + k, 8 + k, 3, 3);
+  }, '#1a1008');
+  TILES.cactus = obj(40, 48, -4, -18, b => {
+    b.fillStyle = 'rgba(0,0,0,0.25)'; b.beginPath(); b.ellipse(22, 44, 10, 3, 0, 0, 7); b.fill();
+    b.fillStyle = '#3a8a3a'; b.fillRect(16, 6, 10, 38); b.fillRect(6, 18, 6, 12); b.fillRect(6, 26, 10, 5); b.fillRect(30, 12, 6, 14); b.fillRect(26, 22, 8, 5);
+    b.fillStyle = '#5ab05a'; b.fillRect(18, 6, 3, 38); b.fillStyle = '#f0f0c0'; for (let k = 0; k < 8; k++) b.fillRect(15 + (k % 2) * 12, 9 + k * 4, 1, 1);
+  }, '#102010');
+  TILES.ruin = obj(40, 56, -6, -26, p => {
+    p.fillStyle = 'rgba(0,0,0,0.3)'; p.fillRect(10, 48, 28, 6);
+    p.fillStyle = '#c8b080'; p.fillRect(6, 14, 22, 38); p.fillStyle = '#e0cc9c'; p.fillRect(8, 14, 6, 38); p.fillStyle = '#9a8458'; p.fillRect(24, 14, 4, 38);
+    p.fillStyle = '#d8c090'; p.fillRect(2, 46, 30, 6); p.beginPath(); p.moveTo(6, 14); p.lineTo(14, 6); p.lineTo(20, 12); p.lineTo(28, 8); p.lineTo(28, 14); p.fill();
+  }, '#2a2010');
+  TILES.crystal = obj(40, 48, -4, -18, p => {
+    p.fillStyle = 'rgba(255,80,20,0.25)'; p.beginPath(); p.ellipse(20, 40, 14, 5, 0, 0, 7); p.fill();
+    const sh = (x0, h, w, c1, c2) => { p.fillStyle = c1; p.beginPath(); p.moveTo(x0, 42); p.lineTo(x0 + w / 2, 42 - h); p.lineTo(x0 + w, 42); p.fill(); p.fillStyle = c2; p.beginPath(); p.moveTo(x0 + w / 2, 42 - h); p.lineTo(x0 + w, 42); p.lineTo(x0 + w / 2, 42); p.fill(); };
+    sh(6, 22, 10, '#ff7040', '#b03010'); sh(14, 34, 12, '#ff9060', '#c04020'); sh(24, 18, 10, '#ff7040', '#a02808');
+  }, '#200808');
+  TILES.pillar = obj(40, 72, -6, -40, p => {
+    p.fillStyle = 'rgba(0,0,0,0.3)'; p.fillRect(10, 62, 28, 8);
+    p.fillStyle = '#b8b0a0'; p.fillRect(6, 8, 22, 58); p.fillStyle = '#d8d0c0'; p.fillRect(8, 8, 6, 58); p.fillStyle = '#8a8274'; p.fillRect(24, 8, 4, 58);
+    p.fillStyle = '#c8c0b0'; p.fillRect(2, 2, 30, 8); p.fillRect(2, 62, 30, 6); p.fillStyle = '#8a8274'; p.fillRect(2, 9, 30, 1); p.fillRect(2, 67, 30, 1);
+  }, '#202020');
+  TILES.altar = obj(40, 40, -6, -8, al => {
+    al.fillStyle = '#5a5a66'; al.fillRect(4, 14, 30, 22); al.fillStyle = '#8a8a96'; al.fillRect(2, 8, 34, 8);
+    al.fillStyle = '#d0a840'; al.fillRect(14, 20, 10, 10); al.fillStyle = '#fff0a0'; al.fillRect(17, 23, 4, 4);
+    al.fillStyle = '#f0f0ff'; al.fillRect(10, 2, 3, 6); al.fillRect(26, 2, 3, 6); al.fillStyle = '#ffd040'; al.fillRect(10, 0, 3, 2); al.fillRect(26, 0, 3, 2);
+  }, '#18181c');
 }
 
 // Spell icon (used in hotbar & spell list)
@@ -752,60 +976,80 @@ function buildSpellIcons() {
   }
 }
 
-function buildArt() { buildTiles(); buildMonsters(); buildIcons(); buildSpellIcons(); }
+function buildArt() { buildTiles(); buildMonsterSprites(); buildIcons(); buildSpellIcons(); }
 
 </script>
 <script>
 'use strict';
 // Maps are generated deterministically so every peer builds the identical map locally.
-const BLOCKING = { wall: 1, tree: 1, rock: 1, bush: 1, pillar: 1, altar: 1 };
+const BLOCKING = { wall: 1, tree: 1, rock: 1, bush: 1, pillar: 1, altar: 1, deadtree: 1, barrel: 1, crate: 1, cactus: 1, ruin: 1, crystal: 1 };
 const DIRS8 = [[0, -1], [1, 0], [0, 1], [-1, 0], [1, -1], [1, 1], [-1, 1], [-1, -1]];
 
-function makeMap(W, H, name) {
-  return { name, W, H, floor: new Array(W * H).fill('grass'), fv: new Array(W * H).fill(0), obj: new Array(W * H).fill(null), walk: new Uint8Array(W * H), gates: [], spawn: [0, 0], torches: [] };
+function makeMap(W, H, name, theme) {
+  return { name, theme, W, H, floor: new Array(W * H).fill(theme + '_f'), fv: new Array(W * H).fill(0), obj: new Array(W * H).fill(null), walk: new Uint8Array(W * H), gates: [], spawn: [0, 0], torches: [] };
 }
+const isPool = f => f && f.endsWith('_w');
 function finalizeMap(m) {
-  for (let i = 0; i < m.W * m.H; i++) m.walk[i] = BLOCKING[m.obj[i]] ? 0 : 1;
+  for (let i = 0; i < m.W * m.H; i++) m.walk[i] = BLOCKING[m.obj[i]] || isPool(m.floor[i]) ? 0 : 1;
   return m;
 }
+// every walkable tile reachable from the centre?
+function connected(m) {
+  finalizeMap(m);
+  const seen = new Uint8Array(m.W * m.H), s = m.spawn[1] * m.W + m.spawn[0], q = [s]; seen[s] = 1;
+  while (q.length) { const c = q.pop(), cx = c % m.W, cy = (c / m.W) | 0; for (const [dx, dy] of DIRS8) { const nx = cx + dx, ny = cy + dy; if (nx < 0 || ny < 0 || nx >= m.W || ny >= m.H) continue; const ni = ny * m.W + nx; if (!seen[ni] && m.walk[ni]) { seen[ni] = 1; q.push(ni); } } }
+  for (let i = 0; i < m.W * m.H; i++) if (m.walk[i] && !seen[i]) return false;
+  return true;
+}
 
-function buildRook() {
-  const W = 25, H = 17, m = makeMap(W, H, 'Rookguard'), r = rng(1337), cx = 12, cy = 8;
+// Fixed-size arena: a solid wall ring with a 3-wide gate in the middle of each side (monsters spawn there),
+// dirt roads joining the gates, a few pools and themed obstacles.
+function buildArena(zone, seed) {
+  const W = 25, H = 17, th = THEMES[zone.theme], m = makeMap(W, H, zone.name, zone.theme), r = rng(seed), cx = 12, cy = 8;
   for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
     const i = y * W + x;
     m.fv[i] = r() < 0.1 ? 3 : Math.floor(r() * 3);
     const onH = Math.abs(y - cy) <= 0 || (Math.abs(y - cy) === 1 && r() < 0.35);
     const onV = Math.abs(x - cx) <= 0 || (Math.abs(x - cx) === 1 && r() < 0.35);
     const center = Math.abs(x - cx) <= 2 && Math.abs(y - cy) <= 1;
-    if (onH || onV || center) m.floor[i] = 'dirt';
-    const border = x === 0 || y === 0 || x === W - 1 || y === H - 1;
-    if (border) {
+    if (onH || onV || center) m.floor[i] = zone.theme + '_p';
+    if (x === 0 || y === 0 || x === W - 1 || y === H - 1) {
       const gate = ((y === 0 || y === H - 1) && Math.abs(x - cx) <= 1) || ((x === 0 || x === W - 1) && Math.abs(y - cy) <= 1);
-      if (gate) { m.floor[i] = 'dirt'; m.gates.push([x, y]); }
-      else m.obj[i] = (y === 0 || y === H - 1 || x === 0 || x === W - 1) && r() < 0.35 ? 'tree' : 'wall';
+      if (gate) { m.floor[i] = zone.theme + '_p'; m.gates.push([x, y]); }
+      else m.obj[i] = 'wall';
     }
   }
-  // scatter obstacles, keeping roads and the central clearing free
+  // torches flank each gate so spawn points are easy to spot
+  m.torches = [[cx - 2, 0], [cx + 2, 0], [cx - 2, H - 1], [cx + 2, H - 1], [0, cy - 2], [0, cy + 2], [W - 1, cy - 2], [W - 1, cy + 2]];
+  m.spawn = [cx, cy];
+  const free = (x, y) => x > 1 && y > 1 && x < W - 2 && y < H - 2 && !(Math.abs(x - cx) <= 4 && Math.abs(y - cy) <= 2) && Math.abs(x - cx) > 1 && Math.abs(y - cy) > 1;
+  // pools: 2 small blobs
+  for (let p = 0, tries = 0; p < 2 && tries < 60; tries++) {
+    const x0 = 3 + Math.floor(r() * (W - 7)), y0 = 3 + Math.floor(r() * (H - 7)), cells = [];
+    for (let dy = 0; dy < 2; dy++) for (let dx = 0; dx < 3; dx++) if (!(r() < 0.25 && (dx === 0 || dx === 2))) cells.push([x0 + dx, y0 + dy]);
+    if (!cells.every(([x, y]) => free(x, y) && !m.obj[y * W + x])) continue;
+    const old = cells.map(([x, y]) => m.floor[y * W + x]);
+    cells.forEach(([x, y]) => m.floor[y * W + x] = zone.theme + '_w');
+    if (!connected(m)) { cells.forEach(([x, y], k) => m.floor[y * W + x] = old[k]); continue; }
+    p++;
+  }
+  // obstacles, keeping roads and the central clearing free and the field connected
   let placed = 0, tries = 0;
-  while (placed < 30 && tries < 500) {
+  while (placed < 26 && tries < 600) {
     tries++;
     const x = 2 + Math.floor(r() * (W - 4)), y = 2 + Math.floor(r() * (H - 4)), i = y * W + x;
-    if (Math.abs(x - cx) <= 4 && Math.abs(y - cy) <= 2) continue;
-    if (Math.abs(x - cx) <= 1 || Math.abs(y - cy) <= 1) continue;
-    if (m.obj[i]) continue;
-    // keep a free ring around each obstacle so the field never gets sealed off
-    let near = 0; for (const [dx, dy] of DIRS8) if (m.obj[(y + dy) * W + x + dx]) near++;
+    if (!free(x, y) || m.obj[i] || isPool(m.floor[i])) continue;
+    let near = 0; for (const [dx, dy] of DIRS8) { const j = (y + dy) * W + x + dx; if (m.obj[j] || isPool(m.floor[j])) near++; }
     if (near > 1) continue;
-    const k = r();
-    m.obj[i] = k < 0.5 ? 'tree' : k < 0.75 ? 'bush' : 'rock';
+    m.obj[i] = th.deco[Math.floor(r() * th.deco.length)];
+    if (!connected(m)) { m.obj[i] = null; continue; }
     placed++;
   }
-  m.spawn = [cx, cy];
   return finalizeMap(m);
 }
 
 function buildTemple() {
-  const W = 15, H = 10, m = makeMap(W, H, 'Temple'), cx = 7, cy = 5;
+  const W = 15, H = 10, m = makeMap(W, H, 'Temple', 'temple'), cx = 7, cy = 5;
   for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
     const i = y * W + x;
     m.floor[i] = 'stone'; m.fv[i] = (x + y * 3) % 4;
@@ -820,7 +1064,10 @@ function buildTemple() {
 }
 
 const MAPS = {};
-function buildMaps() { MAPS.rook = buildRook(); MAPS.temple = buildTemple(); }
+function buildMaps() {
+  ZONES.forEach((z, i) => { MAPS[z.id] = buildArena(z, 1337 + i * 101); });
+  MAPS.temple = buildTemple();
+}
 
 // BFS: first step from (sx,sy) toward any tile satisfying goal(x,y). occ: Set of blocked indices.
 function bfsStep(map, occ, sx, sy, goal, maxN = 900) {
@@ -847,30 +1094,61 @@ function bfsStep(map, occ, sx, sy, goal, maxN = 900) {
 'use strict';
 // ============================================================
 // Host-authoritative simulation. Only the host runs this.
-// Clients send intents; the host broadcasts snapshots (20/s) and meta (on change).
+// Clients send intents; the host broadcasts delta snapshots (10/s) and meta (on change).
+// Host.headless = true runs the same simulation without network/saving (used by the balance simulator).
 // ============================================================
+const newProg = () => ({ maxTier: 0, clears: 0, best: 0 });
 function newSave(code) {
-  return { v: 1, code, chars: {}, bag: { health_potion: 5, mana_potion: 5 }, gold: 100,
-    prog: { rook: { maxTier: 0, clears: 0, best: 0 } }, run: null, created: Date.now(), updated: Date.now() };
+  return { v: 2, code, chars: {}, bag: { health_potion: 8, mana_potion: 8 }, gold: 150,
+    prog: { rook: newProg() }, run: null, created: Date.now(), updated: Date.now() };
 }
 function newChar(name) {
   return { name, voc: null, level: 1, exp: 0, totalExp: 0, skills: { sword: 10, axe: 10, club: 10, dist: 10, shield: 10, ml: 0 },
     equip: {}, spells: {}, kills: 0, deaths: 0 };
 }
+// v1 saves (Rookguard only) -> v2 (zones + generated gear)
+function migrateSave(sv) {
+  if (!sv.prog) sv.prog = {};
+  if (!sv.prog.rook) sv.prog.rook = newProg();
+  if ((sv.v || 1) < 2) {
+    const fix = id => ITEMS[id] ? id : MIGRATE_ITEMS[id];
+    const bag = {};
+    for (const id in sv.bag) { const n = fix(id); if (n) bag[n] = (bag[n] || 0) + sv.bag[id]; }
+    sv.bag = bag;
+    for (const c of Object.values(sv.chars)) for (const s in c.equip) { const n = fix(c.equip[s]); if (n && ITEMS[n].slot === s) c.equip[s] = n; else delete c.equip[s]; }
+    // a cleared Rookguard unlocks the Sewers
+    if (sv.prog.rook.maxTier > 0 && !sv.prog.sewers) sv.prog.sewers = newProg();
+    sv.run = null; sv.v = 2;
+  }
+  for (const c of Object.values(sv.chars)) for (const id in c.spells) if (!SPELLS[id]) delete c.spells[id];
+  return sv;
+}
+const unlockedZones = sv => ZONES.filter(z => sv.prog[z.id]).length;
+// The shop sells gear up to the highest unlocked zone's tier (it shows that tier and the one below).
+function shopList(sv) {
+  const top = Math.min(5, unlockedZones(sv) - 1), out = ['health_potion', 'mana_potion'];
+  for (const fam in GEAR) for (let t = Math.max(0, top - 1); t <= top; t++) out.push(fam + t);
+  return out;
+}
 const DIRN = (dx, dy) => dx > 0 ? 'e' : dx < 0 ? 'w' : dy < 0 ? 'n' : 's';
+const MON_CAP = 70;
 
 const Host = {
-  S: null, save: null, saveAcc: 0, snapAcc: 0, metaAcc: 0, metaDirty: true, lastSaveAt: 0,
+  S: null, save: null, saveAcc: 0, snapAcc: 0, metaAcc: 0, metaDirty: true, lastSaveAt: 0, headless: false, hooks: null,
 
   init(save) {
-    this.save = save;
+    this.save = migrateSave(save);
     this.S = { phase: 'lobby', map: 'temple', time: 0, players: new Map(), monsters: [], nextMid: 1, occ: new Map(),
-      wave: 0, waveState: 'break', timer: 0, queue: [], spawnT: 0, tier: 0, selTier: 0, counting: false, startT: 0, fx: [], runStats: null };
-    addEventListener('beforeunload', () => this.doSave());
-    document.addEventListener('visibilitychange', () => this.doSave());
+      wave: 0, waveState: 'break', timer: 0, waveMax: 1, queue: [], spawnT: 0, zone: 0, tier: 0, selZone: 0, selTier: 0, counting: false, startT: 0, fx: [], runStats: null };
+    this.S.selZone = unlockedZones(this.save) - 1;
+    if (!this.headless) {
+      addEventListener('beforeunload', () => this.doSave());
+      document.addEventListener('visibilitychange', () => this.doSave());
+    }
   },
   map() { return MAPS[this.S.map]; },
-  fx(o) { this.S.fx.push(o); },
+  waves() { return zoneWaves(this.S.zone); },
+  fx(o) { if (!this.headless) this.S.fx.push(o); },
   tell(P, s, c = '#ffffff') { this.fx({ k: 'log', s, c, to: P.id }); },
   log(s, c = '#e0e0e0') { this.fx({ k: 'log', s, c }); },
   markMeta() { this.metaDirty = true; },
@@ -878,9 +1156,10 @@ const Host = {
   bagTake(id, n = 1) { const b = this.save.bag; if ((b[id] || 0) < n) return false; b[id] -= n; if (!b[id]) delete b[id]; return true; },
   mon(id) { return id == null ? null : this.S.monsters.find(m => m.id === id) || null; },
   alivePlayers() { return [...this.S.players.values()].filter(p => !p.dead && p.char.voc); },
+  hook(name, ...a) { if (this.hooks && this.hooks[name]) this.hooks[name](...a); },
 
   doSave() {
-    if (!this.save) return;
+    if (!this.save || this.headless) return;
     try { this.save.updated = Date.now(); localStorage.setItem(SAVE_KEY, JSON.stringify(this.save)); this.lastSaveAt = Date.now(); this.markMeta(); }
     catch (e) { console.warn('save failed', e); }
   },
@@ -912,7 +1191,7 @@ const Host = {
     let C = this.save.chars[name];
     if (!C) { C = newChar(name); this.save.chars[name] = C; }
     const P = { id: pid, name, char: C, x: 0, y: 0, dir: 's', inDir: [0, 0], stepT: 0, target: null, hp: 1, mp: 0, dead: false,
-      atkCd: 0, cds: {}, buffs: {}, regT: 1, potCd: 0, ready: false, st: null };
+      atkCd: 0, cds: {}, buffs: {}, regT: 1, potCd: 0, ready: false, st: null, poison: null };
     this.refresh(P); P.hp = P.st.maxHp; P.mp = P.st.maxMp;
     this.S.players.set(pid, P);
     this.rebuildOcc(); this.place(P);
@@ -936,9 +1215,9 @@ const Host = {
     const m = this.map(); const [sx, sy] = ox != null ? [ox, oy] : m.spawn;
     for (let r = 0; r < 12; r++) for (let dy = -r; dy <= r; dy++) for (let dx = -r; dx <= r; dx++) {
       if (Math.max(Math.abs(dx), Math.abs(dy)) !== r) continue;
-      if (this.free(sx + dx, sy + dy)) { c.x = sx + dx; c.y = sy + dy; this.S.occ.set(c.y * m.W + c.x, c); return; }
+      if (this.free(sx + dx, sy + dy)) { c.x = sx + dx; c.y = sy + dy; this.S.occ.set(c.y * m.W + c.x, c); return true; }
     }
-    c.x = sx; c.y = sy;
+    c.x = sx; c.y = sy; return false;
   },
   moveTo(c, nx, ny) {
     const W = this.map().W;
@@ -962,9 +1241,10 @@ const Host = {
     const S = this.S; S.time += dt;
     this.rebuildOcc();
     for (const P of S.players.values()) this.updatePlayer(P, dt);
-    if (S.phase === 'hunt') { this.updateWave(dt); for (const M of S.monsters.slice()) this.updateMonster(M, dt); }
+    if (S.phase === 'hunt') { this.updateWave(dt); for (const M of S.monsters.slice()) if (M.hp > 0) this.updateMonster(M, dt); }
     else if (S.phase === 'lobby') this.updateLobby(dt);
     else if (S.phase === 'summary') { S.timer -= dt; if (S.timer <= 0) this.toLobby(); }
+    if (this.headless) return;
 
     this.saveAcc += dt; if (this.saveAcc >= SAVE_EVERY) { this.saveAcc = 0; this.doSave(); }
     this.snapAcc += dt;
@@ -983,8 +1263,14 @@ const Host = {
     P.regT -= dt;
     if (P.regT <= 0) {
       P.regT = 1;
-      if (S.phase !== 'hunt') { P.hp = Math.min(P.st.maxHp, P.hp + P.st.maxHp * 0.15); P.mp = Math.min(P.st.maxMp, P.mp + P.st.maxMp * 0.15); }
-      else { P.hp = Math.min(P.st.maxHp, P.hp + P.st.hpR); P.mp = Math.min(P.st.maxMp, P.mp + P.st.mpR); }
+      if (S.phase !== 'hunt') { P.hp = Math.min(P.st.maxHp, P.hp + P.st.maxHp * 0.15); P.mp = Math.min(P.st.maxMp, P.mp + P.st.maxMp * 0.15); P.poison = null; }
+      else {
+        P.hp = Math.min(P.st.maxHp, P.hp + P.st.hpR); P.mp = Math.min(P.st.maxMp, P.mp + P.st.mpR);
+        if (P.poison) {
+          if (P.poison.until <= S.time) P.poison = null;
+          else { const d = P.poison.dmg; P.hp -= d; this.fx({ k: 'num', x: P.x, y: P.y, v: d, c: '#60e030' }); if (P.hp <= 0) return this.killPlayer(P); }
+        }
+      }
     }
     P.stepT -= dt;
     if (P.stepT <= 0 && (P.inDir[0] || P.inDir[1])) this.tryStep(P, P.inDir[0], P.inDir[1], this.speedOf(P));
@@ -1017,79 +1303,110 @@ const Host = {
   },
 
   // ---------------------------------------------------------- waves
+  // Every wave has a time limit. Clear it early for a speed bonus and a short breather;
+  // if the timer runs out the next wave pours in on top of whatever is still alive.
   startHunt() {
-    const S = this.S, sv = this.save, zone = ZONES.rook;
-    S.tier = clamp(S.selTier | 0, 0, sv.prog.rook.maxTier);
-    const resume = sv.run && sv.run.zone === 'rook' && sv.run.tier === S.tier ? sv.run.wave : 0;
-    S.phase = 'hunt'; S.map = zone.map; S.monsters = []; S.queue = []; S.wave = resume; S.waveState = 'break'; S.timer = 4;
-    S.runStats = { exp: 0, gold: 0, items: 0, startWave: resume };
-    this.rebuildOcc(); this.S.occ.clear();
-    for (const P of S.players.values()) { P.dead = false; P.target = null; P.ready = false; P.hp = P.st.maxHp; P.mp = P.st.maxMp; P.inDir = [0, 0]; this.place(P); }
-    sv.run = { zone: 'rook', tier: S.tier, wave: resume };
-    this.fx({ k: 'ban', s: zone.name + (S.tier ? ' — Tier ' + S.tier : ''), sub: resume ? 'Resuming from wave ' + (resume + 1) : 'Survive ' + zone.waves.length + ' waves!' });
+    const S = this.S, sv = this.save;
+    S.zone = clamp(S.selZone | 0, 0, unlockedZones(sv) - 1);
+    const zone = ZONES[S.zone], pr = sv.prog[zone.id];
+    S.tier = clamp(S.selTier | 0, 0, pr.maxTier);
+    const resume = sv.run && sv.run.zone === zone.id && sv.run.tier === S.tier ? sv.run.wave : 0;
+    S.phase = 'hunt'; S.map = zone.id; S.monsters = []; S.queue = []; S.wave = resume; S.waveState = 'break'; S.timer = 5; S.waveMax = 5;
+    S.runStats = { exp: 0, gold: 0, items: 0, startWave: resume, kills: 0, t0: S.time };
+    S.occ.clear();
+    for (const P of S.players.values()) { P.dead = false; P.target = null; P.ready = false; P.poison = null; P.hp = P.st.maxHp; P.mp = P.st.maxMp; P.inDir = [0, 0]; this.place(P); }
+    sv.run = { zone: zone.id, tier: S.tier, wave: resume };
+    this.fx({ k: 'ban', s: zone.name + (S.tier ? ' — Tier ' + S.tier : ''), sub: resume ? 'Resuming from wave ' + (resume + 1) : 'Survive ' + WAVE_TPL.length + ' waves — they come on a timer!' });
     this.markMeta(); this.doSave();
+    this.hook('start', S.zone, S.tier);
   },
   buildQueue(w) {
     const n = Math.max(1, this.S.players.size), q = [], bosses = [];
-    for (const [type, cnt] of ZONES.rook.waves[w - 1]) {
+    for (const [type, cnt] of this.waves()[w - 1]) {
       if (MONS[type].boss) { for (let i = 0; i < cnt; i++) bosses.push(type); continue; }
-      const c = Math.round(cnt * (1 + 0.6 * (n - 1)));
+      const c = Math.max(1, Math.round(cnt * BAL.partyCount(n)));
       for (let i = 0; i < c; i++) q.push(type);
     }
     for (let i = q.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [q[i], q[j]] = [q[j], q[i]]; }
-    return q.concat(bosses);
+    return bosses.concat(q);
+  },
+  nextWave() {
+    const S = this.S, total = WAVE_TPL.length;
+    S.wave++;
+    const carry = S.queue; S.queue = this.buildQueue(S.wave).concat(carry);
+    S.waveState = 'fight'; S.timer = S.waveMax = WAVE_TIME[S.wave - 1]; S.spawnT = 0.3;
+    S.spawnGap = clamp(S.waveMax * 0.35 / Math.max(1, S.queue.length), 0.2, 0.8);
+    this.save.run.wave = S.wave - 1;
+    // fallen friends return at the start of every wave
+    let rev = 0;
+    for (const P of S.players.values()) if (P.dead) { P.dead = false; P.poison = null; P.hp = P.st.maxHp * 0.5; P.mp = P.st.maxMp * 0.5; this.rebuildOcc(); this.place(P); rev++; }
+    const boss = S.queue.some(t => MONS[t].boss);
+    this.fx({ k: 'ban', s: 'Wave ' + S.wave + ' / ' + total, sub: boss ? 'A mighty foe approaches!' : (rev ? 'Fallen friends rejoin the fight' : S.waveMax + 's on the clock') });
+    this.markMeta();
   },
   updateWave(dt) {
-    const S = this.S, total = ZONES.rook.waves.length;
+    const S = this.S, total = WAVE_TPL.length;
+    S.timer -= dt;
     if (S.waveState === 'break') {
-      S.timer -= dt;
-      if (S.timer <= 0) {
-        S.wave++; S.queue = this.buildQueue(S.wave); S.waveState = 'fight'; S.spawnT = 0.5;
-        const boss = S.queue.some(t => MONS[t].boss);
-        this.fx({ k: 'ban', s: 'Wave ' + S.wave + ' / ' + total, sub: boss ? 'A mighty foe approaches!' : '' });
-      }
+      if (S.timer <= 0) this.nextWave();
     } else {
       S.spawnT -= dt;
-      if (S.spawnT <= 0 && S.queue.length) { if (this.spawn(S.queue[0])) S.queue.shift(); S.spawnT = 0.6; }
+      while (S.spawnT <= 0 && S.queue.length && S.monsters.length < MON_CAP) {
+        if (!this.spawn(S.queue[0])) { S.spawnT = 0.2; break; }
+        S.queue.shift(); S.spawnT += S.spawnGap;
+      }
+      const best = this.save.prog[ZONES[S.zone].id];
       if (!S.queue.length && !S.monsters.length) {
-        const sv = this.save; sv.run.wave = S.wave; sv.prog.rook.best = Math.max(sv.prog.rook.best, S.wave);
+        best.best = Math.max(best.best, S.wave); this.save.run.wave = S.wave;
         if (S.wave >= total) return this.endRun(true);
-        S.waveState = 'break'; S.timer = 7;
-        let rev = 0;
-        for (const P of S.players.values()) if (P.dead) { P.dead = false; P.hp = P.st.maxHp * 0.5; P.mp = P.st.maxMp * 0.5; this.rebuildOcc(); this.place(P); rev++; }
-        this.fx({ k: 'ban', s: 'Wave ' + S.wave + ' cleared!', sub: rev ? 'Fallen friends return to the fight' : 'Next wave in 7s' });
+        const left = Math.max(0, S.timer), z = zoneBase(S.zone), bonus = Math.round(left * z.gold * tierMul(S.tier).gold * 0.6);
+        if (bonus > 0) { this.save.gold += bonus; if (S.runStats) S.runStats.gold += bonus; }
+        S.waveState = 'break'; S.timer = S.waveMax = 3;
+        this.fx({ k: 'ban', s: 'Wave ' + S.wave + ' cleared!', sub: bonus ? 'Speed bonus: +' + bonus + ' gold' : '' });
         this.markMeta();
+      } else if (S.timer <= 0 && S.wave < total) {
+        best.best = Math.max(best.best, S.wave);
+        this.log("Time's up — the next wave is already here!", '#ff9060');
+        this.nextWave();
       }
     }
     if (S.players.size && !this.alivePlayers().length) this.endRun(false);
   },
-  spawn(type) {
+  spawn(type, at) {
     const S = this.S, m = this.map();
-    const gates = m.gates.filter(([x, y]) => this.free(x, y));
-    if (!gates.length) return false;
-    const [x, y] = gates[Math.floor(Math.random() * gates.length)];
+    let x, y;
+    if (at) { const o = {}; this.rebuildOcc(); if (!this.place(o, at.x, at.y)) return false; S.occ.delete(o.y * m.W + o.x); x = o.x; y = o.y; }
+    else {
+      const gates = m.gates.filter(([gx, gy]) => this.free(gx, gy));
+      if (!gates.length) return false;
+      [x, y] = gates[Math.floor(Math.random() * gates.length)];
+    }
     const d = MONS[type], tm = tierMul(S.tier), n = Math.max(1, S.players.size);
-    const hp = Math.round(d.hp * tm.hp * (d.boss ? 1 + 0.6 * (n - 1) : 1));
-    const M = { id: S.nextMid++, type, x, y, hp, mhp: hp, dir: 's', stepT: 0.4, atkCd: 1, spCd: 3, threat: {}, target: null, slowUntil: 0, dm: tm.dmg };
+    const hp = Math.round(d.hp * tm.hp * (d.boss ? BAL.bossHp(n) : 1));
+    const M = { id: S.nextMid++, type, x, y, hp, mhp: hp, dir: 's', stepT: 0.4, atkCd: 1, spCd: (d.aoe ? d.aoe.cd * 0.6 : 3), sumCd: d.summon ? d.summon.cd * 0.5 : 0, healCd: 2, rCd: 1,
+      threat: {}, target: null, slowUntil: 0, dm: tm.dmg, summoned: !!at };
     S.monsters.push(M); S.occ.set(y * m.W + x, M);
     if (d.boss) this.log(d.name + ' has appeared!', '#ff6060');
     return true;
   },
   endRun(win) {
-    const S = this.S, sv = this.save, rs = S.runStats || { exp: 0, gold: 0 };
+    const S = this.S, sv = this.save, rs = S.runStats || { exp: 0, gold: 0 }, zone = ZONES[S.zone], pr = sv.prog[zone.id];
     if (S.phase !== 'hunt') return;
     if (win) {
-      const bonus = 150 * (S.tier + 1); sv.gold += bonus; rs.gold += bonus;
-      const pr = sv.prog.rook; pr.clears++;
+      const bonus = Math.round(zoneBase(S.zone).gold * 80 * tierMul(S.tier).gold); sv.gold += bonus; rs.gold += bonus;
+      pr.clears++;
       const newTier = S.tier + 1 > pr.maxTier; pr.maxTier = Math.max(pr.maxTier, S.tier + 1);
-      this.fx({ k: 'ban', s: 'VICTORY!', sub: 'Rookguard cleared · +' + bonus + ' gold bonus' + (newTier ? ' · Tier ' + (S.tier + 1) + ' unlocked!' : '') });
-      this.log('Rookguard cleared! Next hunting ground: ' + ZONES.rook.next + '. Harder tiers are now available.', '#ffe080');
+      const nz = ZONES[S.zone + 1]; let unlocked = '';
+      if (nz && !sv.prog[nz.id]) { sv.prog[nz.id] = newProg(); unlocked = nz.name; S.selZone = S.zone + 1; S.selTier = 0; }
+      this.fx({ k: 'ban', s: 'VICTORY!', sub: zone.name + ' cleared · +' + bonus + ' gold' + (unlocked ? ' · ' + unlocked + ' unlocked!' : newTier ? ' · Tier ' + (S.tier + 1) + ' unlocked!' : '') });
+      if (unlocked) this.log('A new hunting ground is open: ' + unlocked + '! New gear is in the shop.', '#ffe080');
     } else {
       this.fx({ k: 'ban', s: 'DEFEATED', sub: 'The party fell on wave ' + S.wave + '. You keep all exp & loot.' });
     }
     this.log('Run summary: +' + rs.exp + ' exp each, +' + rs.gold + ' gold, ' + rs.items + ' items looted.', '#ffe080');
     sv.run = null;
     S.phase = 'summary'; S.timer = 6;
+    this.hook('end', win, S.zone, S.tier, S.wave, rs, S.time - (rs.t0 || 0));
     this.markMeta(); this.doSave();
   },
   toLobby() {
@@ -1097,7 +1414,7 @@ const Host = {
     S.phase = 'lobby'; S.map = 'temple'; S.monsters = []; S.queue = []; S.counting = false;
     S.occ.clear();
     for (const P of S.players.values()) {
-      P.dead = false; P.target = null; P.ready = false; P.hp = P.st.maxHp; P.mp = P.st.maxMp; P.buffs = {}; P.inDir = [0, 0]; this.place(P);
+      P.dead = false; P.target = null; P.ready = false; P.poison = null; P.hp = P.st.maxHp; P.mp = P.st.maxMp; P.buffs = {}; P.inDir = [0, 0]; this.place(P);
     }
     this.markMeta();
   },
@@ -1105,7 +1422,21 @@ const Host = {
   // ---------------------------------------------------------- monsters
   updateMonster(M, dt) {
     const S = this.S, d = MONS[M.type];
-    M.atkCd -= dt; M.stepT -= dt; M.spCd -= dt;
+    M.atkCd -= dt; M.stepT -= dt; M.spCd -= dt; M.sumCd -= dt; M.healCd -= dt; M.rCd -= dt;
+    // --- support: shamans & witches heal the most wounded ally in range
+    if (d.heal && M.healCd <= 0) {
+      const hurt = S.monsters.filter(o => o.hp < o.mhp * 0.8 && cheb(o, M) <= d.heal.r).sort((a, b) => a.hp / a.mhp - b.hp / b.mhp)[0];
+      if (hurt) {
+        M.healCd = d.heal.cd; const a = Math.min(hurt.mhp - hurt.hp, Math.round(d.heal.amt * tierMul(S.tier).hp));
+        hurt.hp += a; this.fx({ k: 'area', x: hurt.x, y: hurt.y, r: 0, c: '#60ff60' }); this.fx({ k: 'num', x: hurt.x, y: hurt.y, v: '+' + a, c: '#60ff60' });
+      }
+    }
+    // --- summoners
+    if (d.summon && M.sumCd <= 0 && S.monsters.length < MON_CAP - d.summon.n) {
+      M.sumCd = d.summon.cd;
+      this.fx({ k: 'say', mid: M.id, s: d.boss ? 'Rise, my servants!' : '...', c: '#ff60ff' });
+      for (let i = 0; i < d.summon.n; i++) this.spawn(d.summon.type, M);
+    }
     // --- targeting: closest player first, then whoever generates the most threat
     let tgt = M.target != null ? S.players.get(M.target) : null;
     if (tgt && (tgt.dead || !tgt.char.voc)) { tgt = null; M.target = null; }
@@ -1124,33 +1455,36 @@ const Host = {
     if (!tgt) return;
     const dist = cheb(M, tgt);
 
-    // --- boss stomp
-    if (d.stomp && M.spCd <= 0) {
-      const hit = this.alivePlayers().filter(p => cheb(p, M) <= d.stomp.r);
-      if (hit.length) {
-        M.spCd = d.stomp.cd;
-        this.fx({ k: 'say', mid: M.id, s: 'GRAAAH!', c: '#ff4040' });
-        this.fx({ k: 'area', x: M.x, y: M.y, r: d.stomp.r, c: '#a07040' });
-        for (const p of hit) this.hurtPlayer(p, ri(d.stomp.dmg[0], d.stomp.dmg[1]) * M.dm, false);
+    // --- area attacks (boss stomps, dragon breath, hydra spit)
+    if (d.aoe && M.spCd <= 0) {
+      const c = d.aoe.at === 'self' ? M : tgt, reach = d.aoe.at === 'self' ? 0 : 4;
+      if (dist <= reach || d.aoe.at === 'self') {
+        const hit = this.alivePlayers().filter(p => cheb(p, c) <= d.aoe.r);
+        if (hit.length) {
+          M.spCd = d.aoe.cd;
+          if (d.boss) this.fx({ k: 'say', mid: M.id, s: 'GRAAAH!', c: '#ff4040' });
+          if (c !== M) this.fx({ k: 'proj', x1: M.x, y1: M.y, x2: c.x, y2: c.y, c: d.aoe.color, s: 8 });
+          this.fx({ k: 'area', x: c.x, y: c.y, r: d.aoe.r, c: d.aoe.color });
+          for (const p of hit) this.hurtPlayer(p, ri(d.aoe.dmg[0], d.aoe.dmg[1]) * M.dm, false, M);
+        }
       }
     }
-    // --- attacks
-    if (M.atkCd <= 0) {
-      if (dist <= 1) {
-        M.atkCd = 2; M.dir = DIRN(Math.sign(tgt.x - M.x), Math.sign(tgt.y - M.y));
-        this.hurtPlayer(tgt, ri(d.atk[0], d.atk[1]) * M.dm, true);
-      } else if (d.ranged && dist <= d.ranged.range) {
-        M.atkCd = d.ranged.cd;
-        this.fx({ k: 'proj', x1: M.x, y1: M.y, x2: tgt.x, y2: tgt.y, c: d.ranged.color, s: 3 });
-        this.hurtPlayer(tgt, ri(d.ranged.dmg[0], d.ranged.dmg[1]) * M.dm, false);
-      }
+    // --- attacks: melee when adjacent, ranged attackers shoot on their own clock
+    if (dist <= 1 && M.atkCd <= 0) {
+      M.atkCd = 2; M.dir = DIRN(Math.sign(tgt.x - M.x), Math.sign(tgt.y - M.y));
+      const dmg = this.hurtPlayer(tgt, ri(d.atk[0], d.atk[1]) * M.dm, true, M);
+      if (d.drain && dmg > 0) M.hp = Math.min(M.mhp, M.hp + Math.round(dmg * d.drain));
+      if (d.poison && Math.random() < d.poison.ch) this.poisonPlayer(tgt, d.poison, M.dm);
+    } else if (d.ranged && dist > 1 && dist <= d.ranged.r && M.rCd <= 0) {
+      M.rCd = d.ranged.cd;
+      this.fx({ k: 'proj', x1: M.x, y1: M.y, x2: tgt.x, y2: tgt.y, c: d.ranged.color, s: d.ranged.magic ? 5 : 3 });
+      this.hurtPlayer(tgt, ri(d.ranged.dmg[0], d.ranged.dmg[1]) * M.dm, false, M, d.ranged.magic);
     }
     // --- movement
     if (M.stepT <= 0) {
-      const want = d.ranged ? (dist > d.ranged.range) : dist > 1;
-      if (want) {
-        const spd = d.spd * (M.slowUntil > S.time ? 0.55 : 1), m = this.map(), W = m.W;
-        const range = d.ranged ? d.ranged.range : 1;
+      const range = d.ranged ? Math.min(3, d.ranged.r) : 1;
+      if (dist > range) {
+        const spd = d.spd * (M.slowUntil > S.time ? 0.55 : 1), m = this.map();
         const blocked = new Set(S.occ.keys());
         let step = bfsStep(m, blocked, M.x, M.y, (x, y) => Math.max(Math.abs(x - tgt.x), Math.abs(y - tgt.y)) <= range);
         if (!step) { // path blocked by creatures: greedy fallback
@@ -1167,11 +1501,13 @@ const Host = {
   },
   hitMon(M, raw, P, o = {}) {
     const d = MONS[M.type];
-    let dmg = Math.round(raw - (o.phys ? ri(0, d.arm) : 0));
+    if (M.hp <= 0) return;
+    let dmg = Math.round(raw - (o.phys ? ri(0, d.arm) : ri(0, d.arm) * 0.3));
     if (dmg <= 0) { this.fx({ k: 'puff', x: M.x, y: M.y }); M.threat[P.id] = (M.threat[P.id] || 0) + 1; return; }
     dmg = Math.min(dmg, M.hp);
     M.hp -= dmg;
     M.threat[P.id] = (M.threat[P.id] || 0) + dmg + 1;
+    if (this.S.runStats) this.S.runStats.dmg = (this.S.runStats.dmg || 0) + dmg;
     this.fx({ k: 'num', x: M.x, y: M.y, v: dmg, c: o.c || '#ff3030' }); // red numbers also draw blood on the client
     if (M.hp <= 0) this.killMon(M, P);
   },
@@ -1181,57 +1517,75 @@ const Host = {
     const W = this.map().W; if (S.occ.get(M.y * W + M.x) === M) S.occ.delete(M.y * W + M.x);
     for (const P of S.players.values()) if (P.target === M.id) P.target = null;
     this.fx({ k: 'die', x: M.x, y: M.y, ty: M.type });
-    const exp = Math.round(d.exp * tm.exp);
+    const exp = Math.round(d.exp * tm.exp * (M.summoned ? 0.3 : 1) * BAL.partyExp(Math.max(1, S.players.size)));
     for (const P of S.players.values()) { if (!P.char.voc) continue; P.char.exp += exp; P.char.totalExp += exp; }
     if (killer) killer.char.kills++;
     this.fx({ k: 'num', x: M.x, y: M.y, v: '+' + exp + ' exp', c: '#ffffff', up: 1 });
-    if (S.runStats) S.runStats.exp += exp;
+    if (S.runStats) { S.runStats.exp += exp; S.runStats.kills++; }
+    if (M.summoned) return this.markMeta();
     // loot (auto-collected into the shared bag)
-    const parts = [];
+    const parts = [], add = (id, n = 1) => { this.bagAdd(id, n); parts.push((n > 1 ? n + ' ' : '') + ITEMS[id].name); if (S.runStats) S.runStats.items += n; };
     const gold = Math.round(ri(d.gold[0], d.gold[1]) * tm.gold);
     if (gold > 0) { sv.gold += gold; parts.push(gold + ' gold'); if (S.runStats) S.runStats.gold += gold; }
     let gotRare = false;
-    for (const [id, ch] of d.loot) {
-      if (Math.random() < ch * (1 + 0.15 * S.tier)) { this.bagAdd(id); parts.push(ITEMS[id].name); if (S.runStats) S.runStats.items++; if (ITEMS[id].rare) gotRare = true; }
+    if (d.junkId && Math.random() < 0.45) add(d.junkId);
+    if (Math.random() < 0.035) add(Math.random() < 0.5 ? 'health_potion' : 'mana_potion');
+    const gearRolls = d.boss ? 2 : (Math.random() < 0.022 * d.relHp * tm.loot ? 1 : 0);
+    const fams = Object.keys(GEAR);
+    for (let i = 0; i < gearRolls; i++) {
+      const t = Math.min(GEAR_TIERS - 1, S.zone + (Math.random() < (d.boss ? 0.5 : 0.12) + 0.03 * S.tier ? 1 : 0));
+      const id = fams[Math.floor(Math.random() * fams.length)] + t; add(id); if (t > S.zone) gotRare = true;
     }
-    if (d.boss && !d.loot.some(([id]) => parts.includes(ITEMS[id].name))) {
-      const [id] = d.loot[Math.floor(Math.random() * d.loot.length)]; this.bagAdd(id); parts.push(ITEMS[id].name); gotRare = true;
-    }
+    if (d.boss && d.unique && Math.random() < 0.35 + 0.1 * S.tier) { add(d.unique); gotRare = true; }
+    if (d.boss) { add('health_potion', 3); add('mana_potion', 3); }
     this.log('Loot of ' + (d.boss ? d.name : 'a ' + d.name.toLowerCase()) + ': ' + (parts.length ? parts.join(', ') : 'nothing') + '.', gotRare ? '#ffb040' : '#9ad0ff');
     this.markMeta();
   },
 
   // ---------------------------------------------------------- damage & healing on players
-  hurtPlayer(P, raw, melee) {
-    if (P.dead) return;
-    const C = P.char, st = P.st;
+  hurtPlayer(P, raw, melee, src, magic) {
+    if (P.dead) return 0;
+    const C = P.char, st = P.st, pierce = src && MONS[src.type].pierce;
     let d = raw;
     if (melee && st.def) d -= ri(0, Math.floor(st.def * (C.skills.shield + 5) / 30));
-    d -= ri(Math.floor(st.arm / 2), st.arm);
+    if (!pierce) d -= magic ? ri(0, Math.floor(st.arm / 2)) : ri(Math.floor(st.arm / 2), st.arm);
     if (P.buffs.guard > this.S.time) d *= 0.6;
     d = Math.round(d);
-    if (d <= 0) { this.fx({ k: 'puff', x: P.x, y: P.y }); return; }
+    if (src) { // monsters remember who they are fighting
+      if (src.target == null) src.target = P.id;
+    }
+    if (d <= 0) { this.fx({ k: 'puff', x: P.x, y: P.y }); return 0; }
     if (P.buffs.ward > this.S.time && P.mp > 0) {
       const a = Math.min(Math.floor(P.mp), d); P.mp -= a; d -= a;
       this.fx({ k: 'num', x: P.x, y: P.y, v: a, c: '#4060ff' });
-      if (d <= 0) return;
+      if (d <= 0) return a;
     }
     P.hp -= d;
+    if (this.S.runStats) this.S.runStats.taken = (this.S.runStats.taken || 0) + d;
     this.fx({ k: 'num', x: P.x, y: P.y, v: d, c: '#ff3030' });
     if (P.hp <= 0) this.killPlayer(P);
+    return d;
+  },
+  poisonPlayer(P, po, mul) {
+    if (P.dead || P.st.pimm) return;
+    const dmg = Math.max(1, Math.round(po.dmg * mul));
+    if (!P.poison || P.poison.dmg <= dmg) P.poison = { dmg, until: this.S.time + po.t };
+    else P.poison.until = Math.max(P.poison.until, this.S.time + po.t);
   },
   killPlayer(P) {
     const S = this.S;
-    P.hp = 0; P.dead = true; P.target = null; P.char.deaths++;
+    P.hp = 0; P.dead = true; P.target = null; P.char.deaths++; P.poison = null;
     const W = this.map().W; if (S.occ.get(P.y * W + P.x) === P) S.occ.delete(P.y * W + P.x);
     for (const M of S.monsters) { delete M.threat[P.id]; if (M.target === P.id) M.target = null; }
     this.fx({ k: 'pdie', x: P.x, y: P.y });
-    this.log(P.name + ' has fallen! They will return when the wave is cleared.', '#ff6060');
+    if (S.runStats) S.runStats.deaths = (S.runStats.deaths || 0) + 1;
+    this.log(P.name + ' has fallen! They return when the next wave starts.', '#ff6060');
   },
-  healPlayer(P, amt) {
+  healPlayer(P, amt, cure) {
     if (P.dead) return;
     const h = Math.min(Math.round(amt), Math.round(P.st.maxHp - P.hp));
     P.hp = Math.min(P.st.maxHp, P.hp + amt);
+    if (cure) P.poison = null;
     this.fx({ k: 'num', x: P.x, y: P.y, v: '+' + Math.max(0, h), c: '#60ff60' });
   },
 
@@ -1255,11 +1609,11 @@ const Host = {
     this.fx({ k: 'say', id: P.id, s: sp.words, c: '#ffa040' });
     const cellsAround = (cx, cy, r) => S.monsters.filter(m => Math.max(Math.abs(m.x - cx), Math.abs(m.y - cy)) <= r);
     switch (sp.kind) {
-      case 'heal': this.healPlayer(P, roll()); this.fx({ k: 'area', x: P.x, y: P.y, r: 0, c: sp.color }); break;
+      case 'heal': this.healPlayer(P, roll(), true); this.fx({ k: 'area', x: P.x, y: P.y, r: 0, c: sp.color }); break;
       case 'healAlly': {
         let best = P, br = P.hp / P.st.maxHp;
         for (const q of this.alivePlayers()) { const r = q.hp / q.st.maxHp; if (cheb(q, P) <= sp.range && r < br) { br = r; best = q; } }
-        this.healPlayer(best, roll()); this.fx({ k: 'area', x: best.x, y: best.y, r: 0, c: sp.color });
+        this.healPlayer(best, roll(), id === 'soothe'); this.fx({ k: 'area', x: best.x, y: best.y, r: 0, c: sp.color });
         if (best !== P) this.fx({ k: 'proj', x1: P.x, y1: P.y, x2: best.x, y2: best.y, c: sp.color, s: 5 });
         break;
       }
@@ -1273,7 +1627,7 @@ const Host = {
         this.hitMon(M, roll(), P, { phys: sp.phys, c: sp.phys ? '#ff3030' : sp.color });
         break;
       case 'chain': {
-        const jumps = sp.jumps + (lv >= 3 ? 1 : 0) + (lv >= 5 ? 1 : 0);
+        const jumps = sp.jumps + (lv >= 3 ? 1 : 0) + (lv >= 6 ? 1 : 0);
         const hit = [M]; let last = M;
         for (let j = 0; j < jumps; j++) {
           const nx = S.monsters.filter(m => !hit.includes(m) && cheb(m, last) <= 3).sort((a, b) => cheb(a, last) - cheb(b, last))[0];
@@ -1312,8 +1666,9 @@ const Host = {
     if (!it || !it.use || P.dead || P.potCd > 0 || !P.char.voc) return;
     if (!this.bagTake(id)) return this.tell(P, 'The party has no ' + it.name + 's left.', '#ff9090');
     P.potCd = 1;
-    if (it.use === 'hp') this.healPlayer(P, ri(60, 90) + P.char.level * 3);
-    else { const a = ri(50, 80) + P.char.level * 2; P.mp = Math.min(P.st.maxMp, P.mp + a); this.fx({ k: 'num', x: P.x, y: P.y, v: '+' + a, c: '#6080ff' }); }
+    const L = P.char.level;
+    if (it.use === 'hp') this.healPlayer(P, 60 + 5 * L + ri(0, 20));
+    else { const a = 50 + 4 * L + ri(0, 20); P.mp = Math.min(P.st.maxMp, P.mp + a); this.fx({ k: 'num', x: P.x, y: P.y, v: '+' + a, c: '#6080ff' }); }
     this.fx({ k: 'area', x: P.x, y: P.y, r: 0, c: it.use === 'hp' ? '#ff6060' : '#6080ff' });
     this.markMeta();
   },
@@ -1349,6 +1704,7 @@ const Host = {
           this.refresh(P); P.hp = P.st.maxHp; P.mp = P.st.maxMp;
           if (m.s === 'level') { this.log(P.name + ' advanced to level ' + C.level + '!', '#ffffff'); this.fx({ k: 'say', id: P.id, s: 'Level ' + C.level + '!', c: '#ffffff' }); }
           else this.tell(P, 'You advanced to ' + SKILL_NAMES[m.s] + ' ' + C.skills[m.s] + '.', '#ffffff');
+          this.hook('upgrade', P, m.s, did);
           this.markMeta();
         }
         break;
@@ -1359,6 +1715,7 @@ const Host = {
         if (C.level < sp.lvl) return this.tell(P, 'You need level ' + sp.lvl + ' to learn ' + sp.name + '.', '#ff9090');
         if (sv.gold < sp.price) return this.tell(P, 'The party needs ' + sp.price + ' gold.', '#ff9090');
         sv.gold -= sp.price; C.spells[m.s] = 1;
+        this.hook('upgrade', P, 'learn', 1);
         this.log(P.name + ' learned ' + sp.name + '!', '#ffe080'); this.markMeta();
         break;
       }
@@ -1368,6 +1725,7 @@ const Host = {
         const cost = spellUpCost(m.s, lv);
         if (sv.gold < cost) return this.tell(P, 'The party needs ' + cost + ' gold.', '#ff9090');
         sv.gold -= cost; C.spells[m.s] = lv + 1;
+        this.hook('upgrade', P, 'upspell', 1);
         this.log(P.name + "'s " + SPELLS[m.s].name + ' is now level ' + (lv + 1) + '.', '#ffe080'); this.markMeta();
         break;
       }
@@ -1384,7 +1742,7 @@ const Host = {
       case 'unequip': if (C.equip[m.s]) { this.bagAdd(C.equip[m.s]); delete C.equip[m.s]; this.refresh(P); this.markMeta(); } break;
       case 'buy': {
         const it = ITEMS[m.i]; const n = clamp(m.n | 0, 1, 100);
-        if (!lobby || !it || !it.price || !SHOP_LIST.includes(m.i)) return;
+        if (!lobby || !it || !it.price || !shopList(sv).includes(m.i)) return;
         if (sv.gold < it.price * n) return this.tell(P, 'Not enough gold.', '#ff9090');
         sv.gold -= it.price * n; this.bagAdd(m.i, n); this.markMeta();
         break;
@@ -1407,7 +1765,13 @@ const Host = {
         this.fx({ k: 'chat', id: P.id, n: P.name, s });
         break;
       }
-      case 'tier': if (pid === 'host' && lobby) { S.selTier = clamp(m.v | 0, 0, sv.prog.rook.maxTier); this.markMeta(); } break;
+      case 'zone':
+        if (pid === 'host' && lobby) {
+          S.selZone = clamp(m.z | 0, 0, unlockedZones(sv) - 1);
+          S.selTier = clamp(m.v | 0, 0, sv.prog[ZONES[S.selZone].id].maxTier); this.markMeta();
+        }
+        break;
+      case 'tier': if (pid === 'host' && lobby) { S.selTier = clamp(m.v | 0, 0, sv.prog[ZONES[S.selZone].id].maxTier); this.markMeta(); } break;
       case 'retreat': if (pid === 'host' && S.phase === 'hunt') { this.log('The host called a retreat.', '#ffb040'); this.endRun(false); } break;
       case 'abandon': if (pid === 'host' && lobby) { sv.run = null; this.markMeta(); } break;
     }
@@ -1427,8 +1791,8 @@ const Host = {
     if (full) { pv.p.clear(); pv.m.clear(); pv.me.clear(); pv.h = ''; pv.key = S.time; pv.map = S.map; this.forceFull = false; }
     const out = { t: 's' };
     if (full) out.f = 1;
-    const h = { ph: S.phase, mp: S.map, w: S.wave, wt: ZONES.rook.waves.length, ws: S.waveState, tm: Math.ceil(S.timer), left: S.queue.length + S.monsters.length,
-      tier: S.tier, st: S.counting ? Math.ceil(S.startT) : 0 };
+    const h = { ph: S.phase, mp: S.map, z: S.zone, w: S.wave, wt: WAVE_TPL.length, ws: S.waveState, tm: Math.max(0, Math.ceil(S.timer)), tmx: S.waveMax,
+      left: S.queue.length + S.monsters.length, tier: S.tier, st: S.counting ? Math.ceil(S.startT) : 0 };
     const hk = JSON.stringify(h); if (hk !== pv.h) { pv.h = hk; out.h = h; }
     const diff = (store, rows, key) => {
       const changed = [], seen = new Set();
@@ -1438,7 +1802,7 @@ const Host = {
       if (gone.length) out['g' + key] = gone;
     };
     diff(pv.p, [...S.players.values()].map(P => {
-      const bf = (P.buffs.haste > S.time ? 'h' : '') + (P.buffs.guard > S.time ? 'g' : '') + (P.buffs.ward > S.time ? 'w' : '');
+      const bf = (P.buffs.haste > S.time ? 'h' : '') + (P.buffs.guard > S.time ? 'g' : '') + (P.buffs.ward > S.time ? 'w' : '') + (P.poison ? 'p' : '');
       return [P.id, P.name, P.char.voc, P.char.level, P.x, P.y, Math.ceil(P.hp), P.st.maxHp, Math.floor(P.mp), P.st.maxMp, P.dir, P.target,
         P.dead ? 1 : 0, r1(this.speedOf(P)), P.ready ? 1 : 0, P.char.equip.weapon || '', P.char.equip.shield || '', bf];
     }), 'p');
@@ -1457,7 +1821,7 @@ const Host = {
   metaMsg() {
     const sv = this.save, chars = {};
     for (const P of this.S.players.values()) chars[P.name] = P.char; // only characters currently in the room
-    return { t: 'm', chars, bag: sv.bag, gold: sv.gold, prog: sv.prog, run: sv.run, sel: this.S.selTier, code: Net.code, online: Net.online, saved: this.lastSaveAt };
+    return { t: 'm', chars, bag: sv.bag, gold: sv.gold, prog: sv.prog, run: sv.run, sel: this.S.selTier, selZ: this.S.selZone, code: Net.code, online: Net.online, saved: this.lastSaveAt };
   },
 };
 
@@ -1657,6 +2021,22 @@ const R = {
     for (let yy = 0; yy < m.H; yy++) for (let xx = 0; xx < m.W; xx++) {
       const i = yy * m.W + xx, set = TILES[m.floor[i]];
       x.drawImage(set[m.fv[i] % set.length], xx * T, yy * T);
+      if (m.theme === 'cave' && isPool(m.floor[i])) { x.fillStyle = 'rgba(255,200,60,' + (0.12 + 0.1 * Math.sin(V.time * 3 + xx + yy * 2)) + ')'; x.fillRect(xx * T, yy * T, T, T); }
+    }
+    // ---- field edge: darken the ring just inside the walls, and mark the gates monsters come through
+    if (m.gates.length) {
+      x.fillStyle = 'rgba(0,0,0,0.28)';
+      x.fillRect(T, T, (m.W - 2) * T, 6); x.fillRect(T, T, 6, (m.H - 2) * T);
+      x.fillStyle = 'rgba(0,0,0,0.14)';
+      x.fillRect(T, (m.H - 1) * T - 4, (m.W - 2) * T, 4); x.fillRect((m.W - 1) * T - 4, T, 4, (m.H - 2) * T);
+      const pulse = 0.35 + 0.25 * Math.sin(V.time * 4);
+      for (const [gx, gy] of m.gates) {
+        x.fillStyle = 'rgba(200,30,20,' + pulse + ')'; x.fillRect(gx * T + 2, gy * T + 2, T - 4, T - 4);
+        x.fillStyle = 'rgba(255,220,120,0.7)';
+        const ix = gx === 0 ? 1 : gx === m.W - 1 ? -1 : 0, iy = gy === 0 ? 1 : gy === m.H - 1 ? -1 : 0, mx = gx * T + 16, my = gy * T + 16;
+        x.beginPath(); x.moveTo(mx + ix * 8, my + iy * 8);
+        x.lineTo(mx - ix * 4 + iy * 7, my - iy * 4 + ix * 7); x.lineTo(mx - ix * 4 - iy * 7, my - iy * 4 - ix * 7); x.fill();
+      }
     }
     // ---- ground effects (blood, corpses)
     for (const f of V.fx) {
@@ -1684,15 +2064,10 @@ const R = {
     for (let yy = 0; yy < m.H; yy++) {
       for (let xx = 0; xx < m.W; xx++) {
         const o = m.obj[yy * m.W + xx]; if (!o) continue;
-        const px = xx * T, py = yy * T;
-        if (o === 'wall') x.drawImage(TILES.wall, px - 8, py - 8);
-        else if (o === 'tree') x.drawImage(TILES.tree, px - 30, py - 34);
-        else if (o === 'rock') x.drawImage(TILES.rock, px - 6, py - 8);
-        else if (o === 'bush') x.drawImage(TILES.bush, px - 6, py - 8);
-        else if (o === 'pillar') x.drawImage(TILES.pillar, px - 6, py - 40);
-        else if (o === 'altar') x.drawImage(TILES.altar, px - 6, py - 8);
+        const t = o === 'wall' ? TILES['wall_' + m.theme] : TILES[o];
+        if (t) x.drawImage(t.img, xx * T + t.ox, yy * T + t.oy);
       }
-      if (V.map === 'temple') for (const [tx, ty] of m.torches) if (ty === yy) this.torch(tx * T + 8, ty * T - 2);
+      for (const [tx, ty] of m.torches) if (ty === yy) this.torch(tx * T + 8, ty * T - 2);
       rows[yy].sort((a, b) => a[1].rx - b[1].rx);
       for (const [k, c] of rows[yy]) k === 'p' ? this.drawPlayer(c) : this.drawMon(c);
     }
@@ -1720,7 +2095,7 @@ const R = {
     }
     // ---- names, bars, floating text
     x.textAlign = 'center'; x.textBaseline = 'alphabetic';
-    for (const c of V.ms.values()) this.nameBar(c.rx * T + 8, c.ry * T - 8 - (MSPR[c.ty] && MSPR[c.ty].sc === 3 ? 16 : 0), MONS[c.ty].name, c.hp / c.mhp, false);
+    for (const c of V.ms.values()) this.nameBar(c.rx * T + 8, c.ry * T - 8 - this.big(c), MONS[c.ty].name, c.hp / c.mhp, false);
     for (const c of V.ps.values()) if (!c.dd && c.v) this.nameBar(c.rx * T + 8, c.ry * T - 8, c.n, c.hp / c.mhp, c.id === V.myId, c.mp / Math.max(1, c.mmp));
     for (const f of V.fx) if (f.k === 'num') {
       const p = f.t / f.life;
@@ -1730,7 +2105,7 @@ const R = {
     }
     for (const s of V.says) {
       const c = s.mid != null ? V.ms.get(s.mid) : V.ps.get(s.id); if (!c) continue;
-      this.text(s.s, c.rx * T + 8, c.ry * T - 26 - (s.mid != null && MSPR[c.ty] && MSPR[c.ty].sc === 3 ? 16 : 0), s.c, 10);
+      this.text(s.s, c.rx * T + 8, c.ry * T - 26 - (s.mid != null ? this.big(c) : 0), s.c, 10);
     }
   },
   torch(px, py) {
@@ -1751,16 +2126,18 @@ const R = {
     x.restore();
     const bf = c.bf || '';
     if (bf.includes('h')) { x.fillStyle = 'rgba(255,255,255,0.5)'; x.fillRect(c.rx * T - 12, c.ry * T + 10 + bob, 4, 2); x.fillRect(c.rx * T - 14, c.ry * T + 16, 5, 2); }
+    if (bf.includes('p')) { x.fillStyle = 'rgba(120,255,60,0.85)'; const k = Math.floor(V.time * 3) % 3; x.fillRect(c.rx * T - 4 + k * 6, c.ry * T - 2 - k * 3, 3, 3); x.fillRect(c.rx * T + 14 - k * 4, c.ry * T + 4 - k * 2, 2, 2); }
     if (bf.includes('g') || bf.includes('w')) { x.strokeStyle = bf.includes('g') ? 'rgba(200,210,230,0.8)' : 'rgba(80,120,255,0.8)'; x.lineWidth = 1.5; x.beginPath(); x.arc(c.rx * T + 8, c.ry * T + 8, 17, 0, 7); x.stroke(); }
   },
   drawMon(c) {
     const s = MSPR[c.ty]; if (!s) return;
     const x = this.ctx, bob = c.moving ? (Math.floor(V.time * 7) % 2) : 0;
-    const big = s.sc === 3 ? 16 : 0;
+    const big = s.ext;
     const px = c.rx * T - 9 - big, py = c.ry * T - 9 - big - bob;
     if (c.d === 'w') { x.save(); x.translate(px + s.img.width, py); x.scale(-1, 1); x.drawImage(s.img, 0, 0); x.restore(); }
     else x.drawImage(s.img, px, py);
   },
+  big(c) { const s = MSPR[c.ty]; return s ? s.ext : 0; },
   hpCol(r) { return r > 0.75 ? '#00c000' : r > 0.5 ? '#60c000' : r > 0.25 ? '#c0c000' : r > 0.1 ? '#c03000' : '#c00000'; },
   nameBar(cx, top, name, r, mine, mr) {
     const x = this.ctx, col = this.hpCol(r);
@@ -1777,7 +2154,7 @@ const R = {
   },
   pick(cx, cy) { // monster under the mouse (sprites are drawn up-left by 8px)
     const [wx, wy] = this.toWorld(cx, cy); let best = null, bd = 22;
-    for (const c of V.ms.values()) { const big = MSPR[c.ty] && MSPR[c.ty].sc === 3 ? 16 : 0; const d = Math.hypot(wx - (c.rx * T + 8 - big / 2), wy - (c.ry * T + 8 - big / 2)); if (d < bd + big) { bd = d; best = c; } }
+    for (const c of V.ms.values()) { const big = this.big(c); const d = Math.hypot(wx - (c.rx * T + 8 - big / 2), wy - (c.ry * T + 8 - big / 2)); if (d < bd + big) { bd = d; best = c; } }
     return best;
   },
 };
@@ -1807,6 +2184,7 @@ const UI = {
       const msg = { t: a, n };
       if (a === 'spend' || a === 'learn' || a === 'upspell' || a === 'unequip') msg.s = v;
       else if (a === 'tier') msg.v = +v;
+      else if (a === 'zone') { msg.z = +v; msg.v = +(el.dataset.t || 0); }
       else msg.i = v;
       Net.send(msg);
     });
@@ -1920,8 +2298,12 @@ const UI = {
       const ps = [...V.ps.values()], rd = ps.filter(p => p.r).length;
       h = '<b>The Temple</b> · train, shop and get ready · ' + rd + '/' + ps.length + ' ready' + (s.st ? ' · <span class="glow">Hunt starts in ' + s.st + '…</span>' : '');
     } else if (s.ph === 'hunt') {
-      h = '<b>Rookguard</b>' + (s.tier ? ' · Tier ' + s.tier : '') + ' · Wave ' + Math.max(1, s.w) + '/' + s.wt + ' · ' +
-        (s.ws === 'break' ? '<span class="glow">Next wave in ' + s.tm + 's</span>' : 'Monsters left: ' + s.left);
+      const z = ZONES[s.z || 0], last = s.w >= s.wt && s.ws === 'fight', r = clamp(s.tm / Math.max(1, s.tmx), 0, 1);
+      const urgent = s.ws === 'fight' && !last && s.tm <= 10;
+      h = '<b>' + z.name + '</b>' + (s.tier ? ' · Tier ' + s.tier : '') + ' · Wave ' + Math.max(1, s.w) + '/' + s.wt + ' · ' +
+        (s.ws === 'break' ? '<span class="glow">Wave ' + (s.w + 1) + ' in ' + s.tm + 's</span>' :
+          'Monsters left: ' + s.left + ' · ' + (last ? '<span class="glow">Final wave — defeat them all!</span>' :
+            '<span class="wtime' + (urgent ? ' urgent' : '') + '">Next wave in ' + s.tm + 's <i><u style="width:' + (r * 100) + '%"></u></i></span>'));
     } else h = '<b>Returning to the temple…</b>';
     $('topbar').innerHTML = h;
   },
@@ -2004,7 +2386,7 @@ const UI = {
   pSpells(C, lobby) {
     const gold = V.meta.gold;
     const ids = Object.keys(SPELLS).filter(id => spellAllowed(id, C.voc)).sort((a, b) => SPELLS[a].lvl - SPELLS[b].lvl);
-    return '<p class="hint">Spells are bought and upgraded with <b>party gold</b>. Each spell level: +15% power, −6% cooldown. Hotkeys 1-9 follow the order below.</p>' +
+    return '<p class="hint">Spells are bought and upgraded with <b>party gold</b>. Each spell level: +15% power, −5% cooldown. Hotkeys 1-9 follow the order below.</p>' +
       ids.map(id => {
         const s = SPELLS[id], lv = C.spells[id] || 0, rng2 = spellRange(id, C, Math.max(1, lv));
         let btn;
@@ -2033,7 +2415,7 @@ const UI = {
   pShop(lobby) {
     const bag = V.meta.bag, gold = V.meta.gold;
     let h = '<div class="cols"><div><h3>Buy <small>· party gold: ' + gold.toLocaleString() + '</small></h3><div class="shop">' +
-      SHOP_LIST.map(id => { const it = ITEMS[id]; return '<div class="srow">' + this.itemCell(id, 1, '') + '<span>' + it.name + '<br><small>' + itemDesc(it) + '</small></span><b>' + it.price + 'g</b>' +
+      shopList(V.meta).map(id => { const it = ITEMS[id]; return '<div class="srow">' + this.itemCell(id, 1, '') + '<span>' + it.name + '<br><small>' + itemDesc(it) + '</small></span><b>' + it.price + 'g</b>' +
         '<button ' + (!lobby || gold < it.price ? 'disabled' : '') + ' data-a="buy" data-v="' + id + '">Buy</button>' +
         (it.use ? '<button ' + (!lobby || gold < it.price * 10 ? 'disabled' : '') + ' data-a="buy" data-v="' + id + '" data-n="10">×10</button>' : '') + '</div>'; }).join('') + '</div></div>';
     const ids = Object.keys(bag).sort((a, b) => ITEMS[b].value * bag[b] - ITEMS[a].value * bag[a]);
@@ -2044,16 +2426,25 @@ const UI = {
     return h;
   },
   pHunt() {
-    const pr = V.meta.prog.rook, z = ZONES.rook, run = V.meta.run, sel = V.meta.sel || 0, host = Net.isHost;
-    let h = '<div class="zone"><h3>' + z.name + '</h3><p>' + z.desc + '</p>' +
-      '<div class="kv"><span>Best wave reached</span><b>' + pr.best + ' / ' + z.waves.length + '</b></div><div class="kv"><span>Times cleared</span><b>' + pr.clears + '</b></div>' +
-      '<h4>Difficulty tier</h4><div class="tiers">';
-    for (let t = 0; t <= pr.maxTier; t++) { const m = tierMul(t); h += '<button class="' + (t === sel ? 'on' : '') + '" ' + (host ? 'data-a="tier" data-v="' + t + '"' : 'disabled') + ' title="Monster HP ×' + m.hp.toFixed(1) + ', damage ×' + m.dmg.toFixed(2) + ', exp & gold ×' + m.exp.toFixed(1) + '">Tier ' + t + '</button>'; }
-    h += '</div><p class="hint">' + (host ? 'You are the host: pick the tier, then everyone presses Ready.' : 'The host picks the tier.') + ' Clearing a tier unlocks the next one (stronger monsters, more exp, gold and loot).</p>';
-    if (run) h += '<div class="note">Run in progress: Tier ' + run.tier + ', ' + run.wave + ' waves cleared — the next hunt on Tier ' + run.tier + ' resumes from wave ' + (run.wave + 1) + '.' + (host ? ' <button data-a="abandon">Abandon run</button>' : '') + '</div>';
-    h += '<h4>Waves</h4><ol class="waves">' + z.waves.map(w => '<li>' + w.map(([t, n]) => (MONS[t].boss ? '<b class="boss">' + MONS[t].name + '</b>' : n + '× ' + MONS[t].name)).join(', ') + '</li>').join('') + '</ol>' +
-      '<p class="hint">Monster counts grow with party size. Monsters attack the closest player first, then whoever deals the most damage to them (knights can taunt with Challenge).</p></div>';
-    h += '<div class="zone locked"><h3>' + z.next + '</h3><p>' + (pr.clears ? 'You conquered Rookguard! This hunting ground is still being built.' : 'Clear Rookguard to set sail.') + '</p></div>';
+    const M = V.meta, run = M.run, selZ = M.selZ || 0, sel = M.sel || 0, host = Net.isHost, n = Math.max(1, V.ps.size);
+    let h = '<p class="hint">' + (host ? 'You are the host: pick a hunting ground and tier, then everyone presses Ready.' : 'The host picks the hunting ground.') +
+      ' Each wave has a <b>timer</b> — if it runs out, the next wave arrives on top of the survivors. Clear waves early for bonus gold.' +
+      ' Waves are sized for 4 players; with ' + n + ' player' + (n > 1 ? 's' : '') + ' you face ' + Math.round(BAL.partyCount(n) * 100) + '% of the monsters.</p>';
+    ZONES.forEach((z, zi) => {
+      const pr = M.prog[z.id];
+      if (!pr) { h += '<div class="zone locked"><h3>' + z.name + ' <small>· levels ' + z.lvl + '</small></h3><p>Locked — clear ' + ZONES[zi - 1].name + ' to open it.</p></div>'; return; }
+      const on = zi === selZ;
+      h += '<div class="zone' + (on ? ' sel' : '') + '"><h3>' + z.name + ' <small>· levels ' + z.lvl + ' · best wave ' + pr.best + '/' + WAVE_TPL.length + ' · cleared ' + pr.clears + '×</small></h3><p>' + z.desc + '</p><div class="tiers">';
+      for (let t = 0; t <= pr.maxTier; t++) {
+        const m = tierMul(t);
+        h += '<button class="' + (on && t === sel ? 'on' : '') + '" ' + (host ? 'data-a="zone" data-v="' + zi + '" data-t="' + t + '"' : 'disabled') + ' title="Monster HP ×' + m.hp.toFixed(1) + ', damage ×' + m.dmg.toFixed(2) + ', exp & gold ×' + m.exp.toFixed(1) + '">Tier ' + t + '</button>';
+      }
+      h += '</div>';
+      if (on) h += '<ol class="waves">' + zoneWaves(zi).map((w, wi) => '<li>' + w.map(([t, c]) => (MONS[t].boss ? '<b class="boss">' + MONS[t].name + '</b>' : Math.max(1, Math.round(c * BAL.partyCount(n))) + '× ' + MONS[t].name)).join(', ') + ' <small class="dim">· ' + WAVE_TIME[wi] + 's</small></li>').join('') + '</ol>';
+      h += '</div>';
+    });
+    if (run) h += '<div class="note">Run in progress: ' + ZONES[ZONE_IDX[run.zone]].name + ' tier ' + run.tier + ', ' + run.wave + ' waves cleared — the next hunt there resumes from wave ' + (run.wave + 1) + '.' + (host ? ' <button data-a="abandon">Abandon run</button>' : '') + '</div>';
+    h += '<p class="hint">Clearing tier 0 of a hunting ground unlocks the next one and its gear in the shop. Clearing any tier unlocks the next tier (stronger monsters, more exp, gold and loot). Monsters attack the closest player first, then whoever hurts them most (knights can taunt with Challenge).</p>';
     return h;
   },
   buildClassSel() {
@@ -2092,7 +2483,7 @@ const Main = {
     const s = this.loadSave();
     $('bContinue').hidden = !s;
     $('tSaveInfo').innerHTML = s ? 'Saved game: ' + Object.values(s.chars).map(c => esc(c.name) + (c.voc ? ' (' + VOCS[c.voc].name + ' ' + c.level + ')' : '')).join(', ') +
-      ' · ' + s.gold + ' gold · best wave ' + s.prog.rook.best + '<br><small>last saved ' + new Date(s.updated).toLocaleString() + '</small>' : '';
+      ' · ' + s.gold + ' gold · ' + ZONES.filter(z => s.prog[z.id]).length + '/' + ZONES.length + ' hunting grounds open<br><small>last saved ' + new Date(s.updated).toLocaleString() + '</small>' : '';
   },
   name() {
     const n = $('tName').value.replace(/[^\w \-']/g, '').trim().slice(0, 16);
