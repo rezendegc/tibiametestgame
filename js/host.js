@@ -45,6 +45,7 @@ const itemPrice = (id, sv) => ITEMS[id].rune ? runePrice(id, sv) : ITEMS[id].pri
 const WALL_OCC = { wall: true };
 const DIRN = (dx, dy) => dx > 0 ? 'e' : dx < 0 ? 'w' : dy < 0 ? 'n' : 's';
 const MON_CAP = 70;
+const SUMMARY_T = 2.5; // seconds on the victory/defeat screen before everyone is back in the temple
 // per-player combat stats for the wave/hunt report: damage dealt, damage taken, healing on self, healing on others
 const newStats = () => ({ d: 0, t: 0, hs: 0, ho: 0 });
 const DIR8 = (dx, dy) => [Math.sign(dx), Math.sign(dy)];
@@ -344,7 +345,7 @@ const Host = {
     this.report('Hunt total', 'rs');
     this.log('Run summary: +' + rs.exp + ' exp each, +' + rs.gold + ' gold, ' + rs.items + ' items looted.', '#ffe080');
     sv.run = null;
-    S.phase = 'summary'; S.timer = 6;
+    S.phase = 'summary'; S.timer = SUMMARY_T;
     this.hook('end', win, S.zone, S.tier, S.wave, rs, S.time - (rs.t0 || 0));
     this.markMeta(); this.doSave();
   },
@@ -437,7 +438,7 @@ const Host = {
     } else this.fx({ k: 'ban', s: 'QUEST FAILED', sub: 'Train up and try again. You keep the exp.' });
     this.report('Quest total', 'rs');
     this.log('Quest summary: +' + rs.exp + ' exp each, +' + rs.gold + ' gold.', '#ffe080');
-    S.phase = 'summary'; S.timer = 6;
+    S.phase = 'summary'; S.timer = SUMMARY_T;
     this.hook('quest', S.quest, win, S.time - rs.t0);
     this.markMeta(); this.doSave();
   },
@@ -658,7 +659,7 @@ const Host = {
         const blocked = new Set(S.occ.keys());
         const goal = p => (x, y) => Math.max(Math.abs(x - p.x), Math.abs(y - p.y)) <= range;
         let step = bfsStep(m, blocked, M.x, M.y, goal(tgt));
-        if (!step) { // no way through to this target: go for the nearest player it CAN reach instead of standing still
+        if (!step && !(d.ranged && dist <= d.ranged.r)) { // no way through to this target (and it can't shoot it): go for the nearest player it CAN reach
           const others = this.alivePlayers().filter(p => p !== tgt).sort((a, b) => cheb(a, M) - cheb(b, M));
           for (const p of others) {
             const st = bfsStep(m, blocked, M.x, M.y, goal(p));
