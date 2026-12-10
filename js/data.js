@@ -40,7 +40,9 @@ const BAL = {
   speedBase: 2.6, speedLv: 0.008, speedCapLvl: 200,   // player speed: 2.6 tiles/s at level 1, +0.008 per level, capped at level 201 (4.2)
   monSpeedZone: 0.025, monSpeedCap: 16,       // monsters get +2.5% speed per zone, up to zone 16 (+40%)
   teleReact: 0.45, teleTile: 0.34,            // telegraph windup = (react + tile * tiles to escape) * zone factor (see teleDelay)
-  catchUp: r => Math.min(2, 1 + Math.max(0, 0.9 - r) * 1.33), // exp multiplier from (your level / party top level): 2x far behind, 1.4x at 60%, 1.13x at 80%, none from 90%
+  // exp multiplier from (your level / party top level): 2x far behind, 1.4x at 60%, 1.1x from 80% up to the top level itself,
+  // so anyone below the leader keeps gaining on them and catches up eventually; 1x once level with the leader
+  catchUp: r => r >= 1 ? 1 : Math.min(2, Math.max(1.1, 1 + 2.5 * (1 - r) * (1 - r))),
   runeDrop: 0.015, // chance per normal kill to drop 1-2 runes (was 4% / 2-5: too many)
   mobSkillDmg: 1.6, mechDmg: 1.0, mechPct: 0.33, healMul: 0.75, spellAtkMul: 1.5, wardShare: 0.5,                           // telegraphed mob skills hit harder than the old instant AoE because they can be dodged
 };
