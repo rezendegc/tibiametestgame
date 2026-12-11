@@ -43,6 +43,8 @@ const BAL = {
   // exp multiplier from (your level / party top level): 2x far behind, 1.4x at 60%, 1.1x from 80% up to the top level itself,
   // so anyone below the leader keeps gaining on them and catches up eventually; 1x once level with the leader
   catchUp: r => r >= 1 ? 1 : Math.min(2, Math.max(1.1, 1 + 2.5 * (1 - r) * (1 - r))),
+  // extra boss mechanics: totem blast and stack/spread as a share of max HP, totem/cage HP as a share of the boss's, sweep warning time
+  totemPct: 0.6, stackPct: 1.4, spreadPct: 0.25, totemHp: 0.008, cageHp: 0.035, sweepLead: 0.9,
   runeDrop: 0.015, // chance per normal kill to drop 1-2 runes (was 4% / 2-5: too many)
   mobSkillDmg: 1.6, mechDmg: 1.0, mechPct: 0.33, healMul: 0.75, spellAtkMul: 1.5, wardShare: 0.5,                           // telegraphed mob skills hit harder than the old instant AoE because they can be dodged
 };
@@ -75,7 +77,7 @@ function skillHelp(C, key) {
 const VOCS = {
   knight: {
     name: 'Knight', color: '#d0d4dc',
-    desc: 'Frontline melee fighter. Most HP, cheap melee & shielding training, can taunt monsters off friends.',
+    desc: 'Frontline melee fighter. Most HP, takes 10% less damage, cheap melee & shielding training, can taunt monsters off friends.', dmgTaken: 0.9,
     hpLv: 15, mpLv: 5, hpRegen: 2, mpRegen: 1,
     mult: { sword: 1, axe: 1, club: 1, dist: 2.5, shield: 1, ml: 4 },
     start: { weapon: 'sword0', shield: 'shield0', body: 'armor0', head: 'helmet0' }, startSkills: {}
@@ -91,14 +93,14 @@ const VOCS = {
     name: 'Sorcerer', color: '#8fa8ff',
     desc: 'Glass cannon. Huge mana pool, devastating fire & energy area spells, wands.',
     hpLv: 5, mpLv: 30, hpRegen: 1, mpRegen: 3,
-    mult: { sword: 3, axe: 3, club: 3, dist: 3, shield: 1.8, ml: 1 },
+    mult: { sword: 3, axe: 3, club: 3, dist: 3, shield: 2.2, ml: 1 },
     start: { weapon: 'wand0', body: 'robe0', feet: 'boots0' }, startSkills: { ml: 2 }
   },
   druid: {
     name: 'Druid', color: '#7fe0a0',
     desc: 'Healer & nature caster. Heals the whole party, ice and earth spells, rods.',
     hpLv: 5, mpLv: 30, hpRegen: 1, mpRegen: 3,
-    mult: { sword: 3, axe: 3, club: 3, dist: 3, shield: 1.8, ml: 1 },
+    mult: { sword: 3, axe: 3, club: 3, dist: 3, shield: 2.2, ml: 1 },
     start: { weapon: 'rod0', body: 'robe0', feet: 'boots0' }, startSkills: { ml: 2 }
   }
 };
@@ -317,7 +319,8 @@ function itemDesc(it) {
   const p = [];
   if (it.rune) { const r = RUNES[it.id]; return r.desc + ' Needs magic level ' + r.ml + (r.lvl > 1 ? ', level ' + r.lvl : '') + (r.vocs ? ', ' + r.vocs.map(v => VOCS[v].name).join('/') : '') + '.'; }
   if (it.rarity) p.push(RARITY.find(R => R.key === it.rarity).name + ' (better than the shop version)');
-  if (it.quest) p.push('quest reward');
+  else if (it.quest) p.push('Unique quest reward (always the same item, not a random rarity)');
+  else if (it.rare) p.push('Unique boss drop');
   if (it.tier != null) p.push('tier ' + it.tier);
   if (it.atk) p.push('Atk ' + it.atk);
   if (Array.isArray(it.dmg)) p.push('Dmg ' + it.dmg[0] + '-' + it.dmg[1]);
@@ -386,6 +389,19 @@ const SPELLS = {
   regrowth:  { name: 'Regrowth', words: 'Regrow!', vocs: ['druid'], lvl: 15, mana: 60, cd: 6, price: 2500, kind: 'hotAlly', range: 7, pow: 'magic', base: [30, 45], mul: [3.0, 4.2], color: '#b0ff60', desc: 'Your selected ally heals this much over 6s. Without one: the most wounded friend.' },
   lifebloom: { name: 'Lifebloom', words: 'Lifebloom!', vocs: ['druid'], lvl: 60, mana: 260, cd: 8, price: 150000, kind: 'massHeal', r: 5, pow: 'magic', base: [60, 90], mul: [2.6, 3.8], cure: true, color: '#a0ffc0', desc: 'Heals and cures every party member within 5 sqm.' },
   winter:    { name: 'Eternal Winter', words: 'Eternal Winter!', vocs: ['druid'], lvl: 95, mana: 520, cd: 14, price: 900000, kind: 'aoeSelf', r: 5, pow: 'magic', mul: [2.4, 3.8], slow: 3, color: '#d0f8ff', desc: 'A blizzard hits and slows everything within 5 sqm.' },
+  // ---- late-game spells (levels 300, 700, 1200): bigger, slower versions of each role, so the whole level range keeps unlocking things
+  bladestorm:  { name: 'Blade Storm', words: 'Blade Storm!', vocs: ['knight'], lvl: 300, mana: 260, cd: 20, price: 15000000, kind: 'aoeSelf', r: 2, pow: 'melee', mul: [3.3, 5.1], phys: true, color: '#ff9080', desc: 'A storm of steel hits everything within 2 sqm.' },
+  unyielding:  { name: 'Unyielding', words: 'I will not fall!', vocs: ['knight'], lvl: 700, mana: 300, cd: 40, price: 60000000, kind: 'buff', buff: 'guard', dur: 10, durLv: 0.5, color: '#e0e8ff', desc: 'Take 40% less damage for 10s (+0.5s per spell level). Its own cooldown, so it covers the gaps between Iron Skins.' },
+  worldsplitter:{ name: 'Sundering Blow', words: 'Sunder!', vocs: ['knight'], lvl: 1200, mana: 400, cd: 30, price: 200000000, kind: 'target', range: 1, pow: 'melee', mul: [13, 19.5], phys: true, color: '#ff4080', desc: 'A blow that splits the ground under one adjacent monster.' },
+  holyvolley:  { name: 'Sanctified Volley', words: 'Sanctified Volley!', vocs: ['paladin'], lvl: 300, mana: 260, cd: 20, price: 15000000, kind: 'aoeTarget', range: 6, r: 3, pow: 'dist', mul: [3.0, 4.6], phys: true, color: '#fff0c0', desc: 'Blessed arrows rain on everything within 3 sqm of your target.' },
+  radiance:    { name: 'Radiant Mending', words: 'Radiance!', vocs: ['paladin'], lvl: 700, mana: 380, cd: 20, price: 60000000, kind: 'massHeal', r: 5, pow: 'holy', base: [80, 120], mul: [2.6, 3.8], cure: true, color: '#fffce0', desc: 'Heals and cures every party member within 5 sqm.' },
+  judgement:   { name: 'Judgement', words: 'Judgement!', vocs: ['paladin'], lvl: 1200, mana: 320, cd: 30, price: 200000000, kind: 'target', range: 7, pow: 'dist', mul: [16.5, 25], color: '#fff8a0', desc: 'Heaven passes judgement on your target.' },
+  chainstorm:  { name: 'Chain Storm', words: 'Chain Storm!', vocs: ['sorcerer'], lvl: 300, mana: 300, cd: 20, price: 15000000, kind: 'chain', range: 6, jumps: 4, pow: 'magic', mul: [4.0, 6.0], color: '#d0a0ff', desc: 'Lightning that jumps to 4 more monsters (+1 jump at spell level 3 and 6).' },
+  supernova:   { name: 'Supernova', words: 'Supernova!', vocs: ['sorcerer'], lvl: 700, mana: 520, cd: 30, price: 60000000, kind: 'aoeTarget', range: 6, r: 4, pow: 'magic', mul: [4.0, 6.2], color: '#ffb060', desc: 'A star bursts on your target, burning everything within 4 sqm.' },
+  singularity: { name: 'Singularity', words: 'Singularity!', vocs: ['sorcerer'], lvl: 1200, mana: 800, cd: 45, price: 200000000, kind: 'aoeSelf', r: 6, pow: 'magic', mul: [5.6, 8.6], color: '#b060ff', desc: 'Tears space apart within 6 sqm.' },
+  thornburst:  { name: 'Thornburst', words: 'Thornburst!', vocs: ['druid'], lvl: 300, mana: 300, cd: 20, price: 15000000, kind: 'aoeTarget', range: 6, r: 3, pow: 'magic', mul: [3.0, 4.6], slow: 2, color: '#70d040', desc: 'Thorns erupt within 3 sqm of your target and slow survivors.' },
+  sanctuary:   { name: 'Verdant Sanctuary', words: 'Sanctuary!', vocs: ['druid'], lvl: 700, mana: 450, cd: 22, price: 60000000, kind: 'massHeal', r: 6, pow: 'magic', base: [120, 180], mul: [2.8, 4.2], cure: true, color: '#c0ffb0', desc: 'Heals and cures every party member within 6 sqm.' },
+  gaiafury:    { name: 'Fury of the Wilds', words: 'Fury of the Wilds!', vocs: ['druid'], lvl: 1200, mana: 800, cd: 45, price: 200000000, kind: 'aoeSelf', r: 6, pow: 'magic', mul: [5.2, 8.2], slow: 3, color: '#50ff90', desc: 'The wilds rise against everything within 6 sqm, slowing survivors.' },
 };
 // Cooldowns, Tibia-style: every spell has its own cooldown (strong spells long ones) AND a shared group cooldown,
 // so you can't fire two attack spells, or heal yourself and a friend, in the same moment (SPELL_GROUP_CD).
@@ -395,6 +411,7 @@ const SPELL_CD = {
   holyshot: 2, arrowrain: 6, caldera: 10, etherspear: 8, divinestorm: 18, starfall: 24, blessed: 3, salvation: 16, aegis: 14,
   firebolt: 2, arc: 4, inferno: 8, meteor: 10, thunder: 16, skyrage: 30, hellstorm: 20, cataclysm: 40, empower: 24, manaward: 30,
   iceshard: 2, quake: 8, avalanche: 10, terrawave: 16, wrath: 30, winter: 40, soothe: 2, grove: 8, regrowth: 8, lifebloom: 20, mend: 2,
+  bladestorm: 20, unyielding: 40, worldsplitter: 30, holyvolley: 20, radiance: 20, judgement: 30, chainstorm: 20, supernova: 30, singularity: 45, thornburst: 20, sanctuary: 22, gaiafury: 45,
 };
 const ATTACK_KINDS = ['target', 'chain', 'aoeTarget', 'aoeSelf'];
 for (const id in SPELL_CD) {
@@ -405,7 +422,7 @@ for (const id in SPELL_CD) {
 }
 // self-healing is weaker (x BAL.healMul, applied in Host.cast); healing friends is full strength
 // Knight spells cost a share of max mana (with the old flat cost as the minimum), so they stay a real choice at high level.
-const SPELL_MANA_PCT = { crush: 0.03, whirl: 0.05, challenge: 0.04, berserk: 0.08, ironskin: 0.1, guardian: 0.08, annihilate: 0.1, groundslam: 0.12, executioner: 0.15, warcry: 0.1 };
+const SPELL_MANA_PCT = { crush: 0.03, whirl: 0.05, challenge: 0.04, berserk: 0.08, ironskin: 0.1, guardian: 0.08, annihilate: 0.1, groundslam: 0.12, executioner: 0.15, warcry: 0.1, bladestorm: 0.12, unyielding: 0.1, worldsplitter: 0.16 };
 function spellMana(id, maxMp) { const s = SPELLS[id], p = SPELL_MANA_PCT[id]; return p ? Math.max(s.mana, Math.round(maxMp * p)) : s.mana; }
 const SPELL_GROUP_CD = { attack: 2, heal: 2, support: 1 }; // heal 2s: no self-heal + friend heal in the same moment
 function spellGroup(id) { const k = SPELLS[id].kind; return ATTACK_KINDS.includes(k) ? 'attack' : ['heal', 'healAlly', 'massHeal', 'hotAlly', 'shieldAlly'].includes(k) ? 'heal' : 'support'; }
@@ -414,6 +431,12 @@ const SPELL_MAX = 20;
 const ALLY_KINDS = ['healAlly', 'allyBuff', 'shieldAlly', 'hotAlly'];
 const HEAL_KINDS = ['heal', 'healAlly', 'massHeal', 'hotAlly'];
 const spellAllowed = (id, voc) => SPELLS[id].vocs === 'all' || SPELLS[id].vocs.includes(voc);
+// The spell bar (build): up to BAR_MAX known spells in the player's order. Without a chosen bar, every known spell by level.
+const BAR_MAX = 12;
+function spellBar(C) {
+  if (Array.isArray(C.bar)) return C.bar.filter(id => SPELLS[id] && C.spells[id]).slice(0, BAR_MAX);
+  return Object.keys(SPELLS).filter(id => C.spells[id]).sort((a, b) => SPELLS[a].lvl - SPELLS[b].lvl).slice(0, BAR_MAX);
+}
 function spellUpCost(id, lv) { const s = SPELLS[id]; return Math.round(Math.max(s.price, 100) * 0.6 * Math.pow(lv, 1.6)); }
 function spellCd(id, lv) { return SPELLS[id].cd * (1 - 0.05 * Math.min(9, lv - 1)); }
 
@@ -557,8 +580,8 @@ const MON_DEFS = {
   abyss_dragon:{ z: 9, name: 'Abyss Dragon', hp: 3, atk: 1.8, arm: 2, spd: 2.3, aoe: { r: 2, dmg: 1.3, cd: 6, color: '#c040ff', at: 'target' }, junk: ['Abyssal Scale', 'pelt', '#6020a0', '#100420'] },
   hunger:    { z: 9, name: 'The Nameless Hunger', boss: true, hp: 70, atk: 3, arm: 2.6, spd: 2, drain: .3, aoe: { r: 3, dmg: 1.4, cd: 6, color: '#a020ff', at: 'self' }, summon: { type: 'voidling', n: 3, cd: 10 }, unique: 'hunger_eye' },
   // ---- quest-only monsters (no creature products, see QUESTS)
-  ronin:     { z: 1, name: 'Ronin', quest: true, hp: 1.3, atk: 1.3, arm: 1.3, spd: 2.6 },
-  ronin_master:{ z: 1, name: 'The Ronin Master', quest: true, boss: true, hp: 30, atk: 2.4, arm: 2, spd: 2.6, aoe: { r: 1, dmg: 1.5, cd: 5, color: '#ffffff', at: 'self' } },
+  ronin:     { z: 1, name: 'Ronin', quest: true, hp: 1.3, atk: 1.3, arm: 1.3, spd: 2.8 },
+  ronin_master:{ z: 1, name: 'The Ronin Master', quest: true, boss: true, hp: 30, atk: 2.4, arm: 2, spd: 2.9, aoe: { r: 1, dmg: 1.5, cd: 5, color: '#ffffff', at: 'self' } },
   sentinel:  { z: 3, name: 'Mirror Sentinel', quest: true, hp: 14, atk: 1.6, arm: 2.5, spd: 1.8, immuneAuto: true, ranged: { r: 4, dmg: 1.1, cd: 3, color: '#c0e0ff', magic: true } },
   stone_guard:{ z: 3, name: 'Stone Guard', quest: true, hp: 1.5, atk: 1.2, arm: 2.5, spd: 2 },
   vault_imp: { z: 4, name: 'Vault Imp', quest: true, hp: .8, atk: .9, spd: 3, ranged: { r: 4, dmg: 1, cd: 2.2, color: '#ff4020', magic: true } },
@@ -595,6 +618,19 @@ const BOSS_MECH = {
   hunger:     { gap: 3.2, dmg: 3.2, phases: [0.75, 0.5, 0.25], adds: 'voidling', addN: 5, seq: [{ k: 'mark', r: 2, n: 3, gap: 1.2 }, { k: 'combo', s: [{ k: 'xcross', len: 9 }, { k: 'ring', r1: 3, r2: 5 }] }, { k: 'leap', r: 2 }, { k: 'nova', r: 3 }, { k: 'cone', len: 7 }] },
   ronin_master: { gap: 4, dmg: 2.6, phases: [0.5], adds: 'ronin', addN: 2, seq: [{ k: 'line', len: 6, w: 1 }, { k: 'mark', r: 1, n: 2, gap: 1.2 }, { k: 'leap', r: 1 }] },
 };
+// Extra mechanics (owner request + group mechanics like big MMO raids): blind = screens go dark; sweep = a wave circles the boss,
+// step in behind it; totem = Doom Totems explode over the arena unless destroyed in t seconds; cage = a friend (never the tank) is caged
+// until the others break it, doom: dies if not freed in time (3+ players only); stack = share a blow; spread = keep apart.
+const EXTRA_MECH = {
+  hydra:      [{ k: 'sweep', r: 4 }],
+  pharaoh:    [{ k: 'blind', dur: 3 }, { k: 'sweep', r: 5 }],
+  ashwing:    [{ k: 'totem', n: 2, t: 16 }, { k: 'stack' }],
+  rimefang:   [{ k: 'cage' }, { k: 'spread', r: 1 }],
+  pale_count: [{ k: 'blind', dur: 3.5 }, { k: 'cage' }, { k: 'stack' }],
+  azgaroth:   [{ k: 'totem', n: 3, t: 16 }, { k: 'sweep', r: 6, arms: 2 }, { k: 'spread', r: 1 }],
+  hunger:     [{ k: 'cage', doom: 15 }, { k: 'totem', n: 2, t: 15 }, { k: 'stack' }], // generated bosses copy these, so keep the list short
+};
+for (const id in EXTRA_MECH) BOSS_MECH[id].seq.push(...EXTRA_MECH[id]);
 for (const id in BOSS_MECH) { MON_DEFS[id].mech = BOSS_MECH[id]; delete MON_DEFS[id].aoe; }
 // Compute absolute stats per monster from the zone baseline.
 const MONS = {};
@@ -719,6 +755,10 @@ function upgradeMech(mc, b) { // later ages: faster scripts, harder hits, more m
   if (!m.seq.some(s => s.k === 'mark')) m.seq.push({ k: 'mark', r: 1, n: 2 + b, gap: 1.2 });
   if (b >= 1) m.seq.push({ k: 'combo', s: [{ k: 'cross', len: 9 }, { k: 'xcross', len: 9 }] });
   if (b >= 3) m.seq.push({ k: 'combo', s: [{ k: 'ring', r1: 2, r2: 6 }, { k: 'mark', r: 1, n: 3, gap: 1 }] });
+  // the newer mechanics spread to every boss in later ages: a circling wave, then cages, then deadly cages
+  if (b >= 1 && !m.seq.some(s => s.k === 'sweep')) m.seq.push({ k: 'sweep', r: 5, arms: b >= 3 ? 2 : 1 });
+  if (b >= 2 && !m.seq.some(s => s.k === 'cage')) m.seq.push({ k: 'cage' });
+  if (b >= 3) for (const s of m.seq) if (s.k === 'cage') s.doom = s.doom || 15;
   return m;
 }
 BANDS.forEach((B, b) => BASE_THEMES.forEach((th, ti) => {
@@ -759,7 +799,7 @@ const ZONE_IDX = {}; ZONES.forEach((z, i) => { ZONE_IDX[z.id] = i; z.idx = i; })
 // `z`: the zone whose monster strength the quest uses (one step above where it opens, so it is hard when it opens).
 const QUESTS = {
   ronin: { name: "The Ronin's Trial", open: 'sewers', z: 1, map: 'q_dojo', reward: ['katana'], limit: 180,
-    rule: 'No healing at all: potions, healing spells and healing runes are sealed. Dead players stay down.',
+    rule: 'No healing at all: health potions, healing spells, healing runes and Mana Ward are sealed. Dead players stay down.',
     desc: 'Ronin pour through the dojo gates without end. The Ronin Master joins after 20 seconds — defeat him before the party falls.' },
   sentinels: { name: 'The Mirror Sentinels', open: 'swamp', z: 3, map: 'q_hall', reward: ['magic_plate'], limit: 240,
     rule: 'Sentinels ignore weapon attacks: only spells and runes hurt them. A broken sentinel rebuilds itself after 10s unless all four are broken together. Dead players stay down.',
@@ -792,6 +832,9 @@ const QUESTS = {
 };
 // quest-only monsters of the late quests (sprites: `look` = [monster to recolour, tint, amount])
 Object.assign(MON_DEFS, {
+  // boss mechanic objects: hp is set when they appear (a share of the boss's max HP)
+  doom_totem: { z: 1, name: 'Doom Totem', quest: true, object: true, still: true, hp: 1, atk: 0.1, spd: 1, look: ['golem', '#ff4010', 0.55] },
+  boss_cage:  { z: 1, name: 'Cage', quest: true, object: true, cage: true, still: true, hp: 1, atk: 0.1, spd: 1, look: ['golem', '#c0c8e0', 0.6] },
   storm_spirit: { z: 13, name: 'Storm Spirit', quest: true, hp: 1, atk: 1, spd: 2.8, ranged: { r: 4, dmg: 1.1, cd: 2.2, color: '#a0c0ff', magic: true }, look: ['frost_wisp', '#4080ff', 0.35] },
   twin_sun: { z: 19, name: 'The Solar King', quest: true, boss: true, hp: 40, atk: 2.6, arm: 2.2, spd: 2.3, look: ['pharaoh', '#ffa000', 0.35],
     mech: { gap: 3.6, dmg: 3, phases: [], seq: [{ k: 'cone', len: 5 }, { k: 'mark', r: 1, n: 2, gap: 1.2 }, { k: 'nova', r: 2 }] } },
@@ -807,6 +850,10 @@ Object.assign(MON_DEFS, {
     mech: { gap: 2.8, dmg: 3.4, phases: [0.8, 0.6, 0.4, 0.2], adds: 'voidling_3', addN: 4, seq: [{ k: 'mark', r: 2, n: 4, gap: 1 }, { k: 'combo', s: [{ k: 'cross', len: 10 }, { k: 'xcross', len: 10 }] },
       { k: 'leap', r: 2 }, { k: 'ring', r1: 2, r2: 6 }, { k: 'cone', len: 8 }, { k: 'combo', s: [{ k: 'nova', r: 3 }, { k: 'mark', r: 1, n: 2, gap: 1.2 }] }] } },
 });
+// quest bosses get the new mechanics too
+MON_DEFS.sanctum_lord.mech.seq.push({ k: 'blind', dur: 3 }, { k: 'spread', r: 1 });
+MON_DEFS.blood_priest.mech.seq.push({ k: 'sweep', r: 6, arms: 2 }, { k: 'cage', doom: 18 });
+MON_DEFS.ascended.mech.seq.push({ k: 'cage', doom: 15 }, { k: 'sweep', r: 7, arms: 2 }, { k: 'stack' }, { k: 'totem', n: 3, t: 16 }, { k: 'blind', dur: 3 });
 // The Gauntlet: echoes of five old bosses with third-age scripts, at quest strength, half their usual health
 const GAUNTLET = ['gorehorn', 'grukk', 'pharaoh', 'rimefang', 'azgaroth'].map(b => {
   const id = 'echo_' + b, d = JSON.parse(JSON.stringify(MON_DEFS[b]));

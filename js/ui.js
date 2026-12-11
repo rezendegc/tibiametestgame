@@ -8,6 +8,17 @@ const UI = {
   tab: null, sideT: 0, keys: new Set(), lastDir: '0,0', hotbar: [], runebar: [], banT: null, classShown: false, aim: null, mouseTile: null,
 
   init() {
+    // ---- spell build: drag a bar slot to reorder, or drag a known spell from the list onto the bar
+    document.addEventListener('dragstart', e => { const el = e.target.closest && e.target.closest('[data-drag]'); if (el) e.dataTransfer.setData('text/plain', el.dataset.drag); });
+    document.addEventListener('dragover', e => { if (e.target.closest && e.target.closest('.build')) e.preventDefault(); });
+    document.addEventListener('drop', e => {
+      const bar = e.target.closest && e.target.closest('.build'); if (!bar) return; e.preventDefault();
+      const C = myChar(); if (!C) return; const src = e.dataTransfer.getData('text/plain'); const id = src.split(':')[1]; if (!SPELLS[id] || !C.spells[id]) return;
+      const slot = e.target.closest('.bslot'); const b = spellBar(C).filter(x => x !== id);
+      let at = slot ? b.indexOf(slot.dataset.v) : b.length; if (at < 0) at = b.length;
+      if (slot && spellBar(C).indexOf(id) >= 0 && spellBar(C).indexOf(id) < spellBar(C).indexOf(slot.dataset.v)) at++; // dragging right drops after the target
+      b.splice(at, 0, id); Net.send({ t: 'bar', v: b.slice(0, BAR_MAX) });
+    });
     // ---- clicks on anything with data-a send an action
     document.addEventListener('click', e => {
       const el = e.target.closest('[data-a]'); if (!el) return;
@@ -17,6 +28,9 @@ const UI = {
       if (a === 'htab') { this.htab = v; return this.renderPanel(); }
       if (a === 'close') return this.close();
       if (a === 'cast') return Net.send({ t: 'cast', s: v });
+      if (a === 'barrm' || a === 'baradd') { const C = myChar(); if (!C) return; const b = spellBar(C).filter(x => x !== v);
+        if (a === 'baradd') { if (spellBar(C).includes(v)) return Net.send({ t: 'bar', v: b }); if (b.length >= BAR_MAX) return this.log('Your build is full (' + BAR_MAX + ' spells). Remove one first.', '#ff9090'); b.push(v); }
+        return Net.send({ t: 'bar', v: b }); }
       if (a === 'rune') return this.useRune(v, false);
       if (a === 'ally') return Net.send({ t: 'ally', id: V.priv.al === v ? null : v });
       if (a === 'quest') return Net.send({ t: 'quest', q: v });
@@ -224,7 +238,7 @@ const UI = {
   },
   renderHotbar() {
     const C = myChar(); if (!C || !C.voc) { $('hotbar').innerHTML = ''; return; }
-    this.hotbar = Object.keys(SPELLS).filter(id => C.spells[id]).sort((a, b) => SPELLS[a].lvl - SPELLS[b].lvl);
+    this.hotbar = spellBar(C);
     const bag = V.meta.bag;
     // runes the party owns that this character can use, in RUNES order (Shift+1..9)
     this.runebar = Object.keys(RUNES).filter(id => bag[id] && runeAllowed(id, C.voc) && C.skills.ml >= RUNES[id].ml && C.level >= RUNES[id].lvl).slice(0, 10);
@@ -294,7 +308,7 @@ const UI = {
     const gold = V.meta.gold;
     const ids = Object.keys(SPELLS).filter(id => spellAllowed(id, C.voc)).sort((a, b) => SPELLS[a].lvl - SPELLS[b].lvl);
     return '<p class="hint">Spells are bought and upgraded with <b>party gold</b> up to level ' + SPELL_MAX + '. Each level: +15% power; −5% cooldown per level up to level 10. ' +
-      'Hotkeys 1-9, 0, -, = follow the order below. <b>Click a friend</b> on the map (or in the party list) to make them your ally: support spells and healing runes <b>always</b> go to them. Right-click yourself to clear. Without an ally they go to the most wounded friend.</p>' +
+      'Hotkeys 1-9, 0, -, = follow your <b>build</b> (up to ' + BAR_MAX + ' spells, change it any time): click a learned spell below to add it, click it in the build to remove it, drag to reorder. Only spells in your build can be cast. <b>Click a friend</b> on the map (or in the party list) to make them your ally: support spells and healing runes <b>always</b> go to them. Right-click yourself to clear. Without an ally they go to the most wounded friend.</p>' + this.buildRow(C) +
       ids.map(id => {
         const s = SPELLS[id], lv = C.spells[id] || 0, rng2 = spellRange(id, C, Math.max(1, lv));
         let btn;
@@ -302,9 +316,20 @@ const UI = {
         else if (lv >= SPELL_MAX) btn = '<button disabled>Max level</button>';
         else { const c = spellUpCost(id, lv); btn = '<button ' + (!lobby || gold < c ? 'disabled' : '') + ' data-a="upspell" data-v="' + id + '">Upgrade to ' + (lv + 1) + ' · ' + c + 'g</button>'; }
         const eff = rng2 ? (s.kind === 'shieldAlly' ? 'Absorbs ' : HEAL_KINDS.includes(s.kind) ? 'Heals ' : 'Damage ') + rng2[0] + '-' + rng2[1] : s.dur ? 'Duration ' + (s.dur + (Math.max(1, lv) - 1) * (s.durLv || 0)) + 's' : '';
-        return '<div class="spell' + (lv ? ' known' : '') + '"><img src="' + SPELL_ICON[id] + '"><div class="sd"><b>' + s.name + '</b> ' + (lv ? '<span class="lv">Lv ' + lv + '/' + SPELL_MAX + '</span>' : '<span class="lv dim">not learned · req. level ' + s.lvl + '</span>') +
+        const inBar = this.hotbar.includes(id);
+        return '<div class="spell' + (lv ? ' known' : '') + (inBar ? ' inbar' : '') + '"' + (lv ? ' data-a="baradd" data-v="' + id + '" draggable="true" data-drag="add:' + id + '" title="' + (inBar ? 'In your build — click to remove' : 'Click to add to your build') + '"' : '') + '><img src="' + SPELL_ICON[id] + '"><div class="sd"><b>' + s.name + '</b> ' + (lv ? '<span class="lv">Lv ' + lv + '/' + SPELL_MAX + '</span>' : '<span class="lv dim">not learned · req. level ' + s.lvl + '</span>') +
           '<div>' + s.desc + '</div><small>' + spellMana(id, cstats(C).maxMp) + ' mana' + (SPELL_MANA_PCT[id] ? ' (' + Math.round(SPELL_MANA_PCT[id] * 100) + '% of max, at least ' + s.mana + ')' : '') + ' · ' + spellCd(id, Math.max(1, lv)).toFixed(1) + 's cooldown (+' + SPELL_GROUP_CD[spellGroup(id)] + 's on all ' + spellGroup(id) + ' spells)' + (s.range ? ' · range ' + s.range : '') + (eff ? ' · ' + eff : '') + '</small></div>' + btn + '</div>';
       }).join('');
+  },
+  buildRow(C) {
+    const bar = spellBar(C);
+    let h = '<div class="build"><span class="bt">Build ' + bar.length + '/' + BAR_MAX + '</span>';
+    for (let i = 0; i < BAR_MAX; i++) {
+      const id = bar[i];
+      h += id ? '<div class="bslot" data-a="barrm" data-v="' + id + '" draggable="true" data-drag="bar:' + id + '" title="' + esc(SPELLS[id].name + ' — click to remove, drag to reorder') + '"><img src="' + SPELL_ICON[id] + '"><b>' + HOTKEYS[i] + '</b></div>'
+        : '<div class="bslot empty"><b>' + HOTKEYS[i] + '</b></div>';
+    }
+    return h + '</div>';
   },
   itemCell(id, n, act, extra = '') {
     const it = ITEMS[id];

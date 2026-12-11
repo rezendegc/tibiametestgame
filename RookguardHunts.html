@@ -98,7 +98,7 @@ table.tr button { padding: 2px 6px; margin-left: 2px; font-size: 11px; }
 .spell button { white-space: nowrap; }
 .cell { position: relative; width: 38px; height: 38px; background: #151517; border: 1px solid #000; box-shadow: inset 1px 1px #000, inset -1px -1px #3a3a40; display: inline-flex; align-items: center; justify-content: center; cursor: pointer; }
 .cell img { width: 34px; height: 34px; } .cell em { position: absolute; right: 2px; bottom: 0; font-style: normal; font-size: 10px; color: #fff; text-shadow: 1px 1px #000; }
-.cell.rare { box-shadow: inset 0 0 6px #ffa020; }
+.cell.rare { box-shadow: inset 0 0 6px #40e0d0; } /* uniques glow teal, so they are not mistaken for legendary (orange) rarity */
 .grid { display: flex; flex-wrap: wrap; gap: 3px; }
 .eqrow { display: flex; gap: 8px; align-items: center; margin-bottom: 4px; }
 .eqmini { margin: 4px 0; } .eqmini img { width: 24px; height: 24px; }
@@ -146,6 +146,13 @@ table.rep td.d { color: #ff9060; } table.rep td.t { color: #ff5050; } table.rep 
 .btabs small { color: #aaa; }
 .qm { display: inline-block; width: 13px; height: 13px; line-height: 13px; border-radius: 50%; background: #444; color: #ccc; font-size: 10px; text-align: center; cursor: help; }
 table.tr tr[title] { cursor: help; }
+.build { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; padding: 6px; margin-bottom: 6px; background: #1c1c22; border: 1px solid #444; position: sticky; top: 0; z-index: 2; }
+.build .bt { font-size: 12px; color: #ccc; margin-right: 6px; }
+.bslot { position: relative; width: 36px; height: 36px; border: 1px solid #666; background: #111; cursor: grab; }
+.bslot img { width: 34px; height: 34px; display: block; } .bslot.empty { border-style: dashed; cursor: default; opacity: .5; }
+.bslot b { position: absolute; right: 1px; bottom: 0; font-size: 10px; color: #fff; text-shadow: 0 0 2px #000; }
+.bslot:hover:not(.empty) { border-color: #f66; }
+.spell.known { cursor: pointer; } .spell.inbar { box-shadow: inset 3px 0 #8f8; }
 
 </style>
 <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
@@ -243,6 +250,8 @@ const BAL = {
   // exp multiplier from (your level / party top level): 2x far behind, 1.4x at 60%, 1.1x from 80% up to the top level itself,
   // so anyone below the leader keeps gaining on them and catches up eventually; 1x once level with the leader
   catchUp: r => r >= 1 ? 1 : Math.min(2, Math.max(1.1, 1 + 2.5 * (1 - r) * (1 - r))),
+  // extra boss mechanics: totem blast and stack/spread as a share of max HP, totem/cage HP as a share of the boss's, sweep warning time
+  totemPct: 0.6, stackPct: 1.4, spreadPct: 0.25, totemHp: 0.008, cageHp: 0.035, sweepLead: 0.9,
   runeDrop: 0.015, // chance per normal kill to drop 1-2 runes (was 4% / 2-5: too many)
   mobSkillDmg: 1.6, mechDmg: 1.0, mechPct: 0.33, healMul: 0.75, spellAtkMul: 1.5, wardShare: 0.5,                           // telegraphed mob skills hit harder than the old instant AoE because they can be dodged
 };
@@ -275,7 +284,7 @@ function skillHelp(C, key) {
 const VOCS = {
   knight: {
     name: 'Knight', color: '#d0d4dc',
-    desc: 'Frontline melee fighter. Most HP, cheap melee & shielding training, can taunt monsters off friends.',
+    desc: 'Frontline melee fighter. Most HP, takes 10% less damage, cheap melee & shielding training, can taunt monsters off friends.', dmgTaken: 0.9,
     hpLv: 15, mpLv: 5, hpRegen: 2, mpRegen: 1,
     mult: { sword: 1, axe: 1, club: 1, dist: 2.5, shield: 1, ml: 4 },
     start: { weapon: 'sword0', shield: 'shield0', body: 'armor0', head: 'helmet0' }, startSkills: {}
@@ -291,14 +300,14 @@ const VOCS = {
     name: 'Sorcerer', color: '#8fa8ff',
     desc: 'Glass cannon. Huge mana pool, devastating fire & energy area spells, wands.',
     hpLv: 5, mpLv: 30, hpRegen: 1, mpRegen: 3,
-    mult: { sword: 3, axe: 3, club: 3, dist: 3, shield: 1.8, ml: 1 },
+    mult: { sword: 3, axe: 3, club: 3, dist: 3, shield: 2.2, ml: 1 },
     start: { weapon: 'wand0', body: 'robe0', feet: 'boots0' }, startSkills: { ml: 2 }
   },
   druid: {
     name: 'Druid', color: '#7fe0a0',
     desc: 'Healer & nature caster. Heals the whole party, ice and earth spells, rods.',
     hpLv: 5, mpLv: 30, hpRegen: 1, mpRegen: 3,
-    mult: { sword: 3, axe: 3, club: 3, dist: 3, shield: 1.8, ml: 1 },
+    mult: { sword: 3, axe: 3, club: 3, dist: 3, shield: 2.2, ml: 1 },
     start: { weapon: 'rod0', body: 'robe0', feet: 'boots0' }, startSkills: { ml: 2 }
   }
 };
@@ -517,7 +526,8 @@ function itemDesc(it) {
   const p = [];
   if (it.rune) { const r = RUNES[it.id]; return r.desc + ' Needs magic level ' + r.ml + (r.lvl > 1 ? ', level ' + r.lvl : '') + (r.vocs ? ', ' + r.vocs.map(v => VOCS[v].name).join('/') : '') + '.'; }
   if (it.rarity) p.push(RARITY.find(R => R.key === it.rarity).name + ' (better than the shop version)');
-  if (it.quest) p.push('quest reward');
+  else if (it.quest) p.push('Unique quest reward (always the same item, not a random rarity)');
+  else if (it.rare) p.push('Unique boss drop');
   if (it.tier != null) p.push('tier ' + it.tier);
   if (it.atk) p.push('Atk ' + it.atk);
   if (Array.isArray(it.dmg)) p.push('Dmg ' + it.dmg[0] + '-' + it.dmg[1]);
@@ -586,6 +596,19 @@ const SPELLS = {
   regrowth:  { name: 'Regrowth', words: 'Regrow!', vocs: ['druid'], lvl: 15, mana: 60, cd: 6, price: 2500, kind: 'hotAlly', range: 7, pow: 'magic', base: [30, 45], mul: [3.0, 4.2], color: '#b0ff60', desc: 'Your selected ally heals this much over 6s. Without one: the most wounded friend.' },
   lifebloom: { name: 'Lifebloom', words: 'Lifebloom!', vocs: ['druid'], lvl: 60, mana: 260, cd: 8, price: 150000, kind: 'massHeal', r: 5, pow: 'magic', base: [60, 90], mul: [2.6, 3.8], cure: true, color: '#a0ffc0', desc: 'Heals and cures every party member within 5 sqm.' },
   winter:    { name: 'Eternal Winter', words: 'Eternal Winter!', vocs: ['druid'], lvl: 95, mana: 520, cd: 14, price: 900000, kind: 'aoeSelf', r: 5, pow: 'magic', mul: [2.4, 3.8], slow: 3, color: '#d0f8ff', desc: 'A blizzard hits and slows everything within 5 sqm.' },
+  // ---- late-game spells (levels 300, 700, 1200): bigger, slower versions of each role, so the whole level range keeps unlocking things
+  bladestorm:  { name: 'Blade Storm', words: 'Blade Storm!', vocs: ['knight'], lvl: 300, mana: 260, cd: 20, price: 15000000, kind: 'aoeSelf', r: 2, pow: 'melee', mul: [3.3, 5.1], phys: true, color: '#ff9080', desc: 'A storm of steel hits everything within 2 sqm.' },
+  unyielding:  { name: 'Unyielding', words: 'I will not fall!', vocs: ['knight'], lvl: 700, mana: 300, cd: 40, price: 60000000, kind: 'buff', buff: 'guard', dur: 10, durLv: 0.5, color: '#e0e8ff', desc: 'Take 40% less damage for 10s (+0.5s per spell level). Its own cooldown, so it covers the gaps between Iron Skins.' },
+  worldsplitter:{ name: 'Sundering Blow', words: 'Sunder!', vocs: ['knight'], lvl: 1200, mana: 400, cd: 30, price: 200000000, kind: 'target', range: 1, pow: 'melee', mul: [13, 19.5], phys: true, color: '#ff4080', desc: 'A blow that splits the ground under one adjacent monster.' },
+  holyvolley:  { name: 'Sanctified Volley', words: 'Sanctified Volley!', vocs: ['paladin'], lvl: 300, mana: 260, cd: 20, price: 15000000, kind: 'aoeTarget', range: 6, r: 3, pow: 'dist', mul: [3.0, 4.6], phys: true, color: '#fff0c0', desc: 'Blessed arrows rain on everything within 3 sqm of your target.' },
+  radiance:    { name: 'Radiant Mending', words: 'Radiance!', vocs: ['paladin'], lvl: 700, mana: 380, cd: 20, price: 60000000, kind: 'massHeal', r: 5, pow: 'holy', base: [80, 120], mul: [2.6, 3.8], cure: true, color: '#fffce0', desc: 'Heals and cures every party member within 5 sqm.' },
+  judgement:   { name: 'Judgement', words: 'Judgement!', vocs: ['paladin'], lvl: 1200, mana: 320, cd: 30, price: 200000000, kind: 'target', range: 7, pow: 'dist', mul: [16.5, 25], color: '#fff8a0', desc: 'Heaven passes judgement on your target.' },
+  chainstorm:  { name: 'Chain Storm', words: 'Chain Storm!', vocs: ['sorcerer'], lvl: 300, mana: 300, cd: 20, price: 15000000, kind: 'chain', range: 6, jumps: 4, pow: 'magic', mul: [4.0, 6.0], color: '#d0a0ff', desc: 'Lightning that jumps to 4 more monsters (+1 jump at spell level 3 and 6).' },
+  supernova:   { name: 'Supernova', words: 'Supernova!', vocs: ['sorcerer'], lvl: 700, mana: 520, cd: 30, price: 60000000, kind: 'aoeTarget', range: 6, r: 4, pow: 'magic', mul: [4.0, 6.2], color: '#ffb060', desc: 'A star bursts on your target, burning everything within 4 sqm.' },
+  singularity: { name: 'Singularity', words: 'Singularity!', vocs: ['sorcerer'], lvl: 1200, mana: 800, cd: 45, price: 200000000, kind: 'aoeSelf', r: 6, pow: 'magic', mul: [5.6, 8.6], color: '#b060ff', desc: 'Tears space apart within 6 sqm.' },
+  thornburst:  { name: 'Thornburst', words: 'Thornburst!', vocs: ['druid'], lvl: 300, mana: 300, cd: 20, price: 15000000, kind: 'aoeTarget', range: 6, r: 3, pow: 'magic', mul: [3.0, 4.6], slow: 2, color: '#70d040', desc: 'Thorns erupt within 3 sqm of your target and slow survivors.' },
+  sanctuary:   { name: 'Verdant Sanctuary', words: 'Sanctuary!', vocs: ['druid'], lvl: 700, mana: 450, cd: 22, price: 60000000, kind: 'massHeal', r: 6, pow: 'magic', base: [120, 180], mul: [2.8, 4.2], cure: true, color: '#c0ffb0', desc: 'Heals and cures every party member within 6 sqm.' },
+  gaiafury:    { name: 'Fury of the Wilds', words: 'Fury of the Wilds!', vocs: ['druid'], lvl: 1200, mana: 800, cd: 45, price: 200000000, kind: 'aoeSelf', r: 6, pow: 'magic', mul: [5.2, 8.2], slow: 3, color: '#50ff90', desc: 'The wilds rise against everything within 6 sqm, slowing survivors.' },
 };
 // Cooldowns, Tibia-style: every spell has its own cooldown (strong spells long ones) AND a shared group cooldown,
 // so you can't fire two attack spells, or heal yourself and a friend, in the same moment (SPELL_GROUP_CD).
@@ -595,6 +618,7 @@ const SPELL_CD = {
   holyshot: 2, arrowrain: 6, caldera: 10, etherspear: 8, divinestorm: 18, starfall: 24, blessed: 3, salvation: 16, aegis: 14,
   firebolt: 2, arc: 4, inferno: 8, meteor: 10, thunder: 16, skyrage: 30, hellstorm: 20, cataclysm: 40, empower: 24, manaward: 30,
   iceshard: 2, quake: 8, avalanche: 10, terrawave: 16, wrath: 30, winter: 40, soothe: 2, grove: 8, regrowth: 8, lifebloom: 20, mend: 2,
+  bladestorm: 20, unyielding: 40, worldsplitter: 30, holyvolley: 20, radiance: 20, judgement: 30, chainstorm: 20, supernova: 30, singularity: 45, thornburst: 20, sanctuary: 22, gaiafury: 45,
 };
 const ATTACK_KINDS = ['target', 'chain', 'aoeTarget', 'aoeSelf'];
 for (const id in SPELL_CD) {
@@ -605,7 +629,7 @@ for (const id in SPELL_CD) {
 }
 // self-healing is weaker (x BAL.healMul, applied in Host.cast); healing friends is full strength
 // Knight spells cost a share of max mana (with the old flat cost as the minimum), so they stay a real choice at high level.
-const SPELL_MANA_PCT = { crush: 0.03, whirl: 0.05, challenge: 0.04, berserk: 0.08, ironskin: 0.1, guardian: 0.08, annihilate: 0.1, groundslam: 0.12, executioner: 0.15, warcry: 0.1 };
+const SPELL_MANA_PCT = { crush: 0.03, whirl: 0.05, challenge: 0.04, berserk: 0.08, ironskin: 0.1, guardian: 0.08, annihilate: 0.1, groundslam: 0.12, executioner: 0.15, warcry: 0.1, bladestorm: 0.12, unyielding: 0.1, worldsplitter: 0.16 };
 function spellMana(id, maxMp) { const s = SPELLS[id], p = SPELL_MANA_PCT[id]; return p ? Math.max(s.mana, Math.round(maxMp * p)) : s.mana; }
 const SPELL_GROUP_CD = { attack: 2, heal: 2, support: 1 }; // heal 2s: no self-heal + friend heal in the same moment
 function spellGroup(id) { const k = SPELLS[id].kind; return ATTACK_KINDS.includes(k) ? 'attack' : ['heal', 'healAlly', 'massHeal', 'hotAlly', 'shieldAlly'].includes(k) ? 'heal' : 'support'; }
@@ -614,6 +638,12 @@ const SPELL_MAX = 20;
 const ALLY_KINDS = ['healAlly', 'allyBuff', 'shieldAlly', 'hotAlly'];
 const HEAL_KINDS = ['heal', 'healAlly', 'massHeal', 'hotAlly'];
 const spellAllowed = (id, voc) => SPELLS[id].vocs === 'all' || SPELLS[id].vocs.includes(voc);
+// The spell bar (build): up to BAR_MAX known spells in the player's order. Without a chosen bar, every known spell by level.
+const BAR_MAX = 12;
+function spellBar(C) {
+  if (Array.isArray(C.bar)) return C.bar.filter(id => SPELLS[id] && C.spells[id]).slice(0, BAR_MAX);
+  return Object.keys(SPELLS).filter(id => C.spells[id]).sort((a, b) => SPELLS[a].lvl - SPELLS[b].lvl).slice(0, BAR_MAX);
+}
 function spellUpCost(id, lv) { const s = SPELLS[id]; return Math.round(Math.max(s.price, 100) * 0.6 * Math.pow(lv, 1.6)); }
 function spellCd(id, lv) { return SPELLS[id].cd * (1 - 0.05 * Math.min(9, lv - 1)); }
 
@@ -757,8 +787,8 @@ const MON_DEFS = {
   abyss_dragon:{ z: 9, name: 'Abyss Dragon', hp: 3, atk: 1.8, arm: 2, spd: 2.3, aoe: { r: 2, dmg: 1.3, cd: 6, color: '#c040ff', at: 'target' }, junk: ['Abyssal Scale', 'pelt', '#6020a0', '#100420'] },
   hunger:    { z: 9, name: 'The Nameless Hunger', boss: true, hp: 70, atk: 3, arm: 2.6, spd: 2, drain: .3, aoe: { r: 3, dmg: 1.4, cd: 6, color: '#a020ff', at: 'self' }, summon: { type: 'voidling', n: 3, cd: 10 }, unique: 'hunger_eye' },
   // ---- quest-only monsters (no creature products, see QUESTS)
-  ronin:     { z: 1, name: 'Ronin', quest: true, hp: 1.3, atk: 1.3, arm: 1.3, spd: 2.6 },
-  ronin_master:{ z: 1, name: 'The Ronin Master', quest: true, boss: true, hp: 30, atk: 2.4, arm: 2, spd: 2.6, aoe: { r: 1, dmg: 1.5, cd: 5, color: '#ffffff', at: 'self' } },
+  ronin:     { z: 1, name: 'Ronin', quest: true, hp: 1.3, atk: 1.3, arm: 1.3, spd: 2.8 },
+  ronin_master:{ z: 1, name: 'The Ronin Master', quest: true, boss: true, hp: 30, atk: 2.4, arm: 2, spd: 2.9, aoe: { r: 1, dmg: 1.5, cd: 5, color: '#ffffff', at: 'self' } },
   sentinel:  { z: 3, name: 'Mirror Sentinel', quest: true, hp: 14, atk: 1.6, arm: 2.5, spd: 1.8, immuneAuto: true, ranged: { r: 4, dmg: 1.1, cd: 3, color: '#c0e0ff', magic: true } },
   stone_guard:{ z: 3, name: 'Stone Guard', quest: true, hp: 1.5, atk: 1.2, arm: 2.5, spd: 2 },
   vault_imp: { z: 4, name: 'Vault Imp', quest: true, hp: .8, atk: .9, spd: 3, ranged: { r: 4, dmg: 1, cd: 2.2, color: '#ff4020', magic: true } },
@@ -795,6 +825,19 @@ const BOSS_MECH = {
   hunger:     { gap: 3.2, dmg: 3.2, phases: [0.75, 0.5, 0.25], adds: 'voidling', addN: 5, seq: [{ k: 'mark', r: 2, n: 3, gap: 1.2 }, { k: 'combo', s: [{ k: 'xcross', len: 9 }, { k: 'ring', r1: 3, r2: 5 }] }, { k: 'leap', r: 2 }, { k: 'nova', r: 3 }, { k: 'cone', len: 7 }] },
   ronin_master: { gap: 4, dmg: 2.6, phases: [0.5], adds: 'ronin', addN: 2, seq: [{ k: 'line', len: 6, w: 1 }, { k: 'mark', r: 1, n: 2, gap: 1.2 }, { k: 'leap', r: 1 }] },
 };
+// Extra mechanics (owner request + group mechanics like big MMO raids): blind = screens go dark; sweep = a wave circles the boss,
+// step in behind it; totem = Doom Totems explode over the arena unless destroyed in t seconds; cage = a friend (never the tank) is caged
+// until the others break it, doom: dies if not freed in time (3+ players only); stack = share a blow; spread = keep apart.
+const EXTRA_MECH = {
+  hydra:      [{ k: 'sweep', r: 4 }],
+  pharaoh:    [{ k: 'blind', dur: 3 }, { k: 'sweep', r: 5 }],
+  ashwing:    [{ k: 'totem', n: 2, t: 16 }, { k: 'stack' }],
+  rimefang:   [{ k: 'cage' }, { k: 'spread', r: 1 }],
+  pale_count: [{ k: 'blind', dur: 3.5 }, { k: 'cage' }, { k: 'stack' }],
+  azgaroth:   [{ k: 'totem', n: 3, t: 16 }, { k: 'sweep', r: 6, arms: 2 }, { k: 'spread', r: 1 }],
+  hunger:     [{ k: 'cage', doom: 15 }, { k: 'totem', n: 2, t: 15 }, { k: 'stack' }], // generated bosses copy these, so keep the list short
+};
+for (const id in EXTRA_MECH) BOSS_MECH[id].seq.push(...EXTRA_MECH[id]);
 for (const id in BOSS_MECH) { MON_DEFS[id].mech = BOSS_MECH[id]; delete MON_DEFS[id].aoe; }
 // Compute absolute stats per monster from the zone baseline.
 const MONS = {};
@@ -919,6 +962,10 @@ function upgradeMech(mc, b) { // later ages: faster scripts, harder hits, more m
   if (!m.seq.some(s => s.k === 'mark')) m.seq.push({ k: 'mark', r: 1, n: 2 + b, gap: 1.2 });
   if (b >= 1) m.seq.push({ k: 'combo', s: [{ k: 'cross', len: 9 }, { k: 'xcross', len: 9 }] });
   if (b >= 3) m.seq.push({ k: 'combo', s: [{ k: 'ring', r1: 2, r2: 6 }, { k: 'mark', r: 1, n: 3, gap: 1 }] });
+  // the newer mechanics spread to every boss in later ages: a circling wave, then cages, then deadly cages
+  if (b >= 1 && !m.seq.some(s => s.k === 'sweep')) m.seq.push({ k: 'sweep', r: 5, arms: b >= 3 ? 2 : 1 });
+  if (b >= 2 && !m.seq.some(s => s.k === 'cage')) m.seq.push({ k: 'cage' });
+  if (b >= 3) for (const s of m.seq) if (s.k === 'cage') s.doom = s.doom || 15;
   return m;
 }
 BANDS.forEach((B, b) => BASE_THEMES.forEach((th, ti) => {
@@ -959,7 +1006,7 @@ const ZONE_IDX = {}; ZONES.forEach((z, i) => { ZONE_IDX[z.id] = i; z.idx = i; })
 // `z`: the zone whose monster strength the quest uses (one step above where it opens, so it is hard when it opens).
 const QUESTS = {
   ronin: { name: "The Ronin's Trial", open: 'sewers', z: 1, map: 'q_dojo', reward: ['katana'], limit: 180,
-    rule: 'No healing at all: potions, healing spells and healing runes are sealed. Dead players stay down.',
+    rule: 'No healing at all: health potions, healing spells, healing runes and Mana Ward are sealed. Dead players stay down.',
     desc: 'Ronin pour through the dojo gates without end. The Ronin Master joins after 20 seconds — defeat him before the party falls.' },
   sentinels: { name: 'The Mirror Sentinels', open: 'swamp', z: 3, map: 'q_hall', reward: ['magic_plate'], limit: 240,
     rule: 'Sentinels ignore weapon attacks: only spells and runes hurt them. A broken sentinel rebuilds itself after 10s unless all four are broken together. Dead players stay down.',
@@ -992,6 +1039,9 @@ const QUESTS = {
 };
 // quest-only monsters of the late quests (sprites: `look` = [monster to recolour, tint, amount])
 Object.assign(MON_DEFS, {
+  // boss mechanic objects: hp is set when they appear (a share of the boss's max HP)
+  doom_totem: { z: 1, name: 'Doom Totem', quest: true, object: true, still: true, hp: 1, atk: 0.1, spd: 1, look: ['golem', '#ff4010', 0.55] },
+  boss_cage:  { z: 1, name: 'Cage', quest: true, object: true, cage: true, still: true, hp: 1, atk: 0.1, spd: 1, look: ['golem', '#c0c8e0', 0.6] },
   storm_spirit: { z: 13, name: 'Storm Spirit', quest: true, hp: 1, atk: 1, spd: 2.8, ranged: { r: 4, dmg: 1.1, cd: 2.2, color: '#a0c0ff', magic: true }, look: ['frost_wisp', '#4080ff', 0.35] },
   twin_sun: { z: 19, name: 'The Solar King', quest: true, boss: true, hp: 40, atk: 2.6, arm: 2.2, spd: 2.3, look: ['pharaoh', '#ffa000', 0.35],
     mech: { gap: 3.6, dmg: 3, phases: [], seq: [{ k: 'cone', len: 5 }, { k: 'mark', r: 1, n: 2, gap: 1.2 }, { k: 'nova', r: 2 }] } },
@@ -1007,6 +1057,10 @@ Object.assign(MON_DEFS, {
     mech: { gap: 2.8, dmg: 3.4, phases: [0.8, 0.6, 0.4, 0.2], adds: 'voidling_3', addN: 4, seq: [{ k: 'mark', r: 2, n: 4, gap: 1 }, { k: 'combo', s: [{ k: 'cross', len: 10 }, { k: 'xcross', len: 10 }] },
       { k: 'leap', r: 2 }, { k: 'ring', r1: 2, r2: 6 }, { k: 'cone', len: 8 }, { k: 'combo', s: [{ k: 'nova', r: 3 }, { k: 'mark', r: 1, n: 2, gap: 1.2 }] }] } },
 });
+// quest bosses get the new mechanics too
+MON_DEFS.sanctum_lord.mech.seq.push({ k: 'blind', dur: 3 }, { k: 'spread', r: 1 });
+MON_DEFS.blood_priest.mech.seq.push({ k: 'sweep', r: 6, arms: 2 }, { k: 'cage', doom: 18 });
+MON_DEFS.ascended.mech.seq.push({ k: 'cage', doom: 15 }, { k: 'sweep', r: 7, arms: 2 }, { k: 'stack' }, { k: 'totem', n: 3, t: 16 }, { k: 'blind', dur: 3 });
 // The Gauntlet: echoes of five old bosses with third-age scripts, at quest strength, half their usual health
 const GAUNTLET = ['gorehorn', 'grukk', 'pharaoh', 'rimefang', 'azgaroth'].map(b => {
   const id = 'echo_' + b, d = JSON.parse(JSON.stringify(MON_DEFS[b]));
@@ -1764,7 +1818,7 @@ const Host = {
     this.save = migrateSave(save);
     this.S = { phase: 'lobby', map: 'temple', time: 0, players: new Map(), monsters: [], nextMid: 1, occ: new Map(),
       wave: 0, waveState: 'break', timer: 0, waveMax: 1, queue: [], spawnT: 0, zone: 0, tier: 0, selZone: 0, selTier: 0, counting: false, startT: 0, fx: [], runStats: null,
-      fields: [], tele: [], selQuest: null, quest: null, q: null };
+      fields: [], tele: [], pmarks: [], selQuest: null, quest: null, q: null };
     this.S.selZone = unlockedZones(this.save) - 1;
     if (!this.headless) {
       addEventListener('beforeunload', () => this.doSave());
@@ -1841,7 +1895,7 @@ const Host = {
   rebuildOcc() {
     const o = this.S.occ, W = this.map().W; o.clear();
     for (const P of this.S.players.values()) if (!P.dead) o.set(P.y * W + P.x, P);
-    for (const M of this.S.monsters) o.set(M.y * W + M.x, M);
+    for (const M of this.S.monsters) if (!M.noOcc) o.set(M.y * W + M.x, M); // cages sit on their prisoner's tile
     for (const f of this.S.fields) if (f.k === 'w') o.set(f.y * W + f.x, WALL_OCC); // magic walls block like creatures do
   },
   free(x, y) { const m = this.map(); return x >= 0 && y >= 0 && x < m.W && y < m.H && m.walk[y * m.W + x] && !this.S.occ.has(y * m.W + x); },
@@ -1877,7 +1931,7 @@ const Host = {
     for (const P of S.players.values()) this.updatePlayer(P, dt);
     if (S.phase === 'hunt') {
       if (S.quest) this.updateQuest(dt); else this.updateWave(dt);
-      this.updateFields(); this.updateTele();
+      this.updateFields(); this.updateTele(); this.updateObjects();
       for (const M of S.monsters.slice()) if (M.hp > 0) this.updateMonster(M, dt);
     }
     else if (S.phase === 'lobby') this.updateLobby(dt);
@@ -1912,6 +1966,7 @@ const Host = {
         }
       }
     }
+    if (P.caged) { if (!this.mon(P.caged)) P.caged = null; else return; } // caged: no moving or attacking until freed
     P.stepT -= dt;
     if (P.stepT <= 0 && (P.inDir[0] || P.inDir[1])) this.tryStep(P, P.inDir[0], P.inDir[1], this.speedOf(P));
     P.atkCd -= dt;
@@ -1949,7 +2004,7 @@ const Host = {
   startHunt() {
     const S = this.S, sv = this.save;
     if (S.selQuest && QUESTS[S.selQuest] && questOpen(sv, S.selQuest)) return this.startQuest(S.selQuest);
-    S.quest = null; S.fields = []; S.tele = []; this.resetStats(true);
+    S.quest = null; S.fields = []; S.tele = []; S.pmarks = []; this.resetStats(true);
     S.zone = clamp(S.selZone | 0, 0, unlockedZones(sv) - 1);
     const zone = ZONES[S.zone], pr = sv.prog[zone.id];
     S.tier = clamp(S.selTier | 0, 0, pr.maxTier);
@@ -2038,7 +2093,7 @@ const Host = {
       if (!gates.length) return false;
       [x, y] = gates[Math.floor(Math.random() * gates.length)];
     }
-    const d = MONS[type], tm = tierMul(S.tier), n = Math.max(1, S.players.size);
+    const d = MONS[type], tm = tierMul(S.tier), n = this.scaleN();
     const hp = Math.round(d.hp * tm.hp * (d.boss ? BAL.bossHp(n) : 1));
     const M = { id: S.nextMid++, type, x, y, hp, mhp: hp, dir: 's', stepT: 0.4, atkCd: 1, spCd: (d.aoe ? d.aoe.cd * 0.6 : 3), sumCd: d.summon ? d.summon.cd * 0.5 : 0, healCd: 2, rCd: 1,
       threat: {}, target: null, slowUntil: 0, paraUntil: 0, burnT: 0, dm: tm.dmg, summoned,
@@ -2071,15 +2126,16 @@ const Host = {
   },
   // ---------------------------------------------------------- quests (rules in QUESTS, data.js)
   startQuest(id) {
-    const S = this.S, sv = this.save, q = QUESTS[id], m = MAPS[q.map], n = Math.max(1, S.players.size);
+    const S = this.S, sv = this.save, q = QUESTS[id], m = MAPS[q.map], n = Math.max(2, S.players.size); // quests scale as for at least two players (see scaleN)
     S.quest = id; S.zone = q.z; S.tier = 0; S.map = q.map; S.phase = 'hunt';
-    S.monsters = []; S.queue = []; S.fields = []; S.tele = []; S.wave = 0; S.waveState = 'fight'; S.timer = S.waveMax = q.limit; this.resetStats(true);
+    S.monsters = []; S.queue = []; S.fields = []; S.tele = []; S.pmarks = []; S.wave = 0; S.waveState = 'fight'; S.timer = S.waveMax = q.limit; this.resetStats(true);
     S.runStats = { exp: 0, gold: 0, items: 0, startWave: 0, kills: 0, t0: S.time };
     S.q = { t: 0, spawnT: 3, charge: 0, boss: false, prog: 0, held: false, alt: 0 };
     S.occ.clear();
     for (const P of S.players.values()) {
       P.dead = false; P.reviveAt = 0; P.target = null; P.ready = false; P.poison = null; P.shield = null; P.hot = null;
       P.hp = P.st.maxHp; P.mp = P.st.maxMp; P.inDir = [0, 0]; this.place(P);
+      if (id === 'ronin') P.buffs.ward = 0; // no Mana Ward carried in from the temple
     }
     const st = sv.quests[id] || (sv.quests[id] = { done: 0, tries: 0 }); st.tries++;
     const boost = M => { M.mhp = M.hp = Math.round(M.mhp * BAL.bossHp(n)); };
@@ -2088,7 +2144,7 @@ const Host = {
       const demons = Math.max(2, Math.round(6 * BAL.partyCount(n))), flames = Math.max(1, Math.round(2 * BAL.partyCount(n)));
       m.mspots.slice(0, demons + flames).forEach(([x, y], i) => this.spawn(i < demons ? 'chamber_demon' : 'chamber_flame', { x, y }, false));
     }
-    if (id === 'vault') S.q.altars = m.altars.slice(0, clamp(n, 1, 4));
+    if (id === 'vault') S.q.altars = m.altars.slice(0, clamp(S.players.size, 1, 4)); // one altar per real player
     if (id === 'twins') { this.spawn('twin_sun', { x: 7, y: 8 }, false); this.spawn('twin_moon', { x: 17, y: 8 }, false); S.q.fall = {}; }
     if (id === 'sanctum') { this.spawn('sanctum_lord', { x: 12, y: 4 }, false); S.q.sink = 0; S.q.sinkT = 20; S.q.burnT = 1; }
     if (id === 'gauntlet') { S.q.gi = 0; S.q.gT = 2; }
@@ -2101,7 +2157,7 @@ const Host = {
     this.hook('start', -1, 0);
   },
   updateQuest(dt) {
-    const S = this.S, Q = S.q, n = Math.max(1, S.players.size), pc = BAL.partyCount(n);
+    const S = this.S, Q = S.q, n = this.scaleN(), pc = BAL.partyCount(n);
     Q.t += dt; S.timer -= dt; Q.spawnT -= dt;
     const trickle = (types, gap, cap) => {
       if (Q.spawnT > 0 || S.monsters.length >= cap) return;
@@ -2254,7 +2310,7 @@ const Host = {
   },
   toLobby() {
     const S = this.S;
-    S.phase = 'lobby'; S.map = 'temple'; S.monsters = []; S.queue = []; S.counting = false; S.fields = []; S.tele = []; S.quest = null; S.q = null;
+    S.phase = 'lobby'; S.map = 'temple'; S.monsters = []; S.queue = []; S.counting = false; S.fields = []; S.tele = []; S.pmarks = []; S.quest = null; S.q = null;
     S.occ.clear();
     for (const P of S.players.values()) {
       P.dead = false; P.target = null; P.ready = false; P.poison = null; P.hp = P.st.maxHp; P.mp = P.st.maxMp; P.buffs = {}; P.inDir = [0, 0];
@@ -2332,6 +2388,7 @@ const Host = {
   bossMech(M, d, dt) {
     const S = this.S, mc = d.mech, z = d.z, dmg = [Math.round(d.mdmg[0] * M.dm), Math.round(d.mdmg[1] * M.dm)];
     const alive = this.alivePlayers(); if (!alive.length) return;
+    this.updateSweep(M);
     // repeating marks under every player
     if (M.marks && S.time >= M.marks.next) {
       for (const P of alive) this.addTele(M, this.shape('circle', P.x, P.y, { r: M.marks.r }), teleDelay(M.marks.r + 1, z), dmg, '#ff40a0');
@@ -2353,7 +2410,7 @@ const Host = {
     }
     if (mc.phases && M.ph < mc.phases.length && M.hp <= M.mhp * mc.phases[M.ph]) {
       M.ph++; M.inv = true; M.invUntil = S.time + 20; M.mT = 1.5; M.adds = [];
-      const n = Math.max(1, Math.round(mc.addN * BAL.partyCount(Math.max(1, S.players.size))));
+      const n = Math.max(1, Math.round(mc.addN * BAL.partyCount(this.scaleN())));
       for (let i = 0; i < n && S.monsters.length < MON_CAP; i++) if (this.spawn(mc.adds, M)) M.adds.push(S.monsters[S.monsters.length - 1].id);
       this.fx({ k: 'say', mid: M.id, s: 'You cannot touch me!', c: '#ffe080' });
       this.log(d.name + ' is shielded! Kill its servants to break the shield.', '#ffe080');
@@ -2382,19 +2439,126 @@ const Host = {
         this.fx({ k: 'say', mid: M.id, s: 'Leap!', c: '#c040ff' }); return;
       }
       case 'combo': for (const s of st.s) this.mechStep(M, d, s, dmg); return;
+      case 'blind': // every player's screen goes dark for a few seconds; the next attack waits until they can see again
+        this.fx({ k: 'blind', d: st.dur }); this.fx({ k: 'say', mid: M.id, s: 'Darkness!', c: '#a080ff' });
+        M.mT = Math.max(M.mT, st.dur + 0.8); return;
+      case 'sweep': {
+        const n = st.n || 24, step = st.step || 0.3;
+        M.sweep = { a: Math.random() * 2 * Math.PI, i: 0, n, step, r: st.r, arms: st.arms || 1, dir: Math.random() < 0.5 ? 1 : -1, next: S.time + 0.4, dmg };
+        M.castUntil = S.time + 0.4 + n * step + BAL.sweepLead; M.mT = Math.max(M.mT, n * step + 1.5);
+        this.fx({ k: 'say', mid: M.id, s: 'The tide turns!', c: '#40e0ff' }); this.log('A wave circles ' + d.name + ' — step in behind it!', '#40e0ff'); return;
+      }
+      case 'totem': {
+        const m = this.map(), hp = Math.max(1, Math.round(M.mhp * BAL.totemHp));
+        let made = 0;
+        for (let tries = 0; tries < 80 && made < st.n; tries++) {
+          const x = 2 + Math.floor(Math.random() * (m.W - 4)), y = 2 + Math.floor(Math.random() * (m.H - 4));
+          if (!this.free(x, y) || cheb({ x, y }, M) < 3) continue;
+          this.addObject('doom_totem', x, y, hp, { owner: M.id, boomAt: S.time + st.t, dmg }); made++;
+        }
+        if (made) { this.fx({ k: 'say', mid: M.id, s: 'Doom approaches!', c: '#ff5030' }); this.log('Doom Totems rise! Destroy them within ' + st.t + 's or they explode over the whole arena.', '#ff5030'); }
+        return;
+      }
+      case 'cage': { // never the player the boss is fighting; needs someone left to break it
+        const pool = alive.filter(P => P.id !== M.target && !P.caged);
+        if (alive.length < 2 || !pool.length) return;
+        const P = pool[Math.floor(Math.random() * pool.length)], doom = st.doom && S.players.size >= 3;
+        const C = this.addObject('boss_cage', P.x, P.y, Math.max(1, Math.round(M.mhp * BAL.cageHp)), { owner: M.id, pid: P.id, noOcc: true, doomAt: doom ? S.time + st.doom : 0 });
+        P.caged = C.id; P.inDir = [0, 0];
+        this.fx({ k: 'say', mid: M.id, s: doom ? 'Your end is sealed!' : 'Stay put!', c: '#c0c0ff' });
+        this.log(P.name + ' is caged! Hit the cage to free them' + (doom ? ' — within ' + st.doom + 's or they die!' : '.'), '#c0c0ff');
+        this.tell(P, 'You are caged! Your friends must break the cage.', '#ff9090'); return;
+      }
+      case 'stack': { // one marked player; everyone standing with them shares the blow
+        if (alive.length < 2) return; // nothing to share alone
+        const O = alive[Math.floor(Math.random() * alive.length)], dur = st.dur || 6;
+        S.pmarks.push({ pid: O.id, kind: 'stack', r: 2, at: S.time + dur, dmg, mid: M.id });
+        this.fx({ k: 'pmark', id: O.id, r: 2, d: dur, c: '#40c0ff' });
+        if (alive.length > 1) this.log('Stand with ' + O.name + ' to share the blow!', '#40c0ff'); return;
+      }
+      case 'spread': { // a circle on everyone; overlapping circles hit twice
+        const dur = st.dur || 4;
+        for (const P of alive) { S.pmarks.push({ pid: P.id, kind: 'spread', r: st.r || 1, at: S.time + dur, dmg, mid: M.id }); this.fx({ k: 'pmark', id: P.id, r: st.r || 1, d: dur, c: '#ff9020' }); }
+        if (alive.length > 1) this.log('Spread out! Each circle hits everyone inside it.', '#ff9020'); return;
+      }
     }
     if (d.boss) this.fx({ k: 'say', mid: M.id, s: { nova: 'Feel my wrath!', ring: 'Come closer...', cone: 'Burn!', line: 'Strike!', cross: 'Nowhere to hide!', xcross: 'Nowhere to hide!' }[st.k] || '!', c: '#ff6060' });
   },
 
-  // ---------------------------------------------------------- monsters
+  // ---------------------------------------------------------- extra boss mechanics
+  // Objects (totems, cages) are monsters with MONS[type].object: no AI, no rewards, removed when their boss dies.
+  addObject(type, x, y, hp, extra) {
+    const S = this.S, M = Object.assign({ id: S.nextMid++, type, x, y, hp, mhp: hp, dir: 's', stepT: 9, atkCd: 9, spCd: 9, sumCd: 9, healCd: 9, rCd: 9,
+      threat: {}, target: null, slowUntil: 0, paraUntil: 0, burnT: 0, dm: 1, summoned: true, mT: 0, mi: 0, ph: 0, inv: false, castUntil: 0, fixUntil: 0, marks: null, tick: 0 }, extra || {});
+    S.monsters.push(M); if (!M.noOcc) S.occ.set(y * this.map().W + x, M);
+    return M;
+  },
+  // per-tick upkeep of objects and player-following markers (stack / spread)
+  updateObjects() {
+    const S = this.S;
+    for (const M of S.monsters.slice()) {
+      const d = MONS[M.type]; if (!d.object) continue;
+      const left = Math.ceil((M.boomAt || M.doomAt || 0) - S.time);
+      if ((M.boomAt || M.doomAt) && left !== M.tick && left > 0) { M.tick = left; this.fx({ k: 'num', x: M.x, y: M.y, v: left + 's', c: '#ff5040', up: 1 }); }
+      if (d.cage) {
+        const P = S.players.get(M.pid);
+        if (!P || P.dead || P.caged !== M.id) { this.removeObject(M); continue; }
+        M.x = P.x; M.y = P.y;
+        if (M.doomAt && S.time >= M.doomAt) {
+          this.log(P.name + ' was not freed in time and is crushed by the cage!', '#ff4040');
+          this.fx({ k: 'area', x: P.x, y: P.y, r: 1, c: '#ff2020' }); this.removeObject(M); this.killPlayer(P);
+        }
+      } else if (M.boomAt && S.time >= M.boomAt) { // doom totem: explodes over the whole arena
+        const m = this.map(); this.removeObject(M);
+        this.fx({ k: 'area', x: (m.W / 2) | 0, y: (m.H / 2) | 0, r: 12, c: '#ff3010' });
+        this.log('A Doom Totem explodes!', '#ff4040');
+        for (const P of this.alivePlayers()) this.hurtPlayer(P, Math.round(P.st.maxHp * BAL.totemPct), false, null, true); // one blast hurts, two kill
+      }
+    }
+    if (!S.pmarks || !S.pmarks.length) return;
+    const due = S.pmarks.filter(k => k.at <= S.time); if (!due.length) return;
+    S.pmarks = S.pmarks.filter(k => k.at > S.time);
+    const alive = this.alivePlayers(), box = (x, y, r) => { const t = []; for (let dy = -r; dy <= r; dy++) for (let dx = -r; dx <= r; dx++) t.push(x + dx, y + dy); return t; };
+    for (const k of due) {
+      const O = S.players.get(k.pid); if (!O || O.dead) continue;
+      const src = this.mon(k.mid), group = alive.filter(P => cheb(P, O) <= k.r);
+      this.fx({ k: 'boom', tl: box(O.x, O.y, k.r), c: k.kind === 'stack' ? '#40c0ff' : '#ff9020' });
+      if (k.kind === 'stack') { // shared blow: the more players under it, the less each takes; alone in a full party is deadly
+        for (const P of group) this.hurtPlayer(P, Math.round(P.st.maxHp * BAL.stackPct / Math.max(1, group.length)), false, src, true); // alone 140% of max HP, two 70%, four 35%
+        if (group.length < alive.length) this.log('Not everyone shared the blow on ' + O.name + '!', '#ff9060');
+      } else for (const P of group) this.hurtPlayer(P, ri(k.dmg[0], k.dmg[1]) + Math.round(P.st.maxHp * BAL.spreadPct), false, src, true); // spread: overlapping circles stack up
+    }
+  },
+  removeObject(M) {
+    const S = this.S, i = S.monsters.indexOf(M); if (i < 0) return;
+    S.monsters.splice(i, 1); const W = this.map().W; if (S.occ.get(M.y * W + M.x) === M) S.occ.delete(M.y * W + M.x);
+    for (const P of S.players.values()) { if (P.target === M.id) P.target = null; if (P.caged === M.id) P.caged = null; }
+  },
+  // rotating wave: a spoke sweeps around the boss; each tile is warned BLINK seconds ahead and hit once, so step in behind it
+  updateSweep(M) {
+    const S = this.S, w = M.sweep; if (!w || S.time < w.next) return;
+    const tiles = [];
+    w.used = w.used || [];
+    for (let k = 0; k < w.arms; k++) { // each arm hits a tile once per sweep, so standing in its wake is safe even next to the boss
+      const a = w.a + w.dir * w.i * (2 * Math.PI / w.n) + k * (2 * Math.PI / w.arms), used = w.used[k] = w.used[k] || new Set();
+      for (let s = 1; s <= w.r; s += 0.5) {
+        const x = Math.round(M.x + Math.cos(a) * s), y = Math.round(M.y + Math.sin(a) * s), key = x + y * 1000;
+        if (!used.has(key)) { used.add(key); tiles.push([x, y]); }
+      }
+    }
+    if (!tiles.length) { w.i++; w.next += w.step; if (w.i >= w.n) M.sweep = null; return; }
+    this.addTele(M, tiles, BAL.sweepLead, w.dmg, '#40e0ff');
+    w.i++; w.next += w.step; if (w.i >= w.n) M.sweep = null;
+  },
   updateMonster(M, dt) {
     const S = this.S, d = MONS[M.type];
     M.atkCd -= dt; M.stepT -= dt; M.spCd -= dt; M.sumCd -= dt; M.healCd -= dt; M.rCd -= dt;
+    if (d.object) return; // totems and cages just stand there (see updateObjects)
     if (d.mech) this.bossMech(M, d, dt);
     const casting = M.castUntil > S.time;
     // --- support: shamans & witches heal the most wounded ally in range
     if (d.heal && M.healCd <= 0) {
-      const hurt = S.monsters.filter(o => o.hp > 0 && o.hp < o.mhp * 0.8 && cheb(o, M) <= d.heal.r).sort((a, b) => a.hp / a.mhp - b.hp / b.mhp)[0];
+      const hurt = S.monsters.filter(o => o.hp > 0 && o.hp < o.mhp * 0.8 && !MONS[o.type].object && cheb(o, M) <= d.heal.r).sort((a, b) => a.hp / a.mhp - b.hp / b.mhp)[0];
       if (hurt) {
         M.healCd = d.heal.cd; const a = Math.min(hurt.mhp - hurt.hp, Math.round(d.heal.amt * tierMul(S.tier).hp));
         hurt.hp += a; this.fx({ k: 'area', x: hurt.x, y: hurt.y, r: 0, c: '#60ff60' }); this.fx({ k: 'num', x: hurt.x, y: hurt.y, v: '+' + a, c: '#60ff60' });
@@ -2503,6 +2667,11 @@ const Host = {
     S.monsters.splice(S.monsters.indexOf(M), 1);
     const W = this.map().W; if (S.occ.get(M.y * W + M.x) === M) S.occ.delete(M.y * W + M.x);
     for (const P of S.players.values()) if (P.target === M.id) P.target = null;
+    if (d.object) { // totems and cages: no corpse, no rewards; a broken cage frees its prisoner
+      for (const P of S.players.values()) if (P.caged === M.id) { P.caged = null; this.log(P.name + ' is free!', '#80ff90'); }
+      this.fx({ k: 'area', x: M.x, y: M.y, r: 0, c: '#ffffff' }); return;
+    }
+    if (d.boss) for (const o of S.monsters.slice()) if (o.owner === M.id && MONS[o.type].object) this.removeObject(o);
     this.fx({ k: 'die', x: M.x, y: M.y, ty: M.type });
     const exp = Math.round(d.exp * tm.exp * (M.summoned ? 0.3 : 1) * BAL.partyExp(Math.max(1, S.players.size)));
     // catch-up: members below the party's top level get up to 2x exp (BAL.catchUp)
@@ -2542,11 +2711,13 @@ const Host = {
   // ---------------------------------------------------------- damage & healing on players
   hurtPlayer(P, raw, melee, src, magic) {
     if (P.dead) return 0;
+    if (P.caged && this.mon(P.caged)) return 0; // the cage shields its prisoner: they can't dodge, so nothing hurts them (only a doom cage's countdown kills)
     const C = P.char, st = P.st, pierce = src && MONS[src.type].pierce;
     let d = raw;
     if (melee && st.def) d -= ri(0, Math.floor(st.def * (C.skills.shield + 5) / 30));
     if (!pierce) d -= magic ? ri(0, Math.floor(st.arm / 2)) : ri(Math.floor(st.arm / 2), st.arm);
     if (P.buffs.guard > this.S.time) d *= 0.6;
+    d *= (VOCS[C.voc] && VOCS[C.voc].dmgTaken) || 1; // knights shrug off 10% of every hit
     d = Math.round(d);
     if (src) { // monsters remember who they are fighting
       if (src.target == null) src.target = P.id;
@@ -2603,6 +2774,7 @@ const Host = {
   cast(P, id) {
     const S = this.S, C = P.char, sp = SPELLS[id], lv = C.spells[id];
     if (!sp || !lv || P.dead || !C.voc) return;
+    if (Array.isArray(C.bar) && !C.bar.includes(id)) return this.tell(P, sp.name + ' is not in your build. Add it in the Spells tab.', '#ff9090');
     const grp = 'g_' + spellGroup(id); // shared group cooldown (attack / heal / support)
     if (P.cds[id] > 0 || P.cds[grp] > 0) return;
     const cost = spellMana(id, P.st.maxMp);
@@ -2610,6 +2782,7 @@ const Host = {
     const offensive = ['target', 'chain', 'aoeTarget', 'aoeSelf', 'taunt'].includes(sp.kind);
     if (offensive && S.phase !== 'hunt') return this.tell(P, 'Save it for the hunt!', '#c0c0c0');
     if (HEAL_KINDS.includes(sp.kind) && this.noHeal()) return this.tell(P, 'Healing is sealed in this trial!', '#ff9090');
+    if (sp.buff === 'ward' && this.noHeal()) return this.tell(P, 'Mana Ward is sealed in this trial: it would turn mana into health.', '#ff9090');
     let M = null, A = null;
     if (['target', 'chain', 'aoeTarget'].includes(sp.kind)) {
       M = this.mon(P.target);
@@ -2686,6 +2859,8 @@ const Host = {
     }
   },
   noHeal() { return this.S.phase === 'hunt' && this.S.quest === 'ronin'; },
+  // Party size used to scale monster counts and boss HP. Quests are group trials: a solo player faces at least a duo's trial.
+  scaleN() { const n = Math.max(1, this.S.players.size); return this.S.quest && this.S.phase === 'hunt' ? Math.max(2, n) : n; },
   allyOf(P) { const a = this.S.players.get(P.ally); return a && !a.dead && a.char.voc ? a : null; },
   mostWounded(P, range, selfOnly) {
     if (selfOnly) return P;
@@ -2786,6 +2961,7 @@ const Host = {
     const S = this.S, P = S.players.get(pid);
     if (!P || !m) return;
     const C = P.char, sv = this.save, lobby = S.phase === 'lobby';
+    if (P.caged && this.mon(P.caged) && ['dir', 'cast', 'rune', 'pot'].includes(m.t)) { if (m.t !== 'dir') this.tell(P, 'You are caged! Your friends must break the cage.', '#ff9090'); return; }
     switch (m.t) {
       case 'dir': if (Array.isArray(m.d)) P.inDir = [clamp(m.d[0] | 0, -1, 1), clamp(m.d[1] | 0, -1, 1)]; break;
       case 'target': P.target = this.mon(m.id) ? m.id : null; break;
@@ -2828,9 +3004,15 @@ const Host = {
         if (C.level < sp.lvl) return this.tell(P, 'You need level ' + sp.lvl + ' to learn ' + sp.name + '.', '#ff9090');
         if (sv.gold < sp.price) return this.tell(P, 'The party needs ' + sp.price + ' gold.', '#ff9090');
         sv.gold -= sp.price; C.spells[m.s] = 1;
+        if (Array.isArray(C.bar) && C.bar.length < BAR_MAX) C.bar.push(m.s); // new spells join a chosen build while it has room
         this.hook('upgrade', P, 'learn', 1);
         this.log(P.name + ' learned ' + sp.name + '!', '#ffe080'); this.markMeta();
         break;
+      }
+      case 'bar': { // choose and order the spells in your build (any time, even mid-hunt)
+        if (!Array.isArray(m.v)) return;
+        const ids = [...new Set(m.v.filter(id => typeof id === 'string' && SPELLS[id] && C.spells[id]))].slice(0, BAR_MAX);
+        C.bar = ids; this.markMeta(); break;
       }
       case 'upspell': {
         const lv = C.spells[m.s];
@@ -3105,7 +3287,7 @@ const Client = {
     if (f.k === 'ban') return UI.banner(f.s, f.sub);
     if (f.k === 'rep') return UI.report(f.s, f.r);
     f.t = 0;
-    f.life = { num: 1.1, proj: 0.22, area: 0.5, puff: 0.4, blood: 1.2, die: 6, pdie: 8, boom: 0.45 }[f.k] || (f.k === 'tele' ? f.d : 1);
+    f.life = { num: 1.1, proj: 0.22, area: 0.5, puff: 0.4, blood: 1.2, die: 6, pdie: 8, boom: 0.45 }[f.k] || (f.k === 'tele' || f.k === 'pmark' || f.k === 'blind' ? f.d : 1);
     if (f.k === 'num') { // stack numbers on the same tile
       const same = V.fx.filter(o => o.k === 'num' && o.x === f.x && o.y === f.y && o.t < 0.3).length; f.off = same * 9;
       if (f.c === '#ff3030') V.fx.push({ k: 'blood', x: f.x, y: f.y, t: 0, life: 1.2 }); // physical hits bleed
@@ -3221,6 +3403,15 @@ const R = {
         } else { x.globalAlpha = 0.8 * (1 - p); x.fillStyle = '#fff4d0'; x.fillRect(px, py, T, T); x.fillStyle = f.c; x.fillRect(px + 4, py + 4, T - 8, T - 8); x.globalAlpha = 1; }
       }
     }
+    // ---- markers that follow a player (stack: share it, spread: keep away), filling up until they land
+    for (const f of V.fx) {
+      if (f.k !== 'pmark') continue;
+      const c = V.ps.get(f.id); if (!c || c.dd) continue;
+      const p = f.t / f.life, s = (2 * f.r + 1) * T, px = (c.rx - f.r) * T, py = (c.ry - f.r) * T;
+      x.fillStyle = f.c; x.globalAlpha = 0.18 + 0.08 * Math.sin(V.time * 12); x.fillRect(px, py, s, s);
+      x.globalAlpha = 0.45; const k = s * p; x.fillRect(px + (s - k) / 2, py + (s - k) / 2, k, k); x.globalAlpha = 1;
+      x.strokeStyle = f.c; x.lineWidth = 2; x.setLineDash([6, 4]); x.strokeRect(px + 1, py + 1, s - 2, s - 2); x.setLineDash([]);
+    }
     // ---- target marker (drawn on the floor of the target)
     const P = me();
     if (P && P.tg != null) { const t = V.ms.get(P.tg); if (t) { x.strokeStyle = '#ff2020'; x.lineWidth = 2; x.strokeRect(t.rx * T - 7, t.ry * T - 7, 31, 31); } }
@@ -3288,6 +3479,21 @@ const R = {
       const c = s.mid != null ? V.ms.get(s.mid) : V.ps.get(s.id); if (!c) continue;
       this.text(s.s, c.rx * T + 8, c.ry * T - 26 - (s.mid != null ? this.big(c) : 0), s.c, 10);
     }
+    // ---- blinded by a boss: everything goes dark except a faint circle around yourself
+    const bl = V.fx.find(f => f.k === 'blind');
+    if (bl) {
+      const mp = me(), a = Math.min(1, (bl.life - bl.t) / 0.4, bl.t / 0.25) * 0.97;
+      x.save(); x.setTransform(1, 0, 0, 1, 0, 0); x.fillStyle = 'rgba(0,0,0,' + a + ')';
+      x.beginPath(); x.rect(0, 0, x.canvas.width, x.canvas.height);
+      if (mp && !mp.dd) { x.restore(); x.save(); x.fillStyle = 'rgba(0,0,0,' + a + ')'; x.beginPath(); x.rect(-4000, -4000, 9000, 9000); x.arc(mp.rx * T + 8, mp.ry * T + 8, 26, 0, 7); }
+      x.fill('evenodd'); x.restore();
+    }  },
+  cage(c) { // iron bars drawn over the caged player (drawn up-left like everything standing)
+    const x = this.ctx, px = c.rx * T - 9, py = c.ry * T - 12;
+    x.fillStyle = 'rgba(120,140,190,0.25)'; x.fillRect(px, py, 30, 34);
+    x.fillStyle = '#5a6070'; x.fillRect(px - 1, py - 2, 32, 4); x.fillRect(px - 1, py + 32, 32, 4);
+    x.fillStyle = '#c8d0e0'; for (let i = 0; i < 5; i++) x.fillRect(px + 1 + i * 7, py, 2, 34);
+    x.fillStyle = '#ffffff'; x.globalAlpha = 0.5 + 0.3 * Math.sin(V.time * 6); x.fillRect(px + 1, py, 2, 34); x.globalAlpha = 1;
   },
   fire(px, py) {
     const x = this.ctx, t = V.time;
@@ -3333,6 +3539,7 @@ const R = {
     if (bf.includes('r')) { x.fillStyle = 'rgba(160,255,90,0.85)'; const k = (V.time * 2) % 1; x.fillRect(c.rx * T - 2, c.ry * T + 14 - k * 18, 2, 2); x.fillRect(c.rx * T + 16, c.ry * T + 18 - k * 18, 2, 2); }
   },
   drawMon(c) {
+    if (MONS[c.ty] && MONS[c.ty].cage) return this.cage(c);
     const s = MSPR[c.ty]; if (!s) return;
     const x = this.ctx, bob = c.moving ? (Math.floor(V.time * 7) % 2) : 0;
     const big = s.ext;
@@ -3385,6 +3592,17 @@ const UI = {
   tab: null, sideT: 0, keys: new Set(), lastDir: '0,0', hotbar: [], runebar: [], banT: null, classShown: false, aim: null, mouseTile: null,
 
   init() {
+    // ---- spell build: drag a bar slot to reorder, or drag a known spell from the list onto the bar
+    document.addEventListener('dragstart', e => { const el = e.target.closest && e.target.closest('[data-drag]'); if (el) e.dataTransfer.setData('text/plain', el.dataset.drag); });
+    document.addEventListener('dragover', e => { if (e.target.closest && e.target.closest('.build')) e.preventDefault(); });
+    document.addEventListener('drop', e => {
+      const bar = e.target.closest && e.target.closest('.build'); if (!bar) return; e.preventDefault();
+      const C = myChar(); if (!C) return; const src = e.dataTransfer.getData('text/plain'); const id = src.split(':')[1]; if (!SPELLS[id] || !C.spells[id]) return;
+      const slot = e.target.closest('.bslot'); const b = spellBar(C).filter(x => x !== id);
+      let at = slot ? b.indexOf(slot.dataset.v) : b.length; if (at < 0) at = b.length;
+      if (slot && spellBar(C).indexOf(id) >= 0 && spellBar(C).indexOf(id) < spellBar(C).indexOf(slot.dataset.v)) at++; // dragging right drops after the target
+      b.splice(at, 0, id); Net.send({ t: 'bar', v: b.slice(0, BAR_MAX) });
+    });
     // ---- clicks on anything with data-a send an action
     document.addEventListener('click', e => {
       const el = e.target.closest('[data-a]'); if (!el) return;
@@ -3394,6 +3612,9 @@ const UI = {
       if (a === 'htab') { this.htab = v; return this.renderPanel(); }
       if (a === 'close') return this.close();
       if (a === 'cast') return Net.send({ t: 'cast', s: v });
+      if (a === 'barrm' || a === 'baradd') { const C = myChar(); if (!C) return; const b = spellBar(C).filter(x => x !== v);
+        if (a === 'baradd') { if (spellBar(C).includes(v)) return Net.send({ t: 'bar', v: b }); if (b.length >= BAR_MAX) return this.log('Your build is full (' + BAR_MAX + ' spells). Remove one first.', '#ff9090'); b.push(v); }
+        return Net.send({ t: 'bar', v: b }); }
       if (a === 'rune') return this.useRune(v, false);
       if (a === 'ally') return Net.send({ t: 'ally', id: V.priv.al === v ? null : v });
       if (a === 'quest') return Net.send({ t: 'quest', q: v });
@@ -3601,7 +3822,7 @@ const UI = {
   },
   renderHotbar() {
     const C = myChar(); if (!C || !C.voc) { $('hotbar').innerHTML = ''; return; }
-    this.hotbar = Object.keys(SPELLS).filter(id => C.spells[id]).sort((a, b) => SPELLS[a].lvl - SPELLS[b].lvl);
+    this.hotbar = spellBar(C);
     const bag = V.meta.bag;
     // runes the party owns that this character can use, in RUNES order (Shift+1..9)
     this.runebar = Object.keys(RUNES).filter(id => bag[id] && runeAllowed(id, C.voc) && C.skills.ml >= RUNES[id].ml && C.level >= RUNES[id].lvl).slice(0, 10);
@@ -3671,7 +3892,7 @@ const UI = {
     const gold = V.meta.gold;
     const ids = Object.keys(SPELLS).filter(id => spellAllowed(id, C.voc)).sort((a, b) => SPELLS[a].lvl - SPELLS[b].lvl);
     return '<p class="hint">Spells are bought and upgraded with <b>party gold</b> up to level ' + SPELL_MAX + '. Each level: +15% power; −5% cooldown per level up to level 10. ' +
-      'Hotkeys 1-9, 0, -, = follow the order below. <b>Click a friend</b> on the map (or in the party list) to make them your ally: support spells and healing runes <b>always</b> go to them. Right-click yourself to clear. Without an ally they go to the most wounded friend.</p>' +
+      'Hotkeys 1-9, 0, -, = follow your <b>build</b> (up to ' + BAR_MAX + ' spells, change it any time): click a learned spell below to add it, click it in the build to remove it, drag to reorder. Only spells in your build can be cast. <b>Click a friend</b> on the map (or in the party list) to make them your ally: support spells and healing runes <b>always</b> go to them. Right-click yourself to clear. Without an ally they go to the most wounded friend.</p>' + this.buildRow(C) +
       ids.map(id => {
         const s = SPELLS[id], lv = C.spells[id] || 0, rng2 = spellRange(id, C, Math.max(1, lv));
         let btn;
@@ -3679,9 +3900,20 @@ const UI = {
         else if (lv >= SPELL_MAX) btn = '<button disabled>Max level</button>';
         else { const c = spellUpCost(id, lv); btn = '<button ' + (!lobby || gold < c ? 'disabled' : '') + ' data-a="upspell" data-v="' + id + '">Upgrade to ' + (lv + 1) + ' · ' + c + 'g</button>'; }
         const eff = rng2 ? (s.kind === 'shieldAlly' ? 'Absorbs ' : HEAL_KINDS.includes(s.kind) ? 'Heals ' : 'Damage ') + rng2[0] + '-' + rng2[1] : s.dur ? 'Duration ' + (s.dur + (Math.max(1, lv) - 1) * (s.durLv || 0)) + 's' : '';
-        return '<div class="spell' + (lv ? ' known' : '') + '"><img src="' + SPELL_ICON[id] + '"><div class="sd"><b>' + s.name + '</b> ' + (lv ? '<span class="lv">Lv ' + lv + '/' + SPELL_MAX + '</span>' : '<span class="lv dim">not learned · req. level ' + s.lvl + '</span>') +
+        const inBar = this.hotbar.includes(id);
+        return '<div class="spell' + (lv ? ' known' : '') + (inBar ? ' inbar' : '') + '"' + (lv ? ' data-a="baradd" data-v="' + id + '" draggable="true" data-drag="add:' + id + '" title="' + (inBar ? 'In your build — click to remove' : 'Click to add to your build') + '"' : '') + '><img src="' + SPELL_ICON[id] + '"><div class="sd"><b>' + s.name + '</b> ' + (lv ? '<span class="lv">Lv ' + lv + '/' + SPELL_MAX + '</span>' : '<span class="lv dim">not learned · req. level ' + s.lvl + '</span>') +
           '<div>' + s.desc + '</div><small>' + spellMana(id, cstats(C).maxMp) + ' mana' + (SPELL_MANA_PCT[id] ? ' (' + Math.round(SPELL_MANA_PCT[id] * 100) + '% of max, at least ' + s.mana + ')' : '') + ' · ' + spellCd(id, Math.max(1, lv)).toFixed(1) + 's cooldown (+' + SPELL_GROUP_CD[spellGroup(id)] + 's on all ' + spellGroup(id) + ' spells)' + (s.range ? ' · range ' + s.range : '') + (eff ? ' · ' + eff : '') + '</small></div>' + btn + '</div>';
       }).join('');
+  },
+  buildRow(C) {
+    const bar = spellBar(C);
+    let h = '<div class="build"><span class="bt">Build ' + bar.length + '/' + BAR_MAX + '</span>';
+    for (let i = 0; i < BAR_MAX; i++) {
+      const id = bar[i];
+      h += id ? '<div class="bslot" data-a="barrm" data-v="' + id + '" draggable="true" data-drag="bar:' + id + '" title="' + esc(SPELLS[id].name + ' — click to remove, drag to reorder') + '"><img src="' + SPELL_ICON[id] + '"><b>' + HOTKEYS[i] + '</b></div>'
+        : '<div class="bslot empty"><b>' + HOTKEYS[i] + '</b></div>';
+    }
+    return h + '</div>';
   },
   itemCell(id, n, act, extra = '') {
     const it = ITEMS[id];

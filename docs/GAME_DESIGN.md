@@ -67,7 +67,20 @@ Late spells (2026-12-10 expansion), giving every class goals up to level ~100:
 | Sorcerer | Empower (ally +25% damage, 'power') | Hellstorm | Cataclysm |
 | Druid | Regrowth (heal over time on an ally, lvl 15) | Lifebloom (party heal + cure) | Winter's Grasp |
 
+Level 300 / 700 / 1200 spells (owner: "only skills up to 95 feels shallow"), bigger and slower versions of each role so the whole range to level ~2000+ keeps unlocking things:
+
+| Class | Lvl 300 | Lvl 700 | Lvl 1200 |
+|---|---|---|---|
+| Knight | Blade Storm (2 sqm) | Unyielding (−40% damage, own 40s cooldown, so it fills the gaps between Iron Skins) | Sundering Blow (single target) |
+| Paladin | Sanctified Volley (3 sqm on target) | Radiant Mending (party heal + cure, 5 sqm) | Judgement (single target) |
+| Sorcerer | Chain Storm (5-target chain) | Supernova (4 sqm on target) | Singularity (6 sqm) |
+| Druid | Thornburst (3 sqm on target, slow) | Verdant Sanctuary (party heal + cure, 6 sqm) | Fury of the Wilds (6 sqm, slow) |
+
+They are about as strong per cast as the level-95 spells at the same spell level, scaled for their longer cooldowns. A fresh one is weaker than a maxed old one, so the build choice matters.
+
 All classes also get Mend (self-heal, free) and Swiftness.
+- **Builds (owner request):** the Spells tab starts with your build: up to 12 spells (`BAR_MAX`) on the hotkeys 1–9, 0, -, =. Click a learned spell in the list to add it, click it in the build to remove it, drag to reorder (also from the list onto the build). Only spells in the build can be cast. Stored per character as `char.bar`; without one, the build is every known spell by required level. New spells join a chosen build while it has room. Changeable any time, even mid-hunt.
+- **Knights take 10% less damage** from everything (`VOCS.knight.dmgTaken`), and mages pay 2.2× for shielding (was 1.8×). Owner report: a level-15 druid with a good helmet and shield out-tanked the knight. Measured: early on a druid's self-heal (two heal spells, ~78% of max HP per second at level 15) outweighs the knight's 2× HP, so a druid can face-tank weak mobs; from level ~150 the knight survives 3× more hits and the druid's healing can't keep up with real hits. The change keeps the early druid strong as a healer but makes the knight the better wall at every level.
 - Spells are bought with party gold.
 - Spells level up to 20 (`SPELL_MAX`): +15% power per level; cooldown −5% per level until level 10. Levels 11–20 are the long gold sink.
 - **Cooldowns, Tibia-style (owner request):** every spell has its own cooldown (`SPELL_CD`: basic attacks 2s, the strongest AoEs 30–40s) **and** a shared group cooldown (`SPELL_GROUP_CD`): attack 2s, heal 2s, support 1s. So you can't fire two attack spells at once, or heal yourself and a friend in the same moment. Spells whose cooldown went up hit harder per cast, and all attack spells ×`BAL.spellAtkMul` (1.5) to make up for the lost spell chaining.
@@ -80,7 +93,7 @@ All classes also get Mend (self-heal, free) and Swiftness.
 - **Rune drops:** 1.5% of kills (`BAL.runeDrop`) drop 1-2 runes; bosses drop 2-4 half the time. The rune is random from those with level requirement ≤ 8 + zone × 6.
 - **Hunts panel tabs:** *For your level* (default: the 3 highest open grounds whose minimum level is at or below the party's average level, plus the newest open one, the selected one and the next locked one), one tab per 10 grounds (only groups with an open ground), and *Quests*. An active run and a selected quest are always shown at the top.
 - **Character panel tooltips:** hover any level or skill row to see what it improves for your vocation and its training cost (`skillHelp` in data.js).
-- The hotbar keys 1–9, 0, -, = follow the spells' required level.
+- The hotbar keys 1–9, 0, -, = follow your build (see Builds above).
 - **Ally targeting.** Right-click a friend on the map (or click their row in the Party panel) to select them as your ally: a green dashed box. Every ally spell (heals, Guardian, Aegis, Empower, Regrowth) and the healing runes go to that ally. With no ally, heals go to the most wounded party member in range (Empower: yourself). Right-click them again to clear.
 
 ## Telegraphed attacks and boss scripts (owner request, PokeXGames-style)
@@ -94,6 +107,14 @@ All classes also get Mend (self-heal, free) and Swiftness.
 - **Movement speed** grows with level like the classic MMO: 2.6 tiles/s + 0.008 per level, capped at level 201 (4.2 tiles/s), plus gear and Swiftness. Monsters get +2.5% speed per zone (cap +40%).
 - **Pathing:** a monster that cannot reach its target switches to the nearest player it can reach instead of standing still.
 - **Damage that must be dodged (owner request):** boss and quest mechanics hit for zone damage **plus 33% of the victim's max HP** (`BAL.mechPct`), so three hits kill anyone at any level. Mob skills are ×`BAL.mobSkillDmg` (1.6).
+- **Extra boss mechanics (owner request, some in the style of raid games like Throne and Liberty):**
+    - **Blind:** every screen goes black except a small circle around your own character for 3–3.5s. The boss waits until sight returns before its next attack.
+    - **Circling wave (`sweep`):** one or two spokes of radius r rotate around the boss, one step every 0.3s. Each tile is warned `BAL.sweepLead` (0.9s) before it is hit, and each arm hits a tile only once per sweep, so step into the tiles it just passed (or leave its radius). The boss stands still meanwhile.
+    - **Cage:** a random player who is **not** the boss's target is caged (needs 2+ alive). They can't move or act, but the cage shields them from all damage. Friends free them by breaking the cage (`BAL.cageHp` = 3.5% of the boss's HP). **Doom cage** (Hunger, the Blood Priest, the Ascended and generated bosses from the third age): in parties of 3+ the prisoner dies if not freed in 15–18s.
+    - **Doom Totems:** 2–3 totems (each `BAL.totemHp` = 0.8% of boss HP) rise at least 3 sqm from the boss with a countdown (15–16s). Each one left standing explodes over the whole arena for 60% of everyone's max HP (`BAL.totemPct`): one hurts, two kill.
+    - **Stack (share the blow):** one player gets a blue square (2 sqm) for 6s. When it lands, everyone inside splits 140% of max HP (`BAL.stackPct`): alone it kills, two take 70% each, four take 35%. Not used when only one player is alive.
+    - **Spread:** everyone gets an orange circle for 4s; each circle hits everyone in it for zone damage + 25% max HP, so overlapping friends are hit twice.
+    - **Who has them:** Hydra (wave), Pharaoh (blind, wave), Ashwing (totems, stack), Rimefang (cage, spread), the Pale Count (blind, cage, stack), Azgaroth (totems, two-armed wave, spread), the Nameless Hunger (doom cage, totems, stack). Quest bosses: Sanctum Lord (blind, spread), Blood Priest (two-armed wave, doom cage), the Ascended (all of them). Generated bosses copy their base boss and add the wave (second age on) and a cage (third age on; doom cage from the fourth). (`EXTRA_MECH`, `upgradeMech` in data.js.)
 - **Combat report:** after each wave (and at the end of a hunt or quest) the chat log shows, for every player, damage dealt, damage taken, healing on self and healing on others.
 
 ## Runes (`RUNES` in data.js)
@@ -113,7 +134,7 @@ Optional, hard, one-time challenges with a unique reward on the first clear (lat
 
 | Quest | Opens with | Twist | Reward |
 |---|---|---|---|
-| The Ronin's Trial | Old Sewers | Endless ronin; the Ronin Master arrives at 20s. **No healing at all** (spells, heal runes, health potions). 3 min. | Katana (fast sword, 0.75× attack interval) |
+| The Ronin's Trial | Old Sewers | Endless ronin; the Ronin Master arrives at 20s. **No healing at all** (spells, heal runes, health potions, and Mana Ward, which turned mana potions into healing). Ronin are fast (2.8, master 2.9 tiles/s). 3 min. | Katana (fast sword, 0.75× attack interval) |
 | The Mirror Sentinels | Mirewood Swamp | 4 sentinels immune to auto-attacks; a broken one rebuilds after 10s unless all 4 are down together. Dead players stay down. 4 min. | Magic Plate Armor |
 | The Horned Vault | Sunscorch Ruins | One altar lights up per player; the seal charges only while every lit altar holds a living player and decays otherwise. Fallen players return after 15s. 5 min. | Demon Helmet |
 | The Annihilation Chamber | Dragon's Roost | Sealed room, everything at once (6 demons and flames, boss-scaled HP). Deaths are permanent. 10 min. | Annihilator, Doom Bow, Hellfire Wand, Hellfire Rod (one each) |
@@ -125,6 +146,9 @@ Optional, hard, one-time challenges with a unique reward on the first clear (lat
 | The Ascension | Frozen Starfall (#46) | Final raid boss: four shield phases with void adds and every mechanic in the game. Deaths are permanent. 12 min. | Ring and Amulet of Ascension |
 
 Quests 5–10 open with generated hunting grounds (`open: 'z12'` and so on; `#n` is the zone index) and use the monster strength of the zone after it.
+
+- **Quests are group trials:** monster counts and boss HP scale as for at least **two** players (`Host.scaleN`), so a solo player faces a duo's trial. Owner report: a level-15 druid finished the Ronin trial solo too easily (Mana Ward + mana potions as healing, solo scaling, and kiting with Swiftness).
+- Quest rewards are fixed unique items, always the same (the Katana is never a random rarity). Uniques glow teal in the bag; rarity items have a coloured border (legendary is orange).
 
 Quest monsters give gold and exp but no loot. Simulated 4-bot parties need 1–3 tries per quest.
 

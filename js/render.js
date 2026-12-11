@@ -56,7 +56,7 @@ const Client = {
     if (f.k === 'ban') return UI.banner(f.s, f.sub);
     if (f.k === 'rep') return UI.report(f.s, f.r);
     f.t = 0;
-    f.life = { num: 1.1, proj: 0.22, area: 0.5, puff: 0.4, blood: 1.2, die: 6, pdie: 8, boom: 0.45 }[f.k] || (f.k === 'tele' ? f.d : 1);
+    f.life = { num: 1.1, proj: 0.22, area: 0.5, puff: 0.4, blood: 1.2, die: 6, pdie: 8, boom: 0.45 }[f.k] || (f.k === 'tele' || f.k === 'pmark' || f.k === 'blind' ? f.d : 1);
     if (f.k === 'num') { // stack numbers on the same tile
       const same = V.fx.filter(o => o.k === 'num' && o.x === f.x && o.y === f.y && o.t < 0.3).length; f.off = same * 9;
       if (f.c === '#ff3030') V.fx.push({ k: 'blood', x: f.x, y: f.y, t: 0, life: 1.2 }); // physical hits bleed
@@ -172,6 +172,15 @@ const R = {
         } else { x.globalAlpha = 0.8 * (1 - p); x.fillStyle = '#fff4d0'; x.fillRect(px, py, T, T); x.fillStyle = f.c; x.fillRect(px + 4, py + 4, T - 8, T - 8); x.globalAlpha = 1; }
       }
     }
+    // ---- markers that follow a player (stack: share it, spread: keep away), filling up until they land
+    for (const f of V.fx) {
+      if (f.k !== 'pmark') continue;
+      const c = V.ps.get(f.id); if (!c || c.dd) continue;
+      const p = f.t / f.life, s = (2 * f.r + 1) * T, px = (c.rx - f.r) * T, py = (c.ry - f.r) * T;
+      x.fillStyle = f.c; x.globalAlpha = 0.18 + 0.08 * Math.sin(V.time * 12); x.fillRect(px, py, s, s);
+      x.globalAlpha = 0.45; const k = s * p; x.fillRect(px + (s - k) / 2, py + (s - k) / 2, k, k); x.globalAlpha = 1;
+      x.strokeStyle = f.c; x.lineWidth = 2; x.setLineDash([6, 4]); x.strokeRect(px + 1, py + 1, s - 2, s - 2); x.setLineDash([]);
+    }
     // ---- target marker (drawn on the floor of the target)
     const P = me();
     if (P && P.tg != null) { const t = V.ms.get(P.tg); if (t) { x.strokeStyle = '#ff2020'; x.lineWidth = 2; x.strokeRect(t.rx * T - 7, t.ry * T - 7, 31, 31); } }
@@ -239,6 +248,21 @@ const R = {
       const c = s.mid != null ? V.ms.get(s.mid) : V.ps.get(s.id); if (!c) continue;
       this.text(s.s, c.rx * T + 8, c.ry * T - 26 - (s.mid != null ? this.big(c) : 0), s.c, 10);
     }
+    // ---- blinded by a boss: everything goes dark except a faint circle around yourself
+    const bl = V.fx.find(f => f.k === 'blind');
+    if (bl) {
+      const mp = me(), a = Math.min(1, (bl.life - bl.t) / 0.4, bl.t / 0.25) * 0.97;
+      x.save(); x.setTransform(1, 0, 0, 1, 0, 0); x.fillStyle = 'rgba(0,0,0,' + a + ')';
+      x.beginPath(); x.rect(0, 0, x.canvas.width, x.canvas.height);
+      if (mp && !mp.dd) { x.restore(); x.save(); x.fillStyle = 'rgba(0,0,0,' + a + ')'; x.beginPath(); x.rect(-4000, -4000, 9000, 9000); x.arc(mp.rx * T + 8, mp.ry * T + 8, 26, 0, 7); }
+      x.fill('evenodd'); x.restore();
+    }  },
+  cage(c) { // iron bars drawn over the caged player (drawn up-left like everything standing)
+    const x = this.ctx, px = c.rx * T - 9, py = c.ry * T - 12;
+    x.fillStyle = 'rgba(120,140,190,0.25)'; x.fillRect(px, py, 30, 34);
+    x.fillStyle = '#5a6070'; x.fillRect(px - 1, py - 2, 32, 4); x.fillRect(px - 1, py + 32, 32, 4);
+    x.fillStyle = '#c8d0e0'; for (let i = 0; i < 5; i++) x.fillRect(px + 1 + i * 7, py, 2, 34);
+    x.fillStyle = '#ffffff'; x.globalAlpha = 0.5 + 0.3 * Math.sin(V.time * 6); x.fillRect(px + 1, py, 2, 34); x.globalAlpha = 1;
   },
   fire(px, py) {
     const x = this.ctx, t = V.time;
@@ -284,6 +308,7 @@ const R = {
     if (bf.includes('r')) { x.fillStyle = 'rgba(160,255,90,0.85)'; const k = (V.time * 2) % 1; x.fillRect(c.rx * T - 2, c.ry * T + 14 - k * 18, 2, 2); x.fillRect(c.rx * T + 16, c.ry * T + 18 - k * 18, 2, 2); }
   },
   drawMon(c) {
+    if (MONS[c.ty] && MONS[c.ty].cage) return this.cage(c);
     const s = MSPR[c.ty]; if (!s) return;
     const x = this.ctx, bob = c.moving ? (Math.floor(V.time * 7) % 2) : 0;
     const big = s.ext;

@@ -67,7 +67,7 @@ const Bot = {
           if (!spellAllowed(id, C.voc)) continue;
           const lv = C.spells[id];
           if (!lv) { if (C.level >= SPELLS[id].lvl) opts.push([SPELLS[id].price, { t: 'learn', s: id }]); }
-          else if (lv < SPELL_MAX && !(['swift', 'challenge', 'warcry', 'manaward', 'ironskin', 'guardian', 'empower'].includes(id) && lv >= 3)) opts.push([spellUpCost(id, lv) * (id === 'swift' ? 3 : 1), { t: 'upspell', s: id }]);
+          else if (lv < SPELL_MAX && !(['swift', 'challenge', 'warcry', 'manaward', 'ironskin', 'unyielding', 'guardian', 'empower'].includes(id) && lv >= 3)) opts.push([spellUpCost(id, lv) * (id === 'swift' ? 3 : 1), { t: 'upspell', s: id }]);
         }
         for (const id of shopList(sv)) {
           const it = ITEMS[id]; if (!it.slot) continue;
@@ -143,6 +143,9 @@ const Bot = {
     }
     if (S.quest === 'ritual') { const tot = mons.filter(m => m.type === 'blood_totem').sort((a, b) => d(a) - d(b))[0]; if (tot) T = tot; }
     if (S.quest === 'twins') { const k = mons.filter(m => m.type === 'twin_sun' || m.type === 'twin_moon').sort((a, b) => b.hp / b.mhp - a.hp / a.mhp)[0]; if (k) T = k; }
+    // boss objects come first: break cages (not your own) and doom totems; the knight keeps the boss busy if anyone else can help
+    const objs = mons.filter(m => MONS[m.type].object && m.pid !== P.id).sort((a, b) => (MONS[b.type].cage ? 1 : 0) - (MONS[a.type].cage ? 1 : 0) || d(a) - d(b));
+    if (objs.length && !(voc === 'knight' && players.filter(q => !q.dead && !q.caged).length > 2)) T = objs[0];
     if (T && T.id !== P.target) H.act(P.id, { t: 'target', id: T.id });
     // movement
     let dir = [0, 0];
@@ -160,6 +163,19 @@ const Bot = {
         }
         if (best && bs > 1) dir = best;
       } else if (T && d(T) > Math.min(range, 4)) dir = [Math.sign(T.x - P.x), Math.sign(T.y - P.y)];
+    }
+    // stack: everyone joins the marked player; spread: step away from anyone within 2 tiles
+    const pm = S.pmarks || [];
+    const stk = pm.find(k => k.kind === 'stack'), O = stk && S.players.get(stk.pid);
+    if (O && O !== P && !O.dead && cheb(P, O) > 1) dir = walk(O.x, O.y);
+    else if (O === P) { const near = players.filter(q => q !== P && !q.dead && !q.caged).sort((a, b) => cheb(a, P) - cheb(b, P))[0]; dir = near && cheb(near, P) > 1 ? walk(near.x, near.y) : [0, 0]; } // the marked player heads for the closest friend
+    else if (pm.some(k => k.kind === 'spread')) {
+      const others = players.filter(q => q !== P && !q.dead);
+      if (others.some(q => cheb(q, P) <= 2)) {
+        let best = null, bs = -1;
+        for (const [dx, dy] of DIRS8) { if (!H.free(P.x + dx, P.y + dy)) continue; const sc = Math.min(...others.map(q => Math.max(Math.abs(q.x - P.x - dx), Math.abs(q.y - P.y - dy)))); if (sc > bs) { bs = sc; best = [dx, dy]; } }
+        if (best) dir = best;
+      }
     }
     // dodge telegraphs: step off warned tiles (bots react after ~0.3s, like a person would), never step onto one
     if (!SIM.opts.noDodge && (S.tele.length || (S.q && S.q.sink))) {
@@ -192,12 +208,14 @@ const Bot = {
     const hurt = allies.filter(q => q.hp / q.st.maxHp < 0.6 && cheb(q, P) <= 6);
     const ally = H.allyOf(P), allyR = ally ? ally.hp / ally.st.maxHp : 1;
     if (voc === 'druid') {
+      if (hurt.length >= 2 && has('sanctuary')) return H.act(P.id, { t: 'cast', s: 'sanctuary' });
       if (hurt.length >= 2 && has('lifebloom')) return H.act(P.id, { t: 'cast', s: 'lifebloom' });
       if (hurt.length >= 2 && has('grove')) return H.act(P.id, { t: 'cast', s: 'grove' });
       if (ally && allyR < 0.85 && !ally.hot && cheb(ally, P) <= 7 && has('regrowth')) return H.act(P.id, { t: 'cast', s: 'regrowth' });
       if (hurt.length && has('soothe')) { const a = P.ally; P.ally = null; H.act(P.id, { t: 'cast', s: 'soothe' }); P.ally = a; return; }
     }
     if (voc === 'paladin') {
+      if (hurt.length >= 2 && has('radiance')) return H.act(P.id, { t: 'cast', s: 'radiance' });
       if (hurt.length >= 2 && has('salvation')) return H.act(P.id, { t: 'cast', s: 'salvation' });
       if (ally && allyR < 0.7 && !ally.shield && cheb(ally, P) <= 6 && has('aegis')) return H.act(P.id, { t: 'cast', s: 'aegis' });
       if (hurt.some(q => q.hp / q.st.maxHp < 0.45) && has('blessed')) { const a = P.ally; P.ally = null; H.act(P.id, { t: 'cast', s: 'blessed' }); P.ally = a; return; }
@@ -212,11 +230,14 @@ const Bot = {
       if (has('warcry') && mons.filter(m => MONS[m.type].ranged && cheb(m, P) <= 7 && m.target && m.target !== P.id).length >= 2) return H.act(P.id, { t: 'cast', s: 'warcry' });
       if (has('challenge') && mons.some(m => cheb(m, P) <= 3 && m.target && m.target !== P.id)) return H.act(P.id, { t: 'cast', s: 'challenge' });
       if (has('ironskin') && adj >= 3 && !(P.buffs.guard > S.time)) return H.act(P.id, { t: 'cast', s: 'ironskin' });
+      if (has('unyielding') && adj >= 3 && !(P.buffs.guard > S.time)) return H.act(P.id, { t: 'cast', s: 'unyielding' });
     }
     if (MAGE(voc) && has('manaward') && !(P.buffs.ward > S.time) && P.mp > P.st.maxMp * 0.5) return H.act(P.id, { t: 'cast', s: 'manaward' });
     // damage: best available spell, keeping mana for a heal
     const reserve = MAGE(voc) || voc === 'paladin' ? 40 : 20;
-    const ids = Object.keys(C.spells).filter(id => has(id) && P.mp - SPELLS[id].mana >= reserve).sort((a, b) => SPELLS[b].price - SPELLS[a].price);
+    const hits = id => { const s = SPELLS[id]; return s.kind === 'aoeSelf' ? mons.filter(m => cheb(m, P) <= s.r).length : s.kind === 'aoeTarget' ? (T ? mons.filter(m => cheb(m, T) <= s.r).length : 0) : s.kind === 'chain' ? Math.min(mons.length, (s.jumps || 0) + 1) : 1; };
+    const pw = id => { const r = spellRange(id, C, C.spells[id]); return r ? (r[0] + r[1]) * hits(id) : 0; }; // most total damage first (a maxed old spell can beat a fresh new one)
+    const ids = Object.keys(C.spells).filter(id => has(id) && P.mp - SPELLS[id].mana >= reserve).sort((a, b) => pw(b) - pw(a) || SPELLS[b].price - SPELLS[a].price);
     for (const id of ids) {
       const s = SPELLS[id];
       if (s.kind === 'aoeSelf') { if (mons.filter(m => cheb(m, P) <= s.r).length >= 2) return H.act(P.id, { t: 'cast', s: id }); }

@@ -32,7 +32,7 @@
   - `Host.kick(pid)` (host right-clicks a friend in the party list, then confirms) sends `{t:'kick'}`, then closes the connection; the client shows "You were kicked from the room". They can rejoin with the code (light security by design).
 - **Intents** (handled in `Host.act`):
   - Movement and combat: `dir` (held direction), `target`, `cast`, `pot`, `rune` (`{r, x, y}`; target runes use the current target), `ally` (`{id}` or `id: null`).
-  - Character: `class`, `spend`, `learn`, `upspell`, `equip`, `unequip`.
+  - Character: `class`, `spend`, `learn`, `upspell`, `bar` (`{t:'bar', v:[spell ids]}`: the spell build, validated by the host), `equip`, `unequip`.
   - Shop and lobby: `buy`, `sell`, `sellJunk`, `ready`, `chat`.
   - Host only: `zone`, `tier`, `quest` (select or toggle a quest instead of a zone), `retreat`, `abandon`.
   - Lobby-only actions are rejected during a hunt.
@@ -45,6 +45,7 @@
     - `m`: monster rows that changed. Layout: `[id, type, x, y, hp, maxHp, dir, speed, invulnerable]`.
     - Telegraphs cost no per-tick data: `fx {k:'tele', tl:[x,y,x,y...], d: windup, c}` is sent once and clients animate it; `fx {k:'boom', tl, c}` when it lands. The host keeps the authoritative list in `S.tele` (`Host.addTele / updateTele`).
     - `fx {k:'rep', s: title, r: [[name, dealt, taken, healedSelf, healedOthers]]}`: the wave/hunt combat report.
+    - Boss mechanics, also sent once: `fx {k:'blind', d}` (clients black out the screen for d seconds), `fx {k:'pmark', id, r, d, c}` (a stack or spread square that follows player id for d seconds). Totems and cages are ordinary monsters (`MONS[type].object`) in the snapshot, so they cost nothing extra; cages are left out of `S.occ` (`noOcc`) so they sit on their prisoner.
     - `gp`/`gm`: ids of players or monsters that are gone.
     - `fx`: events (damage numbers, projectiles, areas, deaths, logs, banners, speech).
     - `me`: the receiving player's private data `[spellCooldowns, potionCd, allyId, runeCd]`.
@@ -72,7 +73,7 @@
 ```js
 { v: 2, code: 'TP8ET', gold, bag: { itemId: count },
   chars: { [name]: { name, voc, level, exp /*unspent*/, totalExp, skills: {sword,axe,club,dist,shield,ml},
-                     equip: { head, neck, body, weapon, shield, legs, ring, feet }, spells: { id: level }, kills, deaths } },
+                     equip: { head, neck, body, weapon, shield, legs, ring, feet }, spells: { id: level }, bar?: [spell ids] (the build; optional, older saves have none), kills, deaths } },
   prog: { [zoneId]: { maxTier, clears, best } },   // a key exists only when the zone is unlocked
   run: null | { zone, tier, wave },                // resume point of an interrupted hunt
   quests: { [questId]: { done, tries } },          // added 2026-12-10; migrateSave adds {} when missing

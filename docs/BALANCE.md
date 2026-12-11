@@ -47,6 +47,13 @@ Sources: Eric Guan, *Idle Game Design Principles*; Game Developer, *The Math of 
 | `BAL.mobSkillDmg` | 1.6 | Telegraphed mob skills vs the old instant AoE |
 | `BAL.mechDmg` / `BAL.mechPct` | 1.0 / 0.33 | Boss and quest mechanics: zone atk × `BOSS_MECH.dmg` × mechDmg, plus 33% of the victim's max HP |
 | `BAL.healMul` / `BAL.wardShare` | 0.75 / 0.5 | Self-heals only ×0.75 (heals on others full); Mana Ward soaks half of each hit |
+| `BAL.totemPct` / `BAL.totemHp` | 0.6 / 0.008 | Doom Totem blast: 60% of everyone's max HP per totem left standing; each totem has 0.8% of its boss's HP |
+| `BAL.stackPct` | 1.4 | Stack: everyone within 2 sqm of the marked player splits 140% of max HP (alone dead, 2 → 70%, 4 → 35%) |
+| `BAL.spreadPct` | 0.25 | Spread circle: zone mechanic damage + 25% max HP to everyone inside it |
+| `BAL.cageHp` | 0.035 | Cage HP as a share of its boss's HP; doom cages kill after 15–18s (parties of 3+) |
+| `BAL.sweepLead` | 0.9 | Circling wave: seconds of warning per tile (one step every 0.3s, 24 steps) |
+| `VOCS.knight.dmgTaken` | 0.9 | Knights take 10% less damage from everything |
+| `Host.scaleN` | max(2, party) in quests | Quests scale monster counts and boss HP as for at least two players |
 | `BAL.catchUp` | r < 1: min(2, max(1.1, 1 + 2.5 (1 − r)²)); r = 1: 1 | Exp multiplier from level / party top level |
 | `BAL.runeDrop` | 0.015 | Chance per kill for 1-2 runes (bosses 50% for 2-4); was 0.04 / 2-5, too many |
 | `RARITY` | u/r/e/l: ch 18/7/2/0.5%, ahead 0.5/1/2/3 tiers | Drop rarity per gear drop (bosses ×3 chance); stats = shop item `ahead` tiers on × `famTwist` (0.98–1.04); regen keeps 1 decimal |
@@ -162,5 +169,9 @@ Wave-1 danger on a fresh character:
 14. **Heal group cooldown 1s → 2s, rune drops, catch-up exp.** Owner could still Mend and heal a friend at once. The 2s heal group slowed the bots: 40h run reached zone 44 (zone 9 at 939 min, run-to-run noise there is ±150 min), so a full clear is now ~44h. Accepted: the owner wants it hard.
 15. **Rarity vs next tier.** Test: rarity item of tier t vs shop item of tier t+1. Before: in zones 1–10 uncommon was ~0.8×, rare ~0.9×, and rings ≤0.86× even at legendary (an older check claimed amulets were 2–4× better, but it measured their tiny armour, not HP). Late: 1.02/1.09/1.18/1.33×. Now early ≈ 0.93–1.03 / 1.0–1.18 / 1.08–1.29 / 1.22–1.66× by family, rings and amulets 1.03–1.40×. 40h sim: zone 47, all quests (pacing unchanged within noise).
 16. **Rarity = tiers ahead.** Owner: drops are rare and split 4 ways, so a legendary should last ~3 hunting grounds, epic 2, rare 1. Checked: each matches the shop item that many tiers on at 0.98–1.09×. Late legendaries are weaker than before (was ~6 tiers ahead). 40h sim: zone 45, 9 quests, same pacing within noise.
+17. **Boss mechanics, builds, late spells, knight tankiness, quest scaling.** New boss mechanics (blind, circling wave, cage / doom cage, Doom Totems, stack, spread); spell builds; 12 spells at levels 300/700/1200; knights take 10% less damage, mages pay 2.2× for shielding; quests scale as for at least two players; Mana Ward sealed in the Ronin trial.
+    - First 40h run reached only zone 20–28. Causes: bots cast spells in price order, so the new low-level late spells replaced maxed level-20 ones (fixed: bots now rank by damage × monsters hit); stack was 1 sqm and often blocked by monsters (now 2 sqm, 6s, fixed 140% max HP split); totems were too tough to break in time (3% → 0.8% of boss HP, 12–14s → 15–16s, blast 70% + zone damage → 60% max HP); caged players could not dodge telegraphs (cages now shield their prisoner); the Nameless Hunger carried 5 extras that every generated boss copied (now 3).
+    - A/B on the same machine, 40h, quests on: old code 48 zones and 10 quests (zone 9 at 781 min, zone 28 at 1903); new code 45 zones and 9 quests (zone 9 at 757, zone 28 at 1900, zone 35 at 2065), levels ~2170–2430. Slightly harder, as the owner wants. Deaths: knight 327, druid 391, paladin 390, sorcerer 531 (knight still the tankiest).
+    - Druid vs knight (analytic, equal tier gear): at level 15 a druid self-heals ~78% of max HP/s against the knight's 16%, so it can face-tank weak early mobs; from level ~150 the knight survives ~3× more hits than the druid and outheals hits better. Kept the druid's early heal, added the knight's flat 10% reduction.
 
 Re-run the simulator after any change to costs, monster stats, waves, loot or spells, and update the tables above.
