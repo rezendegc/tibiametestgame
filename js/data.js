@@ -1,7 +1,10 @@
 'use strict';
 // ===================== Core constants =====================
 const T = 32;                       // tile size in pixels
-const SAVE_KEY = 'rookguard_save_v1';
+const SAVE_KEY = 'rookguard_save_v1';  // slot 1 (never rename: older saves live here)
+const SAVE_SLOTS = 5, SLOT_KEY = 'rookguard_slot';
+// Save slots: slot 1 is the original key, slot n is SAVE_KEY + '_s' + n.
+function saveKeyFor(n) { return n > 1 ? SAVE_KEY + '_s' + n : SAVE_KEY; }
 const NAME_KEY = 'rookguard_name';
 const MAX_PLAYERS = 4;
 const ATK_SPEED = 1.6;              // seconds between auto attacks

@@ -80,7 +80,7 @@ const Host = {
 
   doSave() {
     if (!this.save || this.headless) return;
-    try { this.save.updated = Date.now(); localStorage.setItem(SAVE_KEY, JSON.stringify(this.save)); this.lastSaveAt = Date.now(); this.markMeta(); }
+    try { this.save.updated = Date.now(); localStorage.setItem(this.saveKey || SAVE_KEY, JSON.stringify(this.save)); this.lastSaveAt = Date.now(); this.markMeta(); }
     catch (e) { console.warn('save failed', e); }
   },
 

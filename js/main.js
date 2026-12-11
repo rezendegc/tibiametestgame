@@ -9,7 +9,9 @@ const Main = {
     $('tName').value = nm;
     const hash = (location.hash || '').replace('#', '').toUpperCase();
     if (/^[A-Z0-9]{5}$/.test(hash)) $('tCode').value = hash;
+    this.slot = clamp(+localStorage.getItem(SLOT_KEY) || 1, 1, SAVE_SLOTS);
     this.showSaveInfo();
+    $('tSlots').addEventListener('click', e => { const b = e.target.closest('[data-slot]'); if (!b) return; this.slot = +b.dataset.slot; localStorage.setItem(SLOT_KEY, this.slot); this.status(''); this.showSaveInfo(); });
     $('bNew').onclick = () => this.host(true);
     $('bContinue').onclick = () => this.host(false);
     $('bJoin').onclick = () => this.join();
@@ -18,9 +20,17 @@ const Main = {
     $('bImport').onclick = () => $('fImport').click();
     $('fImport').onchange = e => this.importSave(e.target.files[0]);
   },
-  loadSave() { try { const s = JSON.parse(localStorage.getItem(SAVE_KEY)); return s && s.chars ? s : null; } catch (e) { return null; } },
+  key() { return saveKeyFor(this.slot || 1); },
+  loadSave(n) { try { const s = JSON.parse(localStorage.getItem(n ? saveKeyFor(n) : this.key())); return s && s.chars ? s : null; } catch (e) { return null; } },
   showSaveInfo() {
     const s = this.loadSave();
+    let h = '';
+    for (let n = 1; n <= SAVE_SLOTS; n++) {
+      const o = this.loadSave(n), top = o ? Object.values(o.chars).filter(c => c.voc).sort((a, b) => b.level - a.level)[0] : null;
+      h += '<button data-slot="' + n + '" class="' + (n === this.slot ? 'on' : '') + '" title="' + (o ? esc(Object.values(o.chars).map(c => c.name).join(', ')) : 'Empty slot') + '">Slot ' + n + '<small>' + (o ? esc(top ? top.name + ' ' + top.level : 'new world') : 'empty') + '</small></button>';
+    }
+    $('tSlots').innerHTML = h;
+    $('bNew').textContent = s ? 'Host a new game in slot ' + this.slot : 'Host a new game';
     $('bContinue').hidden = !s;
     $('tSaveInfo').innerHTML = s ? 'Saved game: ' + Object.values(s.chars).map(c => esc(c.name) + (c.voc ? ' (' + VOCS[c.voc].name + ' ' + c.level + ')' : '')).join(', ') +
       ' · ' + s.gold + ' gold · ' + ZONES.filter(z => s.prog[z.id]).length + '/' + ZONES.length + ' hunting grounds open<br><small>last saved ' + new Date(s.updated).toLocaleString() + '</small>' : '';
@@ -36,13 +46,13 @@ const Main = {
   host(fresh) {
     const name = this.name(); if (!name) return;
     let save = this.loadSave();
-    if (fresh && save && !confirm('Start a NEW game? This replaces the saved game in this browser (export it first if you want a backup).')) return;
+    if (fresh && save && !confirm('Start a NEW game in slot ' + this.slot + '? This replaces the world saved in that slot (export it first if you want a backup, or pick an empty slot).')) return;
     if (fresh || !save) save = newSave(Net.randomCode());
     this.busy(true); this.status('Opening room…');
     Net.startHost(save.code, (ok, err) => {
       if (!ok) { Net.online = false; this.status(err, true); Net.code = 'SOLO'; }
       else save.code = Net.code;
-      Host.init(save);
+      Host.init(save); Host.saveKey = this.key();
       Host.addPlayer('host', name);
       V.myId = 'host'; V.myName = name;
       Host.doSave();
@@ -70,16 +80,16 @@ const Main = {
     UI.log('Welcome to Rookguard! WASD/arrows move · click or Space to target · 1-9 spells · Q/E potions · Shift+1-9 runes at the mouse · right-click a friend to pick your ally · Enter to chat.', '#ffe080');
   },
   exportSave() {
-    const s = localStorage.getItem(SAVE_KEY); if (!s) { this.status('No save in this browser yet.', true); return; }
+    const s = localStorage.getItem(this.key()); if (!s) { this.status('Slot ' + this.slot + ' is empty.', true); return; }
     const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([s], { type: 'application/json' }));
-    a.download = 'rookguard-save-' + new Date().toISOString().slice(0, 10) + '.json'; a.click();
+    a.download = 'rookguard-save-slot' + this.slot + '-' + new Date().toISOString().slice(0, 10) + '.json'; a.click();
   },
   importSave(f) {
     if (!f) return;
     f.text().then(t => {
       const s = JSON.parse(t); if (!s || !s.chars || !s.prog) throw new Error('bad');
-      if (this.loadSave() && !confirm('Replace the save in this browser with the imported one?')) return;
-      localStorage.setItem(SAVE_KEY, JSON.stringify(s)); this.showSaveInfo(); this.status('Save imported. Press "Continue saved game".');
+      if (this.loadSave() && !confirm('Replace the world in slot ' + this.slot + ' with the imported one?')) return;
+      localStorage.setItem(this.key(), JSON.stringify(s)); this.showSaveInfo(); this.status('Save imported into slot ' + this.slot + '. Press "Continue saved game".');
     }).catch(() => this.status('That file is not a Rookguard save.', true));
   },
 };

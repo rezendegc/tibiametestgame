@@ -16,7 +16,7 @@ Rookguard Hunts is Tibia-flavoured co-op wave survival with incremental progress
 - **Saves.**
   - The host's browser autosaves every 10s.
   - The host can resume the save, and an interrupted hunt resumes from the last cleared wave.
-  - Saves can be exported and imported as JSON.
+  - Saves can be exported and imported as JSON. A browser keeps up to 5 worlds in save slots (e.g. the group world and a solo one).
 - **Up to 4 players.** Balance for **4 players is the baseline**; smaller parties are scaled down.
 - **Shared bag and gold, separate equipment.** The bag and party gold are shared by everyone; equipment is per character. Anyone can equip anything from the shared bag.
 - **Monster targeting.** Monsters attack the **closest player first**, then switch to whoever builds the most threat. Damage dealt is threat, and a switch needs 15% more threat than the current target. Knights can taunt.

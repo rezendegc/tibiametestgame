@@ -13,7 +13,7 @@
 | `js/net.js` | `Net`: PeerJS host/join, ICE servers (STUN plus Metered TURN), send/broadcast, upload-rate meter. `startHostLoop()` runs a Web Worker timer at 50ms so the host keeps simulating while its tab is in the background. |
 | `js/render.js` | `V`: the client view state. `Client` applies snapshots and meta. `R` is the canvas renderer with interpolated movement, row-sorted objects and creatures, effects, names and bars. |
 | `js/ui.js` | `UI`: input (keys and clicks, sent as intents), side panel, hotbar, chat log, modal panels (Character, Spells, Bag, Shop, Hunts), class picker. |
-| `js/main.js` | `Main`: title screen, host/continue/join, export/import save. |
+| `js/main.js` | `Main`: title screen, save slots, host/continue/join, export/import save. |
 | `js/sim.js` and `sim.html` | Balance simulator: the real `Host` run headless with bots (see BALANCE.md). Not part of the bundle. |
 | `tools/build.ps1` | Generates `RookguardHunts.html` (everything inlined). |
 | `tools/serve.ps1` | A tiny static HTTP server for local testing (`-Root <path> -Port 8765`). |
@@ -69,6 +69,8 @@
 - A free alternative that was discussed: Cloudflare Realtime TURN, 1 TB/month free. It needs short-lived credentials minted by a Worker, because the API key must not be public.
 
 ## Save format (`localStorage['rookguard_save_v1']`, `v: 2`)
+
+Save slots (owner request: a solo world next to the group one): 5 slots on the title screen. Slot 1 is `rookguard_save_v1` (old saves stay there), slot n is `rookguard_save_v1_s<n>` (`saveKeyFor` in data.js). The chosen slot is remembered in `rookguard_slot`; `Host.saveKey` is set when hosting, so autosaves go to that slot. New game, continue, export and import all act on the selected slot.
 
 ```js
 { v: 2, code: 'TP8ET', gold, bag: { itemId: count },
