@@ -274,6 +274,7 @@ const UI = {
     const note = lobby ? '' : '<div class="note">You are on a hunt — training, spell shopping and the shop open again back in the temple.</div>';
     let h = '';
     const body = $('pBody'), scroll = body.scrollTop;
+    const inner = [...body.querySelectorAll('.shop')].map(e => e.scrollTop); // the buy and sell lists scroll on their own
     if (!C.voc) h = '<p>Choose a class first.</p>';
     else if (this.tab === 'char') h = note + this.pChar(C, lobby);
     else if (this.tab === 'spells') h = note + this.pSpells(C, lobby);
@@ -281,6 +282,8 @@ const UI = {
     else if (this.tab === 'shop') h = note + this.pShop(lobby);
     else if (this.tab === 'hunt') h = this.pHunt();
     body.innerHTML = h; body.scrollTop = scroll;
+    if (this._ptab === this.tab) body.querySelectorAll('.shop').forEach((e, i) => { if (inner[i]) e.scrollTop = inner[i]; });
+    this._ptab = this.tab;
   },
   pChar(C, lobby) {
     const st = cstats(C), [a, b] = autoDmgRange(C), w = ITEMS[C.equip.weapon];
