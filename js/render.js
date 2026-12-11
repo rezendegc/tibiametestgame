@@ -13,7 +13,11 @@ const Client = {
     else if (m.t === 'reject') { Main.status(m.reason, true); try { Net.peer.destroy(); } catch (_) { } }
   },
   onMeta(m) { V.meta = m; UI.onMeta(); },
-  onDisconnect() { if (Net.isHost) return; document.getElementById('overlay').hidden = false; },
+  onDisconnect() {
+    if (Net.isHost) return; const o = document.getElementById('overlay');
+    if (Net.kicked) { o.querySelector('h2').textContent = 'You were kicked from the room'; o.querySelector('p').textContent = 'The host removed you from the game. Your character is safe in the host\'s save.'; }
+    o.hidden = false;
+  },
   // Applies a delta snapshot from the host (see Host.sendSnap for the row layouts).
   applySnap(s) {
     let mapChanged = false;

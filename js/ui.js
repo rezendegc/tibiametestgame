@@ -43,6 +43,12 @@ const UI = {
       if (this.aim) return this.setAim(null);
       this.clickMap(e, true);
     });
+    // host only: right-click a friend in the party list to kick them from the room
+    $('sParty').addEventListener('contextmenu', e => {
+      const el = e.target.closest('.pm[data-v]'); if (!el || !Net.isHost) return;
+      e.preventDefault(); const p = V.ps.get(el.dataset.v); if (!p) return;
+      if (confirm('Kick ' + p.n + ' from the room? Their character stays in your save and they can join again with the code.')) Host.kick(el.dataset.v);
+    });
     cv.addEventListener('mousemove', e => { this.mouseTile = R.tileAt(e.offsetX, e.offsetY); this.overCanvas = true; });
     cv.addEventListener('mouseleave', () => { this.overCanvas = false; });
     addEventListener('keydown', e => this.key(e, true));
@@ -175,7 +181,7 @@ const UI = {
     $('sParty').innerHTML = list.map(p => {
       const r = p.mhp ? p.hp / p.mhp : 0;
       const mine = p.id === V.myId;
-      return '<div class="pm' + (mine ? ' me' : '') + (p.id === V.priv.al ? ' ally' : '') + '"' + (mine ? '' : ' data-a="ally" data-v="' + esc(p.id) + '" title="Click here (or click them on the map) to make them your ally: support spells and healing runes always go to them. Click again here to clear."') + '><div class="pn">' + (p.dd ? '☠ ' : '') + esc(p.n) +
+      return '<div class="pm' + (mine ? ' me' : '') + (p.id === V.priv.al ? ' ally' : '') + '"' + (mine ? '' : ' data-a="ally" data-v="' + esc(p.id) + '" title="Click here (or click them on the map) to make them your ally: support spells and healing runes always go to them. Click again here to clear.' + (Net.isHost ? ' Right-click to kick them from the room.' : '') + '"') + '><div class="pn">' + (p.dd ? '☠ ' : '') + esc(p.n) +
         ' <small>' + (p.v ? VOCS[p.v].name + ' ' + p.l : '…choosing class') + '</small>' + (V.ph === 'lobby' ? (p.r ? '<span class="rdy">READY</span>' : '<span class="nrdy">not ready</span>') : '') + '</div>' +
         '<div class="mini"><i style="width:' + (r * 100) + '%;background:' + R.hpCol(r) + '"></i></div></div>';
     }).join('') + '<div class="hint">' + list.length + '/' + MAX_PLAYERS + ' in room</div>';

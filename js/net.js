@@ -32,9 +32,11 @@ const Net = {
     });
     peer.on('disconnected', () => { setTimeout(() => { try { if (!peer.destroyed) peer.reconnect(); } catch (_) { } }, 2000); });
     peer.on('connection', conn => {
-      conn.on('open', () => { this.conns.set(conn.peer, conn); });
-      conn.on('data', d => Host.onMsg(conn.peer, d));
-      const gone = () => { if (this.conns.get(conn.peer) === conn) { this.conns.delete(conn.peer); Host.onLeave(conn.peer); } };
+      conn.on('open', () => { this.conns.set(conn.peer, conn); this.seen.set(conn.peer, performance.now()); });
+      const gone = () => { if (this.conns.get(conn.peer) === conn) { this.conns.delete(conn.peer); this.seen.delete(conn.peer); Host.onLeave(conn.peer); try { conn.close(); } catch (_) { } } };
+      conn.gone = gone;
+      // 'bye': the friend closed their tab; 'hb': heartbeat only. Any message counts as a sign of life.
+      conn.on('data', d => { this.seen.set(conn.peer, performance.now()); if (d && d.t === 'bye') return gone(); if (d && d.t === 'hb') return; Host.onMsg(conn.peer, d); });
       conn.on('close', gone); conn.on('error', gone);
     });
   },
@@ -50,8 +52,10 @@ const Net = {
     peer.on('open', () => {
       const conn = this.hostConn = peer.connect(PEER_PREFIX + code, { reliable: true, serialization: 'json' });
       conn.on('open', () => { if (done) return; done = true; clearTimeout(timer); this.online = true; cb(true); });
-      conn.on('data', d => Client.onMsg(d));
+      conn.on('data', d => { if (d && d.t === 'bye') return Client.onDisconnect(); if (d && d.t === 'kick') { this.kicked = true; return Client.onDisconnect(); } Client.onMsg(d); });
       conn.on('close', () => Client.onDisconnect());
+      // heartbeat every 3s so the host notices a friend who vanished without a goodbye (crash, lost network)
+      setInterval(() => { if (conn.open) try { conn.send({ t: 'hb' }); } catch (_) { } }, 3000);
       conn.on('error', () => Client.onDisconnect());
     });
   },
@@ -61,9 +65,18 @@ const Net = {
     const c = this.conns.get(id); if (!c || !c.open) return;
     try { c.send(m); this.bytes += JSON.stringify(m).length; } catch (e) { console.warn(e); }
   },
-  // upload meter (host): bytes/second sent to all friends, averaged over 2s
-  bytes: 0, meterT: 0, rate: 0,
-  meter(dt) { this.meterT += dt; if (this.meterT >= 2) { this.rate = this.bytes / this.meterT; this.bytes = 0; this.meterT = 0; } },
+  // upload meter (host): bytes/second sent to all friends, averaged over 2s. Also drops friends silent for 12s (no heartbeat).
+  bytes: 0, meterT: 0, rate: 0, seen: new Map(),
+  meter(dt) {
+    this.meterT += dt; if (this.meterT < 2) return;
+    this.rate = this.bytes / this.meterT; this.bytes = 0; this.meterT = 0;
+    const now = performance.now();
+    for (const [id, c] of this.conns) if (now - (this.seen.get(id) || now) > 12000 && c.gone) c.gone();
+  },
+  // closing the tab: say goodbye so the other side removes us at once instead of waiting for WebRTC to time out
+  goodbye() {
+    try { if (this.isHost) this.broadcast({ t: 'bye' }); else if (this.hostConn && this.hostConn.open) this.hostConn.send({ t: 'bye' }); } catch (_) { }
+  },
   send(m) {
     if (this.isHost) Host.act('host', m);
     else if (this.hostConn && this.hostConn.open) this.hostConn.send(m);
@@ -80,3 +93,6 @@ function startHostLoop() {
     w.onmessage = step;
   } catch (e) { setInterval(step, 50); }
 }
+// both events: some browsers skip one of them when a tab is closed. Sending twice is harmless.
+addEventListener('pagehide', () => { if (Net.online) Net.goodbye(); });
+addEventListener('beforeunload', () => { if (Net.online) Net.goodbye(); });

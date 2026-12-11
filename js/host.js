@@ -100,6 +100,13 @@ const Host = {
     }
     this.act(pid, m);
   },
+  // host removes a friend from the room: tell them, then close the connection (Net's close handler calls onLeave)
+  kick(pid) {
+    const P = this.S.players.get(pid); if (!P || pid === 'host') return;
+    this.log(P.name + ' was kicked by the host.', '#ff9060');
+    Net.sendTo(pid, { t: 'kick' });
+    const c = Net.conns.get(pid); setTimeout(() => { if (c && c.gone) c.gone(); else this.onLeave(pid); }, 300);
+  },
   onLeave(pid) {
     const P = this.S.players.get(pid); if (!P) return;
     this.S.players.delete(pid);

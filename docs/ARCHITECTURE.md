@@ -26,6 +26,10 @@
   - A client connects over a PeerJS DataConnection (reliable, JSON) to the peer id `PEER_PREFIX + code` (`rookguard-hunts-XXXXX`).
   - It sends `{t:'hello', name}` and then only intents.
   - Its character is keyed by **name** in the host's save, so the same name gets the same character back.
+- **Leaving and kicking** (handled in `net.js` before messages reach `Host.onMsg` / `Client.onMsg`):
+  - On `pagehide` / `beforeunload` a client sends `{t:'bye'}` and the host removes it at once; the host broadcasts `{t:'bye'}` too, which shows clients the "Disconnected" screen. Don't destroy the peer in the handler, or the message is lost.
+  - Clients send `{t:'hb'}` every 3s. `Net.meter` (host) drops any friend silent for 12s, for crashes and lost networks. WebRTC's own `close` event can take much longer or never fire.
+  - `Host.kick(pid)` (host right-clicks a friend in the party list, then confirms) sends `{t:'kick'}`, then closes the connection; the client shows "You were kicked from the room". They can rejoin with the code (light security by design).
 - **Intents** (handled in `Host.act`):
   - Movement and combat: `dir` (held direction), `target`, `cast`, `pot`, `rune` (`{r, x, y}`; target runes use the current target), `ally` (`{id}` or `id: null`).
   - Character: `class`, `spend`, `learn`, `upspell`, `equip`, `unequip`.
