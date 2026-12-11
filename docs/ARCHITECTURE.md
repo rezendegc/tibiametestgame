@@ -72,6 +72,8 @@
 
 Save slots (owner request: a solo world next to the group one): 5 slots on the title screen. Slot 1 is `rookguard_save_v1` (old saves stay there), slot n is `rookguard_save_v1_s<n>` (`saveKeyFor` in data.js). The chosen slot is remembered in `rookguard_slot`; `Host.saveKey` is set when hosting, so autosaves go to that slot. New game, continue, export and import all act on the selected slot.
 
+Custom hotkeys live in `localStorage.rookguard_keys` (`{spell: [12], pot: [2], rune: [10]}` key combos such as `q`, `shift+1`, `ctrl+f`), per browser, never sent to the host.
+
 ```js
 { v: 2, code: 'TP8ET', gold, bag: { itemId: count },
   chars: { [name]: { name, voc, level, exp /*unspent*/, totalExp, skills: {sword,axe,club,dist,shield,ml},

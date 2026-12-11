@@ -47,6 +47,7 @@ const BAL = {
   // so anyone below the leader keeps gaining on them and catches up eventually; 1x once level with the leader
   catchUp: r => r >= 1 ? 1 : Math.min(2, Math.max(1.1, 1 + 2.5 * (1 - r) * (1 - r))),
   // extra boss mechanics: totem blast and stack/spread as a share of max HP, totem/cage HP as a share of the boss's, sweep warning time
+  manaPerLv: 0.02, manaLv: 120, manaExp: 0.45, // spell mana: +2% per spell level; x (level / 120)^0.45 past level 120 (mages; paladins at half the mana growth)
   totemPct: 0.6, stackPct: 1.4, spreadPct: 0.25, totemHp: 0.008, cageHp: 0.035, sweepLead: 0.9,
   runeDrop: 0.015, // chance per normal kill to drop 1-2 runes (was 4% / 2-5: too many)
   mobSkillDmg: 1.6, mechDmg: 1.0, mechPct: 0.33, healMul: 0.75, spellAtkMul: 1.5, wardShare: 0.5,                           // telegraphed mob skills hit harder than the old instant AoE because they can be dodged
@@ -245,6 +246,12 @@ for (const fam in GEAR) {
     }
   }
 }
+// Rare+ spellbooks add magic level: a share of the magic level a caster typically has at that tier (TIER_LV ~ level
+// at the first clear of each hunting ground in the simulator; mages' magic level runs about equal to their level).
+const TIER_LV = [6, 11, 14, 27, 43, 70, 104, 175, 331, 567, 632];
+const tierLevel = t => t < TIER_LV.length - 1 ? TIER_LV[Math.floor(t)] + (TIER_LV[Math.ceil(t)] - TIER_LV[Math.floor(t)]) * (t % 1) : 632 + (t - 10) * 42;
+const BOOK_ML = { r: 0.03, e: 0.05, l: 0.08 };
+for (let t = 0; t < GEAR_TIERS; t++) for (const R of RARITY) if (BOOK_ML[R.key]) ITEMS['book' + t + '_' + R.key].ml = Math.max(1, Math.round(tierLevel(t) * BOOK_ML[R.key]));
 // unique boss drops
 Object.assign(ITEMS, {
   gorehorn_helm:  { name: "Gorehorn's Helm", slot: 'head', arm: 4, hp: 50, value: 400, rare: true, icon: ['helmet', { a: '#b04030', A: '#601a10' }] },
@@ -335,6 +342,7 @@ function itemDesc(it) {
   if (it.arm) p.push('Arm ' + it.arm);
   if (it.hp) p.push('+' + it.hp + ' HP');
   if (it.mp) p.push('+' + it.mp + ' Mana');
+  if (it.ml) p.push('+' + it.ml + ' Magic Level');
   if (it.dmg && !Array.isArray(it.dmg)) p.push('+' + Math.round(it.dmg * 100) + '% damage');
   if (it.spd) p.push('+' + Math.round(it.spd * 100 / 3) + '% speed');
   if (it.hpR) p.push('regen +' + it.hpR + ' HP/MP');
@@ -426,7 +434,15 @@ for (const id in SPELL_CD) {
 // self-healing is weaker (x BAL.healMul, applied in Host.cast); healing friends is full strength
 // Knight spells cost a share of max mana (with the old flat cost as the minimum), so they stay a real choice at high level.
 const SPELL_MANA_PCT = { crush: 0.03, whirl: 0.05, challenge: 0.04, berserk: 0.08, ironskin: 0.1, guardian: 0.08, annihilate: 0.1, groundslam: 0.12, executioner: 0.15, warcry: 0.1, bladestorm: 0.12, unyielding: 0.1, worldsplitter: 0.16 };
-function spellMana(id, maxMp) { const s = SPELLS[id], p = SPELL_MANA_PCT[id]; return p ? Math.max(s.mana, Math.round(maxMp * p)) : s.mana; }
+// Mana costs grow with spell level (BAL.manaPerLv each level) so upgrades are not free power, and (for spells without a
+// share-of-max-mana cost) with character level once past BAL.manaLv, scaled to the vocation's own mana growth, so a
+// bigger mana pool (gear, books) really means more casts late in the game.
+function spellMana(id, maxMp, C) {
+  const s = SPELLS[id], p = SPELL_MANA_PCT[id], lv = (C && C.spells[id]) || 1, k = 1 + BAL.manaPerLv * (lv - 1);
+  if (p) return Math.round(Math.max(s.mana, maxMp * p) * k);
+  const v = C && VOCS[C.voc], lvl = C && v ? Math.max(1, Math.pow(C.level * v.mpLv / (30 * BAL.manaLv), BAL.manaExp)) : 1;
+  return Math.round(s.mana * k * lvl);
+}
 const SPELL_GROUP_CD = { attack: 2, heal: 2, support: 1 }; // heal 2s: no self-heal + friend heal in the same moment
 function spellGroup(id) { const k = SPELLS[id].kind; return ATTACK_KINDS.includes(k) ? 'attack' : ['heal', 'healAlly', 'massHeal', 'hotAlly', 'shieldAlly'].includes(k) ? 'heal' : 'support'; }
 // Spells level to 20: every level is +15% power; the cooldown shrinks 5% per level up to level 10.
@@ -466,20 +482,22 @@ function cstats(C) {
   return {
     maxHp: 50 + v.hpLv * L + hp, maxMp: 10 + v.mpLv * L + mp, arm, def, pimm,
     speed: playerSpeed(L) + spd, dmgMul: 1 + dmg,
-    hpR: v.hpRegen * (1 + L * 0.05) + hpR, mpR: v.mpRegen * (1 + L * 0.05) + C.skills.ml * 0.15 + mpR,
+    hpR: v.hpRegen * (1 + L * 0.05) + hpR, mpR: v.mpRegen * (1 + L * 0.05) + effML(C) * 0.15 + mpR,
     weapon: ITEMS[C.equip.weapon] || null
   };
 }
 function weaponRange(w) { return w && w.range ? w.range : 1; }
 function autoDmgRange(C) {
   const w = ITEMS[C.equip.weapon] || { kind: 'club', atk: 5 }, st = cstats(C);
-  if (w.kind === 'wand') { const k = (1 + C.skills.ml * 0.05 + C.level * 0.01) * st.dmgMul; return [Math.round(w.dmg[0] * k), Math.round(w.dmg[1] * k)]; }
+  if (w.kind === 'wand') { const k = (1 + effML(C) * 0.05 + C.level * 0.01) * st.dmgMul; return [Math.round(w.dmg[0] * k), Math.round(w.dmg[1] * k)]; }
   const sk = C.skills[w.kind];
   const max = (w.atk * (sk + 8) / 16 + C.level * 0.4) * st.dmgMul;
   return [Math.ceil(max * 0.45), Math.round(max)];
 }
+// Magic level from skills plus equipment bonuses (rare+ spellbooks)
+function effML(C) { let m = C.skills.ml; for (const sl in C.equip) { const it = ITEMS[C.equip[sl]]; if (it && it.ml) m += it.ml; } return m; }
 function spellPow(C, p) {
-  const L = C.level * 0.3, s = C.skills, w = ITEMS[C.equip.weapon], watk = (w && w.atk) || (w && w.dmg ? w.dmg[1] * 0.6 : 5);
+  const L = C.level * 0.3, s = Object.assign({}, C.skills, { ml: effML(C) }), w = ITEMS[C.equip.weapon], watk = (w && w.atk) || (w && w.dmg ? w.dmg[1] * 0.6 : 5);
   if (p === 'holy') return L + s.ml * 1.4 + s.dist * 0.4 + 5;
   if (p === 'rheal') return C.level * 0.6 + s.ml + 8; // healing runes lean on level so knights get use out of them
   if (p === 'dist') return L + s.dist * 0.8 + watk * 0.6;

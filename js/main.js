@@ -77,7 +77,7 @@ const Main = {
     if (!$('app').hidden) return;
     $('title').hidden = true; $('app').hidden = false;
     R.init();
-    UI.log('Welcome to Rookguard! WASD/arrows move · click or Space to target · 1-9 spells · Q/E potions · Shift+1-9 runes at the mouse · right-click a friend to pick your ally · Enter to chat.', '#ffe080');
+    UI.log('Welcome to Rookguard! WASD/arrows move · click or Space to target · 1-9 spells · Q/E potions (rebind them: right-click a slot in the Spells tab) · Shift+1-9 runes at the mouse · right-click a friend to pick your ally · Enter to chat.', '#ffe080');
   },
   exportSave() {
     const s = localStorage.getItem(this.key()); if (!s) { this.status('Slot ' + this.slot + ' is empty.', true); return; }

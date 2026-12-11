@@ -60,6 +60,8 @@ Sources: Eric Guan, *Idle Game Design Principles*; Game Developer, *The Math of 
 | `SPELL_CD` / `SPELL_GROUP_CD` | 2–40 s / attack 2, heal 2, support 1 | Own cooldown per spell plus a shared group cooldown |
 | `BAL.spellAtkMul` | 1.5 | All attack spells (on top of ×(new cd / old cd)^0.6 for spells whose cooldown went up) |
 | `SPELL_MANA_PCT` | 3–15% | Knight spells cost max(flat cost, % of max mana) |
+| `BAL.manaPerLv` / `manaLv` / `manaExp` | 0.02 / 120 / 0.45 | Spell mana ×(1 + 0.02 (spell lv − 1)); non-% spells also ×(level × mpLv / (30 × 120))^0.45 past level 120 |
+| `BOOK_ML` | r 0.03 / e 0.05 / l 0.08 | Rare+ spellbooks: bonus magic level = share of `tierLevel(tier)` |
 | `BOSS_MECH[].dmg` | 2.6–3.2 | Boss mechanic hit = zone atk × dmg × 0.8–1.2 |
 | `GEAR_TIERS` | 50 | Tiers 7–10 extrapolate the last two tiers' growth (at least ×1.15); 11+ ease toward `gearLate`; prices follow gold income past tier 10 |
 | `WAVE_TIME` | 28, 32, 36, 40, 45, 50, 52, 55, 58, 120 s | Per-wave clock (the last wave gives up 180s past its clock) |
@@ -173,5 +175,6 @@ Wave-1 danger on a fresh character:
     - First 40h run reached only zone 20–28. Causes: bots cast spells in price order, so the new low-level late spells replaced maxed level-20 ones (fixed: bots now rank by damage × monsters hit); stack was 1 sqm and often blocked by monsters (now 2 sqm, 6s, fixed 140% max HP split); totems were too tough to break in time (3% → 0.8% of boss HP, 12–14s → 15–16s, blast 70% + zone damage → 60% max HP); caged players could not dodge telegraphs (cages now shield their prisoner); the Nameless Hunger carried 5 extras that every generated boss copied (now 3).
     - A/B on the same machine, 40h, quests on: old code 48 zones and 10 quests (zone 9 at 781 min, zone 28 at 1903); new code 45 zones and 9 quests (zone 9 at 757, zone 28 at 1900, zone 35 at 2065), levels ~2170–2430. Slightly harder, as the owner wants. Deaths: knight 327, druid 391, paladin 390, sorcerer 531 (knight still the tankiest).
     - Druid vs knight (analytic, equal tier gear): at level 15 a druid self-heals ~78% of max HP/s against the knight's 16%, so it can face-tank weak early mobs; from level ~150 the knight survives ~3× more hits than the druid and outheals hits better. Kept the druid's early heal, added the knight's flat 10% reduction.
+18. **Mana that matters, spellbook magic level.** Spell mana grows with spell level and (past level 120) with character level; Rare+ spellbooks add magic level (`effML`). 40h runs (4 bots, quests on) are noisy (walls at zones 9, 15, 18, 25): mana scaling off 37 zones; +4%/lv and exponent 0.85 only 18 zones (bots ran dry, zone 16 a 1-in-72 wall); +2%/lv and 0.6: 35; **+2%/lv and 0.45: 29** (spell level alone: 29). Kept +2% / 0.45: a few zones slower over 40h, as the owner wants mana to matter and the game hard.
 
 Re-run the simulator after any change to costs, monster stats, waves, loot or spells, and update the tables above.

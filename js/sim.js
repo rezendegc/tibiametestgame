@@ -20,7 +20,7 @@ function itemValue(it, voc, C) {
   if (it.slot === 'shield') { const w = ITEMS[C.equip.weapon]; if (w && w.twoHand) return -1; }
   const mage = MAGE(voc);
   return (it.arm || 0) * 4 + (it.def || 0) * (voc === 'knight' ? 2 : 0.6) + (it.hp || 0) * 0.15 + (it.mp || 0) * (mage ? 0.15 : voc === 'paladin' ? 0.06 : 0.01) +
-    (it.hpR || 0) * 4 + (typeof it.dmg === 'number' ? it.dmg * 300 : 0) + (it.spd || 0) * 40 + (it.poisonImmune ? 10 : 0);
+    (it.hpR || 0) * 4 + (it.ml || 0) * (mage ? 3 : voc === 'paladin' ? 1 : 0) + (typeof it.dmg === 'number' ? it.dmg * 300 : 0) + (it.spd || 0) * 40 + (it.poisonImmune ? 10 : 0);
 }
 
 const Bot = {
@@ -49,7 +49,7 @@ const Bot = {
     }
     // runes: up to ~12% of gold, a stack of the best attack rune and a healing rune per bot
     if (!SIM.opts.noRunes) for (const P of players) {
-      const C = P.char, ok = id => runeAllowed(id, C.voc) && C.skills.ml >= RUNES[id].ml && C.level >= RUNES[id].lvl;
+      const C = P.char, ok = id => runeAllowed(id, C.voc) && effML(C) >= RUNES[id].ml && C.level >= RUNES[id].lvl;
       const atk = Object.keys(RUNES).filter(id => ok(id) && (RUNES[id].kind === 'target' || RUNES[id].kind === 'area')).pop();
       const heal = ['r_uh', 'r_ih'].find(ok);
       for (const id of [atk, heal]) {
@@ -191,11 +191,11 @@ const Bot = {
     if (dir[0] !== P.inDir[0] || dir[1] !== P.inDir[1]) H.act(P.id, { t: 'dir', d: dir });
     // healing first
     const noHeal = H.noHeal();
-    const has = id => C.spells[id] && !(P.cds[id] > 0) && !(P.cds['g_' + spellGroup(id)] > 0) && P.mp >= spellMana(id, P.st.maxMp) && !(noHeal && HEAL_KINDS.includes(SPELLS[id].kind));
+    const has = id => C.spells[id] && !(P.cds[id] > 0) && !(P.cds['g_' + spellGroup(id)] > 0) && P.mp >= spellMana(id, P.st.maxMp, C) && !(noHeal && HEAL_KINDS.includes(SPELLS[id].kind));
     const hpR = P.hp / P.st.maxHp, allies = H.alivePlayers(), bag = H.save.bag;
     // runes run on their own cooldown, alongside spells
     if (P.runeCd <= 0 && !SIM.opts.noRunes) {
-      const ok = id => bag[id] && runeAllowed(id, voc) && C.skills.ml >= RUNES[id].ml && C.level >= RUNES[id].lvl;
+      const ok = id => bag[id] && runeAllowed(id, voc) && effML(C) >= RUNES[id].ml && C.level >= RUNES[id].lvl;
       const heal = ['r_uh', 'r_ih'].find(ok), atk = Object.keys(RUNES).filter(id => ok(id) && (RUNES[id].kind === 'target' || RUNES[id].kind === 'area')).pop();
       if (heal && hpR < 0.4 && !noHeal) { const a = P.ally; P.ally = null; H.act(P.id, { t: 'rune', r: heal }); P.ally = a; }
       else if (atk && T && d(T) <= RUNE_RANGE) {

@@ -4,10 +4,26 @@
 // ============================================================
 const $ = id => document.getElementById(id);
 const HOTKEYS = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '0', '-', '='];
+// Custom hotkeys (per browser, client-only): right-click a slot in the Spells tab to rebind it.
+// Keys are combos like 'q', '1', 'shift+1', 'ctrl+f', 'f2'. Movement, menus and other fixed keys can't be used.
+const KEYS_KEY = 'rookguard_keys';
+const RESERVED_KEYS = { w: 'move', a: 'move', s: 'move', d: 'move', arrowup: 'move', arrowdown: 'move', arrowleft: 'move', arrowright: 'move',
+  enter: 'chat', escape: 'cancel', space: 'cycle target', tab: 'closest target', c: 'Character', b: 'Bag', i: 'Bag', k: 'Spells', h: 'Hunts', r: 'Ready', backspace: 'clearing a hotkey', delete: 'clearing a hotkey' };
+const DEFAULT_BINDS = () => ({ spell: HOTKEYS.slice(), pot: ['q', 'e'], rune: ['1', '2', '3', '4', '5', '6', '7', '8', '9', '0'].map(d => 'shift+' + d) });
+function keyCombo(e) {
+  const c = e.code || '', base = /^Digit\d$/.test(c) ? c.slice(5) : /^Key[A-Z]$/.test(c) ? c.slice(3).toLowerCase() : /^Numpad\d$/.test(c) ? 'num' + c.slice(6)
+    : c === 'Minus' ? '-' : c === 'Equal' ? '=' : c === 'Space' ? 'space' : e.key.toLowerCase();
+  if (['shift', 'control', 'alt', 'meta'].includes(base)) return null;
+  return (e.ctrlKey ? 'ctrl+' : '') + (e.altKey ? 'alt+' : '') + (e.shiftKey ? 'shift+' : '') + base;
+}
+function keyLabel(k) { if (!k) return ''; return k.replace('ctrl+', '^').replace('alt+', 'Alt+').replace('shift+', '⇧').replace(/^num/, 'N').replace(/(^|[⇧^+])([a-z])$/, (m, p, l) => p + l.toUpperCase()).replace(/f(\d+)$/, 'F$1'); }
 const UI = {
+  binds: null, binding: null,
   tab: null, sideT: 0, keys: new Set(), lastDir: '0,0', hotbar: [], runebar: [], banT: null, classShown: false, aim: null, mouseTile: null,
 
   init() {
+    this.binds = this.loadBinds();
+    document.addEventListener("contextmenu", e => { const el = e.target.closest && e.target.closest("[data-bind]"); if (!el) return; e.preventDefault(); const [g, i] = el.dataset.bind.split(":"); this.bindMsg = ""; this.bindStart(g, +i); });
     // ---- spell build: drag a bar slot to reorder, or drag a known spell from the list onto the bar
     document.addEventListener('dragstart', e => { const el = e.target.closest && e.target.closest('[data-drag]'); if (el) e.dataTransfer.setData('text/plain', el.dataset.drag); });
     document.addEventListener('dragover', e => { if (e.target.closest && e.target.closest('.build')) e.preventDefault(); });
@@ -76,7 +92,24 @@ const UI = {
     this.buildClassSel();
   },
 
+  loadBinds() { const d = DEFAULT_BINDS(); try { const s = JSON.parse(localStorage.getItem(KEYS_KEY)); if (s) for (const g in d) if (Array.isArray(s[g])) d[g] = d[g].map((k, i) => typeof s[g][i] === 'string' ? s[g][i] : k); } catch (e) {} return d; },
+  bindStart(grp, i) { this.binding = { grp, i }; this.renderPanel(); },
+  bindKey(e) { // a key pressed while choosing a hotkey
+    e.preventDefault(); e.stopPropagation();
+    const b = this.binding, k = keyCombo(e); if (!k) return;
+    if (k === 'escape') { this.binding = null; return this.renderPanel(); }
+    if (k === 'backspace' || k === 'delete') { this.binds[b.grp][b.i] = ''; }
+    else {
+      const base = k.split('+').pop(), why = RESERVED_KEYS[base];
+      if (why) { this.bindMsg = keyLabel(base) + ' is taken (' + why + '). Pick another key.'; return this.renderPanel(); }
+      for (const g in this.binds) this.binds[g] = this.binds[g].map(x => x === k ? '' : x); // a key does one thing: take it off any other slot
+      this.binds[b.grp][b.i] = k;
+    }
+    localStorage.setItem(KEYS_KEY, JSON.stringify(this.binds)); this.binding = null; this.bindMsg = '';
+    this.renderHotbar(); this.renderPanel();
+  },
   key(e, down) {
+    if (down && this.binding) return this.bindKey(e);
     if (document.activeElement && document.activeElement.tagName === 'INPUT') return;
     if ($('app').hidden) return;
     const k = e.key.toLowerCase();
@@ -87,13 +120,16 @@ const UI = {
     if (k === 'escape') { if (this.aim) this.setAim(null); else if (this.tab) this.close(); else Net.send({ t: 'target', id: null }); return; }
     if (k === ' ') { e.preventDefault(); this.cycleTarget(); return; }
     if (k === 'tab') { e.preventDefault(); this.targetClosest(); return; }
-    // Shift+1..9: runes (aimed at the tile under the mouse); 1-9, 0, -, =: spells
-    const dig = /^Digit([0-9])$/.exec(e.code);
-    if (e.shiftKey && dig) { e.preventDefault(); const id = this.runebar[(+dig[1] + 9) % 10]; if (id) this.useRune(id, true); return; }
-    const si = HOTKEYS.indexOf(k);
-    if (si >= 0) { const id = this.hotbar[si]; if (id) Net.send({ t: 'cast', s: id }); return; }
-    if (k === 'q') return Net.send({ t: 'pot', i: 'health_potion' });
-    if (k === 'e') return Net.send({ t: 'pot', i: 'mana_potion' });
+    // custom hotkeys: spells (build order), potions, runes (aimed at the tile under the mouse)
+    const kc = keyCombo(e), B = this.binds;
+    if (kc) {
+      let i = B.spell.indexOf(kc);
+      if (i >= 0) { e.preventDefault(); const id = this.hotbar[i]; if (id) Net.send({ t: 'cast', s: id }); return; }
+      i = B.pot.indexOf(kc);
+      if (i >= 0) { e.preventDefault(); return Net.send({ t: 'pot', i: ['health_potion', 'mana_potion'][i] }); }
+      i = B.rune.indexOf(kc);
+      if (i >= 0) { e.preventDefault(); const id = this.runebar[i]; if (id) this.useRune(id, true); return; }
+    }
     if (k === 'c') return this.toggle('char');
     if (k === 'b' || k === 'i') return this.toggle('bag');
     if (k === 'k') return this.toggle('spells');
@@ -241,13 +277,13 @@ const UI = {
     this.hotbar = spellBar(C);
     const bag = V.meta.bag;
     // runes the party owns that this character can use, in RUNES order (Shift+1..9)
-    this.runebar = Object.keys(RUNES).filter(id => bag[id] && runeAllowed(id, C.voc) && C.skills.ml >= RUNES[id].ml && C.level >= RUNES[id].lvl).slice(0, 10);
-    $('hotbar').innerHTML = this.hotbar.map((id, i) => '<div class="hk" data-a="cast" data-v="' + id + '" title="' + esc(SPELLS[id].name + ' (lv ' + C.spells[id] + ') — ' + spellMana(id, cstats(C).maxMp) + ' mana — ' + SPELLS[id].desc) + '">' +
-      '<img src="' + SPELL_ICON[id] + '"><i class="cd" id="cd_' + id + '"></i><b>' + (HOTKEYS[i] || '') + '</b></div>').join('') +
+    this.runebar = Object.keys(RUNES).filter(id => bag[id] && runeAllowed(id, C.voc) && effML(C) >= RUNES[id].ml && C.level >= RUNES[id].lvl).slice(0, 10);
+    $('hotbar').innerHTML = this.hotbar.map((id, i) => '<div class="hk" data-a="cast" data-v="' + id + '" title="' + esc(SPELLS[id].name + ' (lv ' + C.spells[id] + ') — ' + spellMana(id, cstats(C).maxMp, C) + ' mana — ' + SPELLS[id].desc) + '">' +
+      '<img src="' + SPELL_ICON[id] + '"><i class="cd" id="cd_' + id + '"></i><b>' + keyLabel(this.binds.spell[i]) + '</b></div>').join('') +
       '<div class="sep"></div>' +
-      ['health_potion', 'mana_potion'].map((id, i) => '<div class="hk" data-a="pot" data-v="' + id + '" title="' + ITEMS[id].name + ' (shared bag)"><img src="' + ICON[id] + '"><i class="cd" id="cd_' + id + '"></i><b>' + (i ? 'E' : 'Q') + '</b><em>' + (bag[id] || 0) + '</em></div>').join('') +
+      ['health_potion', 'mana_potion'].map((id, i) => '<div class="hk" data-a="pot" data-v="' + id + '" title="' + ITEMS[id].name + ' (shared bag)"><img src="' + ICON[id] + '"><i class="cd" id="cd_' + id + '"></i><b>' + keyLabel(this.binds.pot[i]) + '</b><em>' + (bag[id] || 0) + '</em></div>').join('') +
       (this.runebar.length ? '<div class="sep"></div>' + this.runebar.map((id, i) => '<div class="hk rn' + (this.aim === id ? ' on' : '') + '" data-a="rune" data-v="' + id + '" title="' +
-        esc(RUNES[id].name + ' — ' + RUNES[id].desc + ' Hotkey Shift+' + ((i + 1) % 10) + ' uses it on the tile under the mouse.') + '"><img src="' + ICON[id] + '"><i class="cd rcd"></i><b>⇧' + ((i + 1) % 10) + '</b><em>' + bag[id] + '</em></div>').join('') : '');
+        esc(RUNES[id].name + ' — ' + RUNES[id].desc + (this.binds.rune[i] ? ' Hotkey ' + keyLabel(this.binds.rune[i]) + ' uses it on the tile under the mouse.' : '')) + '"><img src="' + ICON[id] + '"><i class="cd rcd"></i><b>' + keyLabel(this.binds.rune[i]) + '</b><em>' + bag[id] + '</em></div>').join('') : '');
   },
   updateHotbarCd() {
     const P = me(), C = myChar(); if (!P || !C) return;
@@ -255,7 +291,7 @@ const UI = {
       const el = $('cd_' + id); if (!el) continue;
       const own = V.priv.cd[id] || 0, grp = V.priv.cd['g_' + spellGroup(id)] || 0, rem = Math.max(own, grp), max = own >= grp ? spellCd(id, C.spells[id] || 1) : SPELL_GROUP_CD[spellGroup(id)];
       el.style.height = (rem > 0 ? clamp(rem / max, 0, 1) * 100 : 0) + '%';
-      el.parentElement.classList.toggle('nomana', P.mp < spellMana(id, P.mm || cstats(C).maxMp));
+      el.parentElement.classList.toggle('nomana', P.mp < spellMana(id, P.mm || cstats(C).maxMp, C));
     }
     for (const id of ['health_potion', 'mana_potion']) { const el = $('cd_' + id); if (el) el.style.height = (V.priv.pc > 0 ? V.priv.pc * 100 : 0) + '%'; }
     const rc = (V.priv.rc > 0 ? clamp(V.priv.rc / RUNE_EXHAUST, 0, 1) * 100 : 0) + '%';
@@ -263,8 +299,8 @@ const UI = {
   },
 
   // ---------------------------------------------------------- panels
-  open(tab) { this.tab = tab; $('panel').hidden = false; this.renderPanel(); },
-  close() { this.tab = null; $('panel').hidden = true; },
+  open(tab) { if (tab !== this.tab) this.binding = null; this.tab = tab; $('panel').hidden = false; this.renderPanel(); },
+  close() { this.binding = null; this.tab = null; $('panel').hidden = true; },
   toggle(tab) { this.tab === tab ? this.close() : this.open(tab); },
   renderPanel() {
     const C = myChar(); if (!C || !V.meta) return;
@@ -295,7 +331,7 @@ const UI = {
       '<div class="kv"><span>Total exp earned</span><b>' + C.totalExp.toLocaleString() + '</b></div>' +
       '<div class="kv"><span>Kills / deaths</span><b>' + C.kills + ' / ' + C.deaths + '</b></div>' +
       '<table class="tr"><tr><th>Advance</th><th></th><th>Cost</th><th></th></tr>' + row('<b>Level</b>', C.level, levelCost(C.level), 'level');
-    for (const s of SKILLS) h += row(SKILL_NAMES[s], C.skills[s], skillCost(C, s), s);
+    for (const s of SKILLS) h += row(SKILL_NAMES[s], C.skills[s] + (s === 'ml' && effML(C) > C.skills.ml ? ' <small class="glow">+' + (effML(C) - C.skills.ml) + '</small>' : ''), skillCost(C, s), s);
     h += '</table><p class="hint">Exp from every kill is shared by the whole party. Spend it on levels (HP, mana, speed, new spells) or train skills. ' +
       VOCS[C.voc].name + 's train ' + Object.keys(VOCS[C.voc].mult).filter(k => VOCS[C.voc].mult[k] === 1).map(k => SKILL_NAMES[k]).join(', ') + ' cheapest.</p></div>';
     h += '<div><h3>Stats</h3>' +
@@ -311,7 +347,7 @@ const UI = {
     const gold = V.meta.gold;
     const ids = Object.keys(SPELLS).filter(id => spellAllowed(id, C.voc)).sort((a, b) => SPELLS[a].lvl - SPELLS[b].lvl);
     return '<p class="hint">Spells are bought and upgraded with <b>party gold</b> up to level ' + SPELL_MAX + '. Each level: +15% power; −5% cooldown per level up to level 10. ' +
-      'Hotkeys 1-9, 0, -, = follow your <b>build</b> (up to ' + BAR_MAX + ' spells, change it any time): click a learned spell below to add it, click it in the build to remove it, drag to reorder. Only spells in your build can be cast. <b>Click a friend</b> on the map (or in the party list) to make them your ally: support spells and healing runes <b>always</b> go to them. Right-click yourself to clear. Without an ally they go to the most wounded friend.</p>' + this.buildRow(C) +
+      '<b>Right-click any slot below to change its hotkey</b> (not movement, chat or menu keys). Hotkeys follow your <b>build</b> (up to ' + BAR_MAX + ' spells, change it any time): click a learned spell below to add it, click it in the build to remove it, drag to reorder. Only spells in your build can be cast. <b>Click a friend</b> on the map (or in the party list) to make them your ally: support spells and healing runes <b>always</b> go to them. Right-click yourself to clear. Without an ally they go to the most wounded friend.</p>' + this.buildRow(C) +
       ids.map(id => {
         const s = SPELLS[id], lv = C.spells[id] || 0, rng2 = spellRange(id, C, Math.max(1, lv));
         let btn;
@@ -321,18 +357,29 @@ const UI = {
         const eff = rng2 ? (s.kind === 'shieldAlly' ? 'Absorbs ' : HEAL_KINDS.includes(s.kind) ? 'Heals ' : 'Damage ') + rng2[0] + '-' + rng2[1] : s.dur ? 'Duration ' + (s.dur + (Math.max(1, lv) - 1) * (s.durLv || 0)) + 's' : '';
         const inBar = this.hotbar.includes(id);
         return '<div class="spell' + (lv ? ' known' : '') + (inBar ? ' inbar' : '') + '"' + (lv ? ' data-a="baradd" data-v="' + id + '" draggable="true" data-drag="add:' + id + '" title="' + (inBar ? 'In your build — click to remove' : 'Click to add to your build') + '"' : '') + '><img src="' + SPELL_ICON[id] + '"><div class="sd"><b>' + s.name + '</b> ' + (lv ? '<span class="lv">Lv ' + lv + '/' + SPELL_MAX + '</span>' : '<span class="lv dim">not learned · req. level ' + s.lvl + '</span>') +
-          '<div>' + s.desc + '</div><small>' + spellMana(id, cstats(C).maxMp) + ' mana' + (SPELL_MANA_PCT[id] ? ' (' + Math.round(SPELL_MANA_PCT[id] * 100) + '% of max, at least ' + s.mana + ')' : '') + ' · ' + spellCd(id, Math.max(1, lv)).toFixed(1) + 's cooldown (+' + SPELL_GROUP_CD[spellGroup(id)] + 's on all ' + spellGroup(id) + ' spells)' + (s.range ? ' · range ' + s.range : '') + (eff ? ' · ' + eff : '') + '</small></div>' + btn + '</div>';
+          '<div>' + s.desc + '</div><small>' + spellMana(id, cstats(C).maxMp, C) + ' mana' + (SPELL_MANA_PCT[id] ? ' (' + Math.round(SPELL_MANA_PCT[id] * 100) + '% of max, at least ' + s.mana + ')' : '') + ' · ' + spellCd(id, Math.max(1, lv)).toFixed(1) + 's cooldown (+' + SPELL_GROUP_CD[spellGroup(id)] + 's on all ' + spellGroup(id) + ' spells)' + (s.range ? ' · range ' + s.range : '') + (eff ? ' · ' + eff : '') + '</small></div>' + btn + '</div>';
       }).join('');
   },
   buildRow(C) {
     const bar = spellBar(C);
+    const B = this.binds, on = (g, i) => this.binding && this.binding.grp === g && this.binding.i === i ? ' binding' : '';
+    const kb = (g, i) => '<b>' + (on(g, i) ? '?' : keyLabel(B[g][i])) + '</b>';
     let h = '<div class="build"><span class="bt">Build ' + bar.length + '/' + BAR_MAX + '</span>';
     for (let i = 0; i < BAR_MAX; i++) {
       const id = bar[i];
-      h += id ? '<div class="bslot" data-a="barrm" data-v="' + id + '" draggable="true" data-drag="bar:' + id + '" title="' + esc(SPELLS[id].name + ' — click to remove, drag to reorder') + '"><img src="' + SPELL_ICON[id] + '"><b>' + HOTKEYS[i] + '</b></div>'
-        : '<div class="bslot empty"><b>' + HOTKEYS[i] + '</b></div>';
+      h += id ? '<div class="bslot' + on('spell', i) + '" data-a="barrm" data-v="' + id + '" data-bind="spell:' + i + '" draggable="true" data-drag="bar:' + id + '" title="' + esc(SPELLS[id].name + ' — click to remove, drag to reorder, right-click to set its hotkey') + '"><img src="' + SPELL_ICON[id] + '">' + kb('spell', i) + '</div>'
+        : '<div class="bslot empty' + on('spell', i) + '" data-bind="spell:' + i + '" title="Right-click to set this slot\'s hotkey">' + kb('spell', i) + '</div>';
     }
-    return h + '</div>';
+    h += '</div><div class="build"><span class="bt">Potions &amp; runes</span>';
+    ['health_potion', 'mana_potion'].forEach((id, i) => { h += '<div class="bslot' + on('pot', i) + '" data-bind="pot:' + i + '" title="' + ITEMS[id].name + ' — right-click to set its hotkey"><img src="' + ICON[id] + '">' + kb('pot', i) + '</div>'; });
+    h += '<span class="bsep"></span>';
+    for (let i = 0; i < B.rune.length; i++) {
+      const id = this.runebar[i];
+      h += '<div class="bslot' + (id ? '' : ' empty') + on('rune', i) + '" data-bind="rune:' + i + '" title="' + esc((id ? RUNES[id].name : 'Rune slot ' + (i + 1) + ' (runes you own and can use fill these in order)') + ' — right-click to set its hotkey') + '">' + (id ? '<img src="' + ICON[id] + '">' : '') + kb('rune', i) + '</div>';
+    }
+    h += '</div>';
+    if (this.binding) h += '<p class="bindmsg">Press a key (Shift / Ctrl / Alt combos work) for this slot. Esc cancels, Backspace clears it.' + (this.bindMsg ? ' <b>' + esc(this.bindMsg) + '</b>' : '') + '</p>';
+    return h;
   },
   itemCell(id, n, act, extra = '') {
     const it = ITEMS[id];
@@ -361,7 +408,7 @@ const UI = {
       'Shift+1..9 uses them on the tile under the mouse; clicking one on the hotbar lets you aim. Each use is a 2s rune cooldown. Rune prices rise as you open new hunting grounds; runes can\'t be sold.</p><div class="shop">' +
       shopList(V.meta).map(id => {
         const it = ITEMS[id], price = itemPrice(id, V.meta), r = RUNES[id];
-        const can = !r || (C && runeAllowed(id, C.voc) && C.skills.ml >= r.ml && C.level >= r.lvl);
+        const can = !r || (C && runeAllowed(id, C.voc) && effML(C) >= r.ml && C.level >= r.lvl);
         return '<div class="srow' + (can ? '' : ' dim') + '">' + this.itemCell(id, 1, '') + '<span>' + it.name + (bag[id] ? ' <small>(have ' + bag[id] + ')</small>' : '') + '<br><small>' + itemDesc(it) + '</small></span><b>' + price.toLocaleString() + 'g</b>' +
           '<button ' + (!lobby || gold < price ? 'disabled' : '') + ' data-a="buy" data-v="' + id + '">Buy</button>' +
           (it.use || r ? '<button ' + (!lobby || gold < price * 10 ? 'disabled' : '') + ' data-a="buy" data-v="' + id + '" data-n="10">×10</button>' : '') +

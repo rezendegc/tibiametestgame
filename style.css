@@ -149,3 +149,6 @@ table.tr tr[title] { cursor: help; }
 .slots { display: flex; gap: 4px; margin: 8px 0 4px; }
 .slots button { flex: 1; padding: 4px 2px; font-size: 12px; line-height: 1.2; } .slots button small { display: block; font-size: 10px; color: #aaa; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .slots button.on { border-color: #e8c060; color: #ffe080; background: #3a3220; }
+.bslot.binding { border-color: #ffd040; box-shadow: 0 0 6px #ffd040; } .bsep { width: 10px; }
+.bindmsg { margin: 4px 0 8px; color: #ffe080; } .bindmsg b { color: #ff9090; }
+.build + .build { top: 46px; }

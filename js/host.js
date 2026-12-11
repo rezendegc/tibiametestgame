@@ -1018,7 +1018,7 @@ const Host = {
     if (Array.isArray(C.bar) && !C.bar.includes(id)) return this.tell(P, sp.name + ' is not in your build. Add it in the Spells tab.', '#ff9090');
     const grp = 'g_' + spellGroup(id); // shared group cooldown (attack / heal / support)
     if (P.cds[id] > 0 || P.cds[grp] > 0) return;
-    const cost = spellMana(id, P.st.maxMp);
+    const cost = spellMana(id, P.st.maxMp, C);
     if (P.mp < cost) return this.tell(P, 'You do not have enough mana.', '#ff9090');
     const offensive = ['target', 'chain', 'aoeTarget', 'aoeSelf', 'taunt'].includes(sp.kind);
     if (offensive && S.phase !== 'hunt') return this.tell(P, 'Save it for the hunt!', '#c0c0c0');
@@ -1115,7 +1115,7 @@ const Host = {
     if (!r || P.dead || !C.voc || P.runeCd > 0) return;
     if (S.phase !== 'hunt') return this.tell(P, 'Runes only work on a hunt.', '#c0c0c0');
     if (!runeAllowed(id, C.voc)) return this.tell(P, r.name + ' is for ' + r.vocs.map(v => VOCS[v].name).join('/') + 's only.', '#ff9090');
-    if (C.skills.ml < r.ml || C.level < r.lvl) return this.tell(P, 'You need magic level ' + r.ml + (r.lvl > 1 ? ' and level ' + r.lvl : '') + ' to use ' + r.name + '.', '#ff9090');
+    if (effML(C) < r.ml || C.level < r.lvl) return this.tell(P, 'You need magic level ' + r.ml + (r.lvl > 1 ? ' and level ' + r.lvl : '') + ' to use ' + r.name + '.', '#ff9090');
     if (r.kind === 'heal' && this.noHeal()) return this.tell(P, 'Healing is sealed in this trial!', '#ff9090');
     if (!this.save.bag[id]) return this.tell(P, 'The party has no ' + r.name + 's left. Buy more in the shop.', '#ff9090');
     if (r.mana && P.mp < r.mana) return this.tell(P, 'You do not have enough mana.', '#ff9090');
