@@ -53,6 +53,7 @@ Sources: Eric Guan, *Idle Game Design Principles*; Game Developer, *The Math of 
 | `BAL.cageHp` | 0.035 | Cage HP as a share of its boss's HP; doom cages kill after 15–18s (parties of 3+) |
 | `BAL.sweepLead` | 0.9 | Circling wave: seconds of warning per tile (one step every 0.3s, 24 steps) |
 | `VOCS.knight.dmgTaken` | 0.9 | Knights take 10% less damage from everything |
+| `VOCS.knight.threat` / `BAL.tauntLock` | 3 / 3s | Knights' damage counts 3× for threat; taunted monsters stay on the knight 3s unless they have no path to them |
 | `Host.scaleN` | max(2, party) in quests | Quests scale monster counts and boss HP as for at least two players |
 | `BAL.catchUp` | r < 1: min(2, max(1.1, 1 + 2.5 (1 − r)²)); r = 1: 1 | Exp multiplier from level / party top level |
 | `BAL.runeDrop` | 0.015 | Chance per kill for 1-2 runes (bosses 50% for 2-4); was 0.04 / 2-5, too many |
@@ -176,5 +177,6 @@ Wave-1 danger on a fresh character:
     - A/B on the same machine, 40h, quests on: old code 48 zones and 10 quests (zone 9 at 781 min, zone 28 at 1903); new code 45 zones and 9 quests (zone 9 at 757, zone 28 at 1900, zone 35 at 2065), levels ~2170–2430. Slightly harder, as the owner wants. Deaths: knight 327, druid 391, paladin 390, sorcerer 531 (knight still the tankiest).
     - Druid vs knight (analytic, equal tier gear): at level 15 a druid self-heals ~78% of max HP/s against the knight's 16%, so it can face-tank weak early mobs; from level ~150 the knight survives ~3× more hits than the druid and outheals hits better. Kept the druid's early heal, added the knight's flat 10% reduction.
 18. **Mana that matters, spellbook magic level.** Spell mana grows with spell level and (past level 120) with character level; Rare+ spellbooks add magic level (`effML`). 40h runs (4 bots, quests on) are noisy (walls at zones 9, 15, 18, 25): mana scaling off 37 zones; +4%/lv and exponent 0.85 only 18 zones (bots ran dry, zone 16 a 1-in-72 wall); +2%/lv and 0.6: 35; **+2%/lv and 0.45: 29** (spell level alone: 29). Kept +2% / 0.45: a few zones slower over 40h, as the owner wants mana to matter and the game hard.
+19. **Knight aggro.** Knights generate 3× threat, Challenge locks monsters on the knight for 3s (broken when a monster has no path to them) and grows to 4/5 sqm at spell level 5/10. 40h run: 38 zones, 9 quests (zone 9 at 755 min, 28 at 2029, 35 at 2272); deaths knight 351, druid 352, paladin 356, sorcerer 460 (sorcerer was 508–535): the knight now keeps monsters off the casters.
 
 Re-run the simulator after any change to costs, monster stats, waves, loot or spells, and update the tables above.

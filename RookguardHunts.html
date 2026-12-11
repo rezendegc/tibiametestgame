@@ -261,6 +261,7 @@ const BAL = {
   // so anyone below the leader keeps gaining on them and catches up eventually; 1x once level with the leader
   catchUp: r => r >= 1 ? 1 : Math.min(2, Math.max(1.1, 1 + 2.5 * (1 - r) * (1 - r))),
   // extra boss mechanics: totem blast and stack/spread as a share of max HP, totem/cage HP as a share of the boss's, sweep warning time
+  tauntLock: 3, // seconds a taunted monster stays on the knight (broken if it has no path to them, see Host.updateMonster)
   manaPerLv: 0.02, manaLv: 120, manaExp: 0.45, // spell mana: +2% per spell level; x (level / 120)^0.45 past level 120 (mages; paladins at half the mana growth)
   totemPct: 0.6, stackPct: 1.4, spreadPct: 0.25, totemHp: 0.008, cageHp: 0.035, sweepLead: 0.9,
   runeDrop: 0.015, // chance per normal kill to drop 1-2 runes (was 4% / 2-5: too many)
@@ -295,7 +296,7 @@ function skillHelp(C, key) {
 const VOCS = {
   knight: {
     name: 'Knight', color: '#d0d4dc',
-    desc: 'Frontline melee fighter. Most HP, takes 10% less damage, cheap melee & shielding training, can taunt monsters off friends.', dmgTaken: 0.9,
+    desc: 'Frontline melee fighter. Most HP, takes 10% less damage, cheap melee & shielding training, can taunt monsters off friends. Generates 3x threat.', dmgTaken: 0.9, threat: 3,
     hpLv: 15, mpLv: 5, hpRegen: 2, mpRegen: 1,
     mult: { sword: 1, axe: 1, club: 1, dist: 2.5, shield: 1, ml: 4 },
     start: { weapon: 'sword0', shield: 'shield0', body: 'armor0', head: 'helmet0' }, startSkills: {}
@@ -573,7 +574,7 @@ const SPELLS = {
   swift:     { name: 'Swiftness', words: 'Swift Feet!', vocs: 'all', lvl: 5, mana: 40, cd: 15, price: 300, kind: 'buff', buff: 'haste', dur: 8, durLv: 2, color: '#ffffff', desc: '+40% movement speed for 8s (+2s per spell level).' },
   // knight
   crush:     { name: 'Crushing Blow', words: 'Crush!', vocs: ['knight'], lvl: 2, mana: 15, cd: 2, price: 150, kind: 'target', range: 1, pow: 'melee', mul: [1.4, 2.1], phys: true, color: '#ff5050', desc: 'A brutal strike on your adjacent target.' },
-  challenge: { name: 'Challenge', words: 'Face me!', vocs: ['knight'], lvl: 4, mana: 30, cd: 8, price: 300, kind: 'taunt', r: 3, color: '#ffb040', desc: 'Forces every monster within 3 sqm to attack you.' },
+  challenge: { name: 'Challenge', words: 'Face me!', vocs: ['knight'], lvl: 4, mana: 30, cd: 8, price: 300, kind: 'taunt', r: 3, rGrow: true, color: '#ffb040', desc: 'Forces every monster within 3 sqm (4 at spell level 5, 5 at level 10) to attack you, and keeps them on you for 3s while they can reach you.' },
   whirl:     { name: 'Whirlwind', words: 'Whirlwind!', vocs: ['knight'], lvl: 6, mana: 40, cd: 6, price: 600, kind: 'aoeSelf', r: 1, pow: 'melee', mul: [1.0, 1.6], phys: true, color: '#ff7060', desc: 'Hits every monster next to you.' },
   ironskin:  { name: 'Iron Skin', words: 'Iron Skin!', vocs: ['knight'], lvl: 10, mana: 60, cd: 20, price: 1200, kind: 'buff', buff: 'guard', dur: 6, durLv: 1, color: '#c0c8d8', desc: 'Take 40% less damage for 6s (+1s per spell level).' },
   berserk:   { name: 'Berserk', words: 'Berserk!', vocs: ['knight'], lvl: 20, mana: 90, cd: 5, price: 6000, kind: 'aoeSelf', r: 1, pow: 'melee', mul: [1.8, 2.8], phys: true, color: '#ff3020', desc: 'A furious spin that devastates everything next to you.' },
@@ -661,6 +662,8 @@ const SPELL_GROUP_CD = { attack: 2, heal: 2, support: 1 }; // heal 2s: no self-h
 function spellGroup(id) { const k = SPELLS[id].kind; return ATTACK_KINDS.includes(k) ? 'attack' : ['heal', 'healAlly', 'massHeal', 'hotAlly', 'shieldAlly'].includes(k) ? 'heal' : 'support'; }
 // Spells level to 20: every level is +15% power; the cooldown shrinks 5% per level up to level 10.
 const SPELL_MAX = 20;
+// Taunt radius: Challenge grows +1 sqm at spell level 5 and 10
+const tauntR = (sp, lv) => sp.r + (sp.rGrow ? (lv >= 5) + (lv >= 10) : 0);
 const ALLY_KINDS = ['healAlly', 'allyBuff', 'shieldAlly', 'hotAlly'];
 const HEAL_KINDS = ['heal', 'healAlly', 'massHeal', 'hotAlly'];
 const spellAllowed = (id, voc) => SPELLS[id].vocs === 'all' || SPELLS[id].vocs.includes(voc);
@@ -2674,10 +2677,11 @@ const Host = {
     if (M.inv || M.qinv) { this.fx({ k: 'num', x: M.x, y: M.y, v: 'shielded', c: '#ffe080', up: 1 }); return; }
     if (P.buffs.power > this.S.time) raw *= 1.25;
     let dmg = Math.round(raw - (o.phys ? ri(0, d.arm) : ri(0, d.arm) * 0.3));
-    if (dmg <= 0) { this.fx({ k: 'puff', x: M.x, y: M.y }); M.threat[P.id] = (M.threat[P.id] || 0) + 1; return; }
+    const tm = (VOCS[P.char.voc] && VOCS[P.char.voc].threat) || 1; // knights generate 3x threat
+    if (dmg <= 0) { this.fx({ k: 'puff', x: M.x, y: M.y }); M.threat[P.id] = (M.threat[P.id] || 0) + tm; return; }
     dmg = Math.min(dmg, M.hp);
     M.hp -= dmg; this.stat(P, 'd', dmg);
-    M.threat[P.id] = (M.threat[P.id] || 0) + dmg + 1;
+    M.threat[P.id] = (M.threat[P.id] || 0) + (dmg + 1) * tm;
     const rs = this.S.runStats;
     if (rs) { rs.dmg = (rs.dmg || 0) + dmg; if (o.rune) rs.runeDmg = (rs.runeDmg || 0) + dmg; }
     this.fx({ k: 'num', x: M.x, y: M.y, v: dmg, c: o.c || '#ff3030' }); // red numbers also draw blood on the client
@@ -2873,11 +2877,12 @@ const Host = {
         break;
       }
       case 'taunt':
-        this.fx({ k: 'area', x: P.x, y: P.y, r: sp.r, c: sp.color });
+        this.fx({ k: 'area', x: P.x, y: P.y, r: tauntR(sp, lv), c: sp.color });
         // Battle Cry pulls only ranged monsters, the closest few (more with spell level)
-        for (const m of cellsAround(P.x, P.y, sp.r).filter(m => !sp.rangedOnly || MONS[m.type].ranged).sort((a, b) => cheb(a, P) - cheb(b, P)).slice(0, sp.max ? sp.max + (lv >= 5) + (lv >= 10) : 999)) {
+        for (const m of cellsAround(P.x, P.y, tauntR(sp, lv)).filter(m => !sp.rangedOnly || MONS[m.type].ranged).sort((a, b) => cheb(a, P) - cheb(b, P)).slice(0, sp.max ? sp.max + (lv >= 5) + (lv >= 10) : 999)) {
           let top = 0; for (const k in m.threat) top = Math.max(top, m.threat[k]);
           m.threat[P.id] = top * 1.5 + 60 * lv; m.target = P.id;
+          m.fixUntil = Math.max(m.fixUntil, S.time + BAL.tauntLock); // locked on the knight; a monster with no path to them still switches (updateMonster)
         }
         break;
       case 'buff':

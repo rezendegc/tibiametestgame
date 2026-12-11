@@ -887,10 +887,11 @@ const Host = {
     if (M.inv || M.qinv) { this.fx({ k: 'num', x: M.x, y: M.y, v: 'shielded', c: '#ffe080', up: 1 }); return; }
     if (P.buffs.power > this.S.time) raw *= 1.25;
     let dmg = Math.round(raw - (o.phys ? ri(0, d.arm) : ri(0, d.arm) * 0.3));
-    if (dmg <= 0) { this.fx({ k: 'puff', x: M.x, y: M.y }); M.threat[P.id] = (M.threat[P.id] || 0) + 1; return; }
+    const tm = (VOCS[P.char.voc] && VOCS[P.char.voc].threat) || 1; // knights generate 3x threat
+    if (dmg <= 0) { this.fx({ k: 'puff', x: M.x, y: M.y }); M.threat[P.id] = (M.threat[P.id] || 0) + tm; return; }
     dmg = Math.min(dmg, M.hp);
     M.hp -= dmg; this.stat(P, 'd', dmg);
-    M.threat[P.id] = (M.threat[P.id] || 0) + dmg + 1;
+    M.threat[P.id] = (M.threat[P.id] || 0) + (dmg + 1) * tm;
     const rs = this.S.runStats;
     if (rs) { rs.dmg = (rs.dmg || 0) + dmg; if (o.rune) rs.runeDmg = (rs.runeDmg || 0) + dmg; }
     this.fx({ k: 'num', x: M.x, y: M.y, v: dmg, c: o.c || '#ff3030' }); // red numbers also draw blood on the client
@@ -1086,11 +1087,12 @@ const Host = {
         break;
       }
       case 'taunt':
-        this.fx({ k: 'area', x: P.x, y: P.y, r: sp.r, c: sp.color });
+        this.fx({ k: 'area', x: P.x, y: P.y, r: tauntR(sp, lv), c: sp.color });
         // Battle Cry pulls only ranged monsters, the closest few (more with spell level)
-        for (const m of cellsAround(P.x, P.y, sp.r).filter(m => !sp.rangedOnly || MONS[m.type].ranged).sort((a, b) => cheb(a, P) - cheb(b, P)).slice(0, sp.max ? sp.max + (lv >= 5) + (lv >= 10) : 999)) {
+        for (const m of cellsAround(P.x, P.y, tauntR(sp, lv)).filter(m => !sp.rangedOnly || MONS[m.type].ranged).sort((a, b) => cheb(a, P) - cheb(b, P)).slice(0, sp.max ? sp.max + (lv >= 5) + (lv >= 10) : 999)) {
           let top = 0; for (const k in m.threat) top = Math.max(top, m.threat[k]);
           m.threat[P.id] = top * 1.5 + 60 * lv; m.target = P.id;
+          m.fixUntil = Math.max(m.fixUntil, S.time + BAL.tauntLock); // locked on the knight; a monster with no path to them still switches (updateMonster)
         }
         break;
       case 'buff':

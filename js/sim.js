@@ -67,7 +67,7 @@ const Bot = {
           if (!spellAllowed(id, C.voc)) continue;
           const lv = C.spells[id];
           if (!lv) { if (C.level >= SPELLS[id].lvl) opts.push([SPELLS[id].price, { t: 'learn', s: id }]); }
-          else if (lv < SPELL_MAX && !(['swift', 'challenge', 'warcry', 'manaward', 'ironskin', 'unyielding', 'guardian', 'empower'].includes(id) && lv >= 3)) opts.push([spellUpCost(id, lv) * (id === 'swift' ? 3 : 1), { t: 'upspell', s: id }]);
+          else if (lv < SPELL_MAX && !((['swift', 'warcry', 'manaward', 'ironskin', 'unyielding', 'guardian', 'empower'].includes(id) && lv >= 3 || id === 'challenge' && lv >= 10))) opts.push([spellUpCost(id, lv) * (id === 'swift' ? 3 : 1), { t: 'upspell', s: id }]);
         }
         for (const id of shopList(sv)) {
           const it = ITEMS[id]; if (!it.slot) continue;
@@ -228,7 +228,7 @@ const Bot = {
     if (P.mp < P.st.maxMp * 0.25 && P.potCd <= 0 && H.save.bag.mana_potion && voc !== 'knight') return H.act(P.id, { t: 'pot', i: 'mana_potion' });
     if (voc === 'knight') {
       if (has('warcry') && mons.filter(m => MONS[m.type].ranged && cheb(m, P) <= 7 && m.target && m.target !== P.id).length >= 2) return H.act(P.id, { t: 'cast', s: 'warcry' });
-      if (has('challenge') && mons.some(m => cheb(m, P) <= 3 && m.target && m.target !== P.id)) return H.act(P.id, { t: 'cast', s: 'challenge' });
+      if (has('challenge') && mons.some(m => cheb(m, P) <= tauntR(SPELLS.challenge, C.spells.challenge) && m.target && m.target !== P.id)) return H.act(P.id, { t: 'cast', s: 'challenge' });
       if (has('ironskin') && adj >= 3 && !(P.buffs.guard > S.time)) return H.act(P.id, { t: 'cast', s: 'ironskin' });
       if (has('unyielding') && adj >= 3 && !(P.buffs.guard > S.time)) return H.act(P.id, { t: 'cast', s: 'unyielding' });
     }
