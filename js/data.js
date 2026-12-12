@@ -48,7 +48,7 @@ const BAL = {
   catchUp: r => r >= 1 ? 1 : Math.min(2, Math.max(1.1, 1 + 2.5 * (1 - r) * (1 - r))),
   // extra boss mechanics: totem blast and stack/spread as a share of max HP, totem/cage HP as a share of the boss's, sweep warning time
   tauntLock: 3, // seconds a taunted monster stays on the knight (broken if it has no path to them, see Host.updateMonster)
-  manaPerLv: 0.02, manaPerLvMage: 0.05, manaLv: 120, manaExp: 0.45, // spell mana: +2% per spell level (sorcerers and druids +5%); x (level / 120)^0.45 past level 120 (mages; paladins at half the mana growth)
+  manaPerLv: 0.02, manaPerLvMage: 0.10, manaLv: 120, manaExp: 0.45, // spell mana: +2% per spell level (sorcerers and druids +10%); x (level / 120)^0.45 past level 120 (mages; paladins at half the mana growth)
   totemPct: 0.6, stackPct: 1.4, spreadPct: 0.25, totemHp: 0.008, cageHp: 0.035, sweepLead: 0.9,
   runeDrop: 0.015, // chance per normal kill to drop 1-2 runes (was 4% / 2-5: too many)
   mobSkillDmg: 1.6, mechDmg: 1.0, mechPct: 0.33, healMul: 0.75, spellAtkMul: 1.5, wardShare: 0.5,                           // telegraphed mob skills hit harder than the old instant AoE because they can be dodged
