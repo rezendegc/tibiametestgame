@@ -80,7 +80,7 @@ Custom hotkeys live in `localStorage.rookguard_keys` (`{spell: [12], pot: [2], r
                      equip: { head, neck, body, weapon, shield, legs, ring, feet }, spells: { id: level }, bar?: [spell ids] (the build; optional, older saves have none), kills, deaths } },
   prog: { [zoneId]: { maxTier, clears, best } },   // a key exists only when the zone is unlocked
   run: null | { zone, tier, wave },                // resume point of an interrupted hunt
-  quests: { [questId]: { done, tries } },          // added 2026-12-10; migrateSave adds {} when missing
+  quests: { [questId]: { done, tries, got } },     // added 2026-12-10; got (2026-12-12) = reward ids already given; migrateSave adds {} when missing
   created, updated }
 ```
 

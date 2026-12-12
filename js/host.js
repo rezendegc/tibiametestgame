@@ -209,7 +209,7 @@ const Host = {
     }
     if (P.caged) { if (!this.mon(P.caged)) P.caged = null; else return; } // caged: no moving or attacking until freed
     P.stepT -= dt;
-    if (P.stepT <= 0 && (P.inDir[0] || P.inDir[1])) this.tryStep(P, P.inDir[0], P.inDir[1], this.speedOf(P));
+    if (P.stepT <= 0 && (P.inDir[0] || P.inDir[1]) && !(this.S.quest && QUESTS[this.S.quest].rooted)) this.tryStep(P, P.inDir[0], P.inDir[1], this.speedOf(P));
     P.atkCd -= dt;
     if (P.target != null) {
       const M = this.mon(P.target);
@@ -373,9 +373,11 @@ const Host = {
     S.runStats = { exp: 0, gold: 0, items: 0, startWave: 0, kills: 0, t0: S.time };
     S.q = { t: 0, spawnT: 3, charge: 0, boss: false, prog: 0, held: false, alt: 0 };
     S.occ.clear();
+    const order = m.pspots ? [...S.players.values()].sort((a, b) => (b.char.voc === "knight") - (a.char.voc === "knight")) : null;
     for (const P of S.players.values()) {
       P.dead = false; P.reviveAt = 0; P.target = null; P.ready = false; P.poison = null; P.shield = null; P.hot = null;
-      P.hp = P.st.maxHp; P.mp = P.st.maxMp; P.inDir = [0, 0]; this.place(P);
+      P.hp = P.st.maxHp; P.mp = P.st.maxMp; P.inDir = [0, 0];
+      const ps = order && m.pspots[order.indexOf(P)]; ps ? this.place(P, ps[0], ps[1]) : this.place(P);
       if (id === 'ronin') P.buffs.ward = 0; // no Mana Ward carried in from the temple
     }
     const st = sv.quests[id] || (sv.quests[id] = { done: 0, tries: 0 }); st.tries++;
@@ -518,9 +520,12 @@ const Host = {
     if (S.phase !== 'hunt') return;
     if (win) {
       st.done++;
-      if (st.done === 1) {
-        for (const id of q.reward) { this.bagAdd(id); rs.items++; }
-        const names = q.reward.map(id => ITEMS[id].name).join(', ');
+      // st.got: rewards already given. Older saves predate it: they got the quest's old reward list (OLD_REWARD) or all of it.
+      const got = st.got || (st.done > 1 ? OLD_REWARD[S.quest] || q.reward : []), fresh = q.reward.filter(id => !got.includes(id));
+      st.got = q.reward.slice();
+      if (fresh.length) {
+        for (const id of fresh) { this.bagAdd(id); rs.items++; }
+        const names = fresh.map(id => ITEMS[id].name).join(', ');
         this.fx({ k: 'ban', s: 'QUEST COMPLETE!', sub: 'Reward: ' + names });
         this.log(q.name + ' complete! The reward is in the party bag: ' + names + '.', '#ffb040');
       } else {

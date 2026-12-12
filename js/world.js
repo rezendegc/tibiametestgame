@@ -97,11 +97,13 @@ function buildChamber() {
   for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
     const i = y * W + x; m.fv[i] = (x * 7 + y * 3) % 4;
     if (x === 0 || y === 0 || x === W - 1 || y === H - 1) m.obj[i] = 'wall';
-    else if (x <= 3) m.floor[i] = 'hell_p';
+    else if (x <= 3) m.obj[i] = 'wall'; // the party is chained against this wall (Host: QUESTS.annihilation.rooted)
+    else if (x === 4) m.floor[i] = 'hell_p';
   }
-  for (const [x, y] of [[6, 2], [6, 8], [11, 3], [11, 7]]) m.obj[y * W + x] = 'obelisk';
+  for (const [x, y] of [[11, 3], [11, 7]]) m.obj[y * W + x] = 'obelisk';
   m.torches = [[4, 0], [9, 0], [14, 0], [4, H - 1], [9, H - 1], [14, H - 1]];
-  m.spawn = [2, 5];
+  m.spawn = [4, 5];
+  m.pspots = [[4, 5], [4, 4], [4, 6], [4, 3]]; // chained spots, knights first (the middle)
   m.mspots = [[15, 2], [16, 5], [15, 8], [13, 4], [13, 6], [17, 3], [17, 7], [12, 5]];
   return finalizeMap(m);
 }

@@ -271,6 +271,8 @@ Object.assign(ITEMS, {
   magic_plate:    { name: 'Magic Plate Armor', slot: 'body', arm: 13, hp: 120, value: 6000, rare: true, quest: true, icon: ['armor', { a: '#ffe070', A: '#a87010' }] },
   demon_helmet:   { name: 'Demon Helmet', slot: 'head', arm: 9, hp: 200, value: 15000, rare: true, quest: true, icon: ['helmet', { a: '#902018', A: '#300806' }] },
   annihilator:    { name: 'Annihilator', slot: 'weapon', kind: 'axe', atk: 78, twoHand: true, value: 40000, rare: true, quest: true, icon: ['axe', { w: '#ffd0a0', W: '#a03010', h: '#301008', H: '#100404' }] },
+  annihilation_blade: { name: 'Annihilation Blade', slot: 'weapon', kind: 'sword', atk: 78, twoHand: true, value: 40000, rare: true, quest: true, icon: ['sword', { w: '#ffd0a0', W: '#a03010', g: '#301008', G: '#ff3010', h: '#301008', H: '#100404' }] },
+  annihilation_maul:  { name: 'Annihilation Maul', slot: 'weapon', kind: 'club', atk: 78, twoHand: true, value: 40000, rare: true, quest: true, icon: ['club', { w: '#ffd0a0', W: '#a03010', h: '#301008', H: '#100404' }] },
   doom_bow:       { name: 'Doomstring Bow', slot: 'weapon', kind: 'dist', atk: 80, range: 7, twoHand: true, value: 40000, rare: true, quest: true, icon: ['bow', { h: '#701010', H: '#200404', t: '#ff8040' }] },
   hellfire_wand:  { name: 'Hellfire Wand', slot: 'weapon', kind: 'wand', dmg: [75, 125], range: 5, color: '#ff3010', value: 40000, rare: true, quest: true, icon: ['wand', { h: '#2a0a0a', G: '#ff3010', g: '#ffe080' }] },
   hellfire_rod:   { name: 'Rod of the Abyss', slot: 'weapon', kind: 'wand', dmg: [75, 125], range: 5, color: '#60ffb0', value: 40000, rare: true, quest: true, icon: ['wand', { h: '#0a2a1a', G: '#40ff90', g: '#e0fff0' }] },
@@ -821,6 +823,8 @@ const ZONE_IDX = {}; ZONES.forEach((z, i) => { ZONE_IDX[z.id] = i; z.idx = i; })
 // Optional one-off challenges with their own rules (Host.startQuest / updateQuest). The first clear gives the
 // reward items to the shared bag; later clears give gold. `open`: the hunting ground whose unlock opens the quest.
 // `z`: the zone whose monster strength the quest uses (one step above where it opens, so it is hard when it opens).
+// rewards a quest gave before its list grew (old saves that cleared it get the new items on their next clear)
+const OLD_REWARD = { annihilation: ['annihilator', 'doom_bow', 'hellfire_wand', 'hellfire_rod'] };
 const QUESTS = {
   ronin: { name: "The Ronin's Trial", open: 'sewers', z: 1, map: 'q_dojo', reward: ['katana'], limit: 180,
     rule: 'No healing at all: health potions, healing spells, healing runes and Mana Ward are sealed. Dead players stay down.',
@@ -831,9 +835,9 @@ const QUESTS = {
   vault: { name: 'The Horned Vault', open: 'desert', z: 4, map: 'q_vault', reward: ['demon_helmet'], limit: 300,
     rule: 'One altar per player lights up. The seal only breaks while every lit altar has a living player on it; it slips back when you step off. Fallen players return after 15s.',
     desc: 'Hold the altars in the far corners of the vault while horned fiends and imps swarm you, until the seal breaks.' },
-  annihilation: { name: 'The Annihilation Chamber', open: 'roost', z: 5, map: 'q_chamber', reward: ['annihilator', 'doom_bow', 'hellfire_wand', 'hellfire_rod'], limit: 600,
-    rule: 'Everything attacks at once in a sealed room. No waves, no timer pressure — but deaths are permanent.',
-    desc: 'Six chamber demons and their flames wake together. Survive and kill them all. Four reward chests wait behind them.' },
+  annihilation: { name: 'The Annihilation Chamber', open: 'roost', z: 5, map: 'q_chamber', reward: ['annihilator', 'annihilation_blade', 'annihilation_maul', 'doom_bow', 'hellfire_wand', 'hellfire_rod'], limit: 600, rooted: true,
+    rule: 'You are chained to your spot: nobody can move. Everything attacks at once, so tank it, heal through it and kill them all. Deaths are permanent.',
+    desc: 'The party stands chained in a line against the chamber wall (knights in the middle) while six chamber demons and their flames wake together. Kill them all. Rewards: an axe, a sword and a club for knights, a bow, a wand and a rod.' },
   // ---- late quests (each with its own twist, see Host.updateQuest)
   storm: { name: 'The Eye of the Storm', open: 'z12', z: 13, map: 'q_storm', reward: ['storm_boots'], limit: 100, survive: true,
     rule: 'Survive until the storm passes. Lightning marks every player every 2.4s and storm lines sweep the arena every 5s. Dead players stay down.',
