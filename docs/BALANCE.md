@@ -61,7 +61,7 @@ Sources: Eric Guan, *Idle Game Design Principles*; Game Developer, *The Math of 
 | `SPELL_CD` / `SPELL_GROUP_CD` | 2–40 s / attack 2, heal 2, support 1 | Own cooldown per spell plus a shared group cooldown |
 | `BAL.spellAtkMul` | 1.5 | All attack spells (on top of ×(new cd / old cd)^0.6 for spells whose cooldown went up) |
 | `SPELL_MANA_PCT` | 3–15% | Knight spells cost max(flat cost, % of max mana) |
-| `BAL.manaPerLv` / `manaPerLvMage` / `manaLv` / `manaExp` | 0.02 / 0.10 / 120 / 0.45 | Spell mana ×(1 + 0.02 (spell lv − 1)), sorcerers and druids 0.10; non-% spells also ×(level × mpLv / (30 × 120))^0.45 past level 120 |
+| `BAL.manaPerLv` / `manaPerLvMage` / `manaLv` / `manaExp` | 0.02 / 0.05 / 120 / 0.45 | Spell mana ×(1 + 0.02 (spell lv − 1)), sorcerers and druids 0.05; non-% spells also ×(level × mpLv / (30 × 120))^0.45 past level 120 |
 | `BOOK_ML` | r 0.03 / e 0.05 / l 0.08 | Rare+ spellbooks: bonus magic level = share of `tierLevel(tier)` |
 | `BOSS_MECH[].dmg` | 2.6–3.2 | Boss mechanic hit = zone atk × dmg × 0.8–1.2 |
 | `GEAR_TIERS` | 50 | Tiers 7–10 extrapolate the last two tiers' growth (at least ×1.15); 11+ ease toward `gearLate`; prices follow gold income past tier 10 |
@@ -179,6 +179,6 @@ Wave-1 danger on a fresh character:
 18. **Mana that matters, spellbook magic level.** Spell mana grows with spell level and (past level 120) with character level; Rare+ spellbooks add magic level (`effML`). 40h runs (4 bots, quests on) are noisy (walls at zones 9, 15, 18, 25): mana scaling off 37 zones; +4%/lv and exponent 0.85 only 18 zones (bots ran dry, zone 16 a 1-in-72 wall); +2%/lv and 0.6: 35; **+2%/lv and 0.45: 29** (spell level alone: 29). Kept +2% / 0.45: a few zones slower over 40h, as the owner wants mana to matter and the game hard.
 19. **Knight aggro.** Knights generate 3× threat, Challenge locks monsters on the knight for 3s (broken when a monster has no path to them) and grows to 4/5 sqm at spell level 5/10. 40h run: 38 zones, 9 quests (zone 9 at 755 min, 28 at 2029, 35 at 2272); deaths knight 351, druid 352, paladin 356, sorcerer 460 (sorcerer was 508–535): the knight now keeps monsters off the casters.
 20. **Mage spells +5% mana per spell level** (owner: 2% made no difference). 40h run: 41 zones, 9 quests (zone 9 at 845, 28 at 2037, 35 at 2283), within run-to-run noise of the 2% run (38).
-21. **Mage spells +10% mana per spell level** (owner test). 40h run: 28 zones, 7 quests (zone 9 at 1226, 18 at 1769, 25 at 2349); levels about 25% lower (sorcerer L1614 vs 2199). At L1614 a level-20 Cataclysm costs 7% of max mana, Inferno 0.9%.
+21. **Tried +10% mana per spell level for mages** (owner test, reverted to 5%: too slow). 40h run: 28 zones, 7 quests (zone 9 at 1226, 18 at 1769, 25 at 2349); levels about 25% lower (sorcerer L1614 vs 2199). At L1614 a level-20 Cataclysm costs 7% of max mana, Inferno 0.9%.
 
 Re-run the simulator after any change to costs, monster stats, waves, loot or spells, and update the tables above.
