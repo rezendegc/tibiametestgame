@@ -43,7 +43,7 @@ const BAL = {
   speedBase: 2.6, speedLv: 0.008, speedCapLvl: 200,   // player speed: 2.6 tiles/s at level 1, +0.008 per level, capped at level 201 (4.2)
   monSpeedZone: 0.025, monSpeedCap: 16,       // monsters get +2.5% speed per zone, up to zone 16 (+40%)
   teleReact: 0.45, teleTile: 0.34,            // telegraph windup = (react + tile * tiles to escape) * zone factor (see teleDelay)
-  // exp multiplier from (your level / party top level): 2x far behind, 1.4x at 60%, 1.1x from 80% up to the top level itself,
+  // exp multiplier from r = cbrt(your total exp earned / party's top total exp), about your level / top level: 2x far behind, 1.4x at 60%, 1.1x from 80% up to the top level itself,
   // so anyone below the leader keeps gaining on them and catches up eventually; 1x once level with the leader
   catchUp: r => r >= 1 ? 1 : Math.min(2, Math.max(1.1, 1 + 2.5 * (1 - r) * (1 - r))),
   // extra boss mechanics: totem blast and stack/spread as a share of max HP, totem/cage HP as a share of the boss's, sweep warning time

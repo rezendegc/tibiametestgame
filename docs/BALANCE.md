@@ -181,5 +181,6 @@ Wave-1 danger on a fresh character:
 20. **Mage spells +5% mana per spell level** (owner: 2% made no difference). 40h run: 41 zones, 9 quests (zone 9 at 845, 28 at 2037, 35 at 2283), within run-to-run noise of the 2% run (38).
 21. **Tried +10% mana per spell level for mages** (owner test, first reverted to 5%, then kept at 10% for the owner to play-test). 40h run: 28 zones, 7 quests (zone 9 at 1226, 18 at 1769, 25 at 2349); levels about 25% lower (sorcerer L1614 vs 2199). At L1614 a level-20 Cataclysm costs 7% of max mana, Inferno 0.9%.
 22. **Annihilation Chamber rooted** (owner: "like the real one, you can't run, just tank"). Players are chained on fixed tiles (knights in the middle), the left of the room is wall; monsters unchanged. 8h run: opened at minute 120, cleared at 162 on the 3rd try (wipes after 12s, win in 28s) at levels 66–74, about the same as before (122–155).
+23. **Catch-up from total exp** (owner: no exploit). The catch-up ratio is now ∛(total exp earned ÷ top total exp) instead of level ÷ top level, so spending exp on skills instead of levels no longer keeps someone at 2× exp. Same curve; for players who spend on levels the numbers barely change.
 
 Re-run the simulator after any change to costs, monster stats, waves, loot or spells, and update the tables above.

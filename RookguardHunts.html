@@ -257,7 +257,7 @@ const BAL = {
   speedBase: 2.6, speedLv: 0.008, speedCapLvl: 200,   // player speed: 2.6 tiles/s at level 1, +0.008 per level, capped at level 201 (4.2)
   monSpeedZone: 0.025, monSpeedCap: 16,       // monsters get +2.5% speed per zone, up to zone 16 (+40%)
   teleReact: 0.45, teleTile: 0.34,            // telegraph windup = (react + tile * tiles to escape) * zone factor (see teleDelay)
-  // exp multiplier from (your level / party top level): 2x far behind, 1.4x at 60%, 1.1x from 80% up to the top level itself,
+  // exp multiplier from r = cbrt(your total exp earned / party's top total exp), about your level / top level: 2x far behind, 1.4x at 60%, 1.1x from 80% up to the top level itself,
   // so anyone below the leader keeps gaining on them and catches up eventually; 1x once level with the leader
   catchUp: r => r >= 1 ? 1 : Math.min(2, Math.max(1.1, 1 + 2.5 * (1 - r) * (1 - r))),
   // extra boss mechanics: totem blast and stack/spread as a share of max HP, totem/cage HP as a share of the boss's, sweep warning time
@@ -2717,9 +2717,11 @@ const Host = {
     if (d.boss) for (const o of S.monsters.slice()) if (o.owner === M.id && MONS[o.type].object) this.removeObject(o);
     this.fx({ k: 'die', x: M.x, y: M.y, ty: M.type });
     const exp = Math.round(d.exp * tm.exp * (M.summoned ? 0.3 : 1) * BAL.partyExp(Math.max(1, S.players.size)));
-    // catch-up: members below the party's top level get up to 2x exp (BAL.catchUp)
-    let topLv = 1; for (const P of S.players.values()) if (P.char.voc) topLv = Math.max(topLv, P.char.level);
-    for (const P of S.players.values()) { if (!P.char.voc) continue; const e = Math.round(exp * BAL.catchUp(P.char.level / topLv)); P.char.exp += e; P.char.totalExp += e; }
+    // catch-up: members who have earned less total exp than the party's top earner get up to 2x exp (BAL.catchUp).
+    // Total exp, not level: exp spent on skills instead of levels must not keep someone "behind" forever.
+    // Total exp grows about as level^3, so the cube root turns it back into a level-like ratio for the curve.
+    let topX = 0; for (const P of S.players.values()) if (P.char.voc) topX = Math.max(topX, P.char.totalExp);
+    for (const P of S.players.values()) { if (!P.char.voc) continue; const e = Math.round(exp * BAL.catchUp(topX > 0 ? Math.cbrt(P.char.totalExp / topX) : 1)); P.char.exp += e; P.char.totalExp += e; }
     if (killer) killer.char.kills++;
     this.fx({ k: 'num', x: M.x, y: M.y, v: '+' + exp + ' exp', c: '#ffffff', up: 1 });
     if (S.runStats) { S.runStats.exp += exp; S.runStats.kills++; }

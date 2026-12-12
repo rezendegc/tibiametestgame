@@ -921,9 +921,11 @@ const Host = {
     if (d.boss) for (const o of S.monsters.slice()) if (o.owner === M.id && MONS[o.type].object) this.removeObject(o);
     this.fx({ k: 'die', x: M.x, y: M.y, ty: M.type });
     const exp = Math.round(d.exp * tm.exp * (M.summoned ? 0.3 : 1) * BAL.partyExp(Math.max(1, S.players.size)));
-    // catch-up: members below the party's top level get up to 2x exp (BAL.catchUp)
-    let topLv = 1; for (const P of S.players.values()) if (P.char.voc) topLv = Math.max(topLv, P.char.level);
-    for (const P of S.players.values()) { if (!P.char.voc) continue; const e = Math.round(exp * BAL.catchUp(P.char.level / topLv)); P.char.exp += e; P.char.totalExp += e; }
+    // catch-up: members who have earned less total exp than the party's top earner get up to 2x exp (BAL.catchUp).
+    // Total exp, not level: exp spent on skills instead of levels must not keep someone "behind" forever.
+    // Total exp grows about as level^3, so the cube root turns it back into a level-like ratio for the curve.
+    let topX = 0; for (const P of S.players.values()) if (P.char.voc) topX = Math.max(topX, P.char.totalExp);
+    for (const P of S.players.values()) { if (!P.char.voc) continue; const e = Math.round(exp * BAL.catchUp(topX > 0 ? Math.cbrt(P.char.totalExp / topX) : 1)); P.char.exp += e; P.char.totalExp += e; }
     if (killer) killer.char.kills++;
     this.fx({ k: 'num', x: M.x, y: M.y, v: '+' + exp + ' exp', c: '#ffffff', up: 1 });
     if (S.runStats) { S.runStats.exp += exp; S.runStats.kills++; }
