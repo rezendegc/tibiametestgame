@@ -2841,7 +2841,7 @@ const Host = {
       if (a && cheb(a, P) > sp.range) return this.tell(P, a.name + ' is too far away (range ' + sp.range + ').', '#ff9090');
       A = a || this.mostWounded(P, sp.range, sp.kind === 'allyBuff' && sp.buff === 'power');
     }
-    P.mp -= cost; P.cds[id] = spellCd(id, lv); P.cds[grp] = SPELL_GROUP_CD[spellGroup(id)];
+    P.mp -= cost; P.cds[id] = spellCd(id, lv); P.cds[grp] = Math.min(SPELL_GROUP_CD[spellGroup(id)], P.cds[id]); // the shared lock never outlasts the spell's own (levelled) cooldown
     const [lo, hi] = spellRange(id, C, lv) || [0, 0];
     const roll = () => ri(lo, hi);
     // healing your own character is weaker (BAL.healMul) than healing friends: druids out-tanked knights by self-healing
@@ -3929,7 +3929,7 @@ const UI = {
     const P = me(), C = myChar(); if (!P || !C) return;
     for (const id of this.hotbar) {
       const el = $('cd_' + id); if (!el) continue;
-      const own = V.priv.cd[id] || 0, grp = V.priv.cd['g_' + spellGroup(id)] || 0, rem = Math.max(own, grp), max = own >= grp ? spellCd(id, C.spells[id] || 1) : SPELL_GROUP_CD[spellGroup(id)];
+      const own = V.priv.cd[id] || 0, grp = V.priv.cd['g_' + spellGroup(id)] || 0, rem = Math.max(own, grp), max = own >= grp ? spellCd(id, C.spells[id] || 1) : Math.max(grp, Math.min(SPELL_GROUP_CD[spellGroup(id)], spellCd(id, C.spells[id] || 1)));
       el.style.height = (rem > 0 ? clamp(rem / max, 0, 1) * 100 : 0) + '%';
       el.parentElement.classList.toggle('nomana', P.mp < spellMana(id, P.mm || cstats(C).maxMp, C));
     }

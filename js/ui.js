@@ -290,7 +290,7 @@ const UI = {
     const P = me(), C = myChar(); if (!P || !C) return;
     for (const id of this.hotbar) {
       const el = $('cd_' + id); if (!el) continue;
-      const own = V.priv.cd[id] || 0, grp = V.priv.cd['g_' + spellGroup(id)] || 0, rem = Math.max(own, grp), max = own >= grp ? spellCd(id, C.spells[id] || 1) : SPELL_GROUP_CD[spellGroup(id)];
+      const own = V.priv.cd[id] || 0, grp = V.priv.cd['g_' + spellGroup(id)] || 0, rem = Math.max(own, grp), max = own >= grp ? spellCd(id, C.spells[id] || 1) : Math.max(grp, Math.min(SPELL_GROUP_CD[spellGroup(id)], spellCd(id, C.spells[id] || 1)));
       el.style.height = (rem > 0 ? clamp(rem / max, 0, 1) * 100 : 0) + '%';
       el.parentElement.classList.toggle('nomana', P.mp < spellMana(id, P.mm || cstats(C).maxMp, C));
     }

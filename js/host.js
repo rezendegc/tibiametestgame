@@ -1044,7 +1044,7 @@ const Host = {
       if (a && cheb(a, P) > sp.range) return this.tell(P, a.name + ' is too far away (range ' + sp.range + ').', '#ff9090');
       A = a || this.mostWounded(P, sp.range, sp.kind === 'allyBuff' && sp.buff === 'power');
     }
-    P.mp -= cost; P.cds[id] = spellCd(id, lv); P.cds[grp] = SPELL_GROUP_CD[spellGroup(id)];
+    P.mp -= cost; P.cds[id] = spellCd(id, lv); P.cds[grp] = Math.min(SPELL_GROUP_CD[spellGroup(id)], P.cds[id]); // the shared lock never outlasts the spell's own (levelled) cooldown
     const [lo, hi] = spellRange(id, C, lv) || [0, 0];
     const roll = () => ri(lo, hi);
     // healing your own character is weaker (BAL.healMul) than healing friends: druids out-tanked knights by self-healing
