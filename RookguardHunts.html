@@ -2462,7 +2462,11 @@ const Host = {
     M.mT -= dt;
     if (M.mT > 0 || M.castUntil > S.time) return;
     M.mT = mc.gap;
-    this.mechStep(M, d, mc.seq[M.mi++ % mc.seq.length], dmg);
+    // a stack needs the party together: hold it while this boss's Doom Totems still stand (the party is split up breaking them)
+    const next = mc.seq[M.mi % mc.seq.length];
+    if (next.k === 'stack' && S.monsters.some(o => o.owner === M.id && o.type === 'doom_totem')) { M.mT = 1; return; }
+    M.mi++;
+    this.mechStep(M, d, next, dmg);
   },
   mechStep(M, d, st, dmg) {
     const S = this.S, z = d.z, tgt = S.players.get(M.target), alive = this.alivePlayers();
