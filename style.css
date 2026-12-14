@@ -152,3 +152,4 @@ table.tr tr[title] { cursor: help; }
 .bslot.binding { border-color: #ffd040; box-shadow: 0 0 6px #ffd040; } .bsep { width: 10px; }
 .bindmsg { margin: 4px 0 8px; color: #ffe080; } .bindmsg b { color: #ff9090; }
 .build + .build { top: 46px; }
+.pgear { max-height: 260px; overflow-y: auto; padding-right: 4px; } .eqmini img.click { cursor: pointer; } .eqmini img.click:hover { outline: 1px solid #ffd040; }

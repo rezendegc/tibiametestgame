@@ -51,6 +51,7 @@ const UI = {
       if (a === 'ally') return Net.send({ t: 'ally', id: V.priv.al === v ? null : v });
       if (a === 'quest') return Net.send({ t: 'quest', q: v });
       if (a === 'pot') return Net.send({ t: 'pot', i: v });
+      if (a === 'unequipFor') return Net.send({ t: 'unequipFor', c: el.dataset.c, s: v });
       if (a === 'ready') return Net.send({ t: 'ready', v: !(me() && me().r) });
       if (a === 'class') { Net.send({ t: 'class', v }); $('classSel').hidden = true; return; }
       if (a === 'copy') { navigator.clipboard && navigator.clipboard.writeText(V.meta.code); this.log('Room code copied: ' + V.meta.code, '#a0ffa0'); return; }
@@ -310,7 +311,7 @@ const UI = {
     const note = lobby ? '' : '<div class="note">You are on a hunt — training, spell shopping and the shop open again back in the temple.</div>';
     let h = '';
     const body = $('pBody'), scroll = body.scrollTop;
-    const inner = [...body.querySelectorAll('.shop')].map(e => e.scrollTop); // the buy and sell lists scroll on their own
+    const inner = [...body.querySelectorAll('.shop, .pgear')].map(e => e.scrollTop); // the buy and sell lists scroll on their own
     if (!C.voc) h = '<p>Choose a class first.</p>';
     else if (this.tab === 'char') h = note + this.pChar(C, lobby);
     else if (this.tab === 'spells') h = note + this.pSpells(C, lobby);
@@ -318,7 +319,7 @@ const UI = {
     else if (this.tab === 'shop') h = note + this.pShop(lobby);
     else if (this.tab === 'hunt') h = this.pHunt();
     body.innerHTML = h; body.scrollTop = scroll;
-    if (this._ptab === this.tab) body.querySelectorAll('.shop').forEach((e, i) => { if (inner[i]) e.scrollTop = inner[i]; });
+    if (this._ptab === this.tab) body.querySelectorAll('.shop, .pgear').forEach((e, i) => { if (inner[i]) e.scrollTop = inner[i]; });
     this._ptab = this.tab;
   },
   pChar(C, lobby) {
@@ -397,6 +398,15 @@ const UI = {
       SLOTS.map(s => { const id = C.equip[s]; return '<div class="eqrow">' + (id ? this.itemCell(id, 1, 'unequip').replace('data-v="' + id + '"', 'data-v="' + s + '"') : '<div class="cell"></div>') + '<span><small>' + SLOT_NAMES[s] + '</small><br>' + (id ? '<span style="color:' + (ITEMS[id].rarity ? RARITY.find(R => R.key === ITEMS[id].rarity).color : 'inherit') + '">' + ITEMS[id].name + '</span> <small>' + itemDesc(ITEMS[id]) + '</small>' : '<i class="dim">empty</i>') + '</span></div>'; }).join('') + '</div>';
     h += '<div><h3>Shared party bag</h3><p class="hint">Everyone in the party shares this bag and its gold. Click an item to equip it on yourself. Use potions with Q / E.</p>' + this.bagTabs(ids) + '<div class="grid">' +
       (ids.length ? ids.filter(id => this.inTab(id)).map(id => this.itemCell(id, bag[id], ITEMS[id].slot ? 'equip' : '', ITEMS[id].slot ? ' · click to equip' : '')).join('') : '<i class="dim">empty</i>') + '</div>';
+    if (Net.isHost && typeof Host !== 'undefined' && Host.save) { // the host sees every saved character, online or not, and can take their gear off
+      const on = new Set([...V.ps.values()].map(p => p.n)), all = Object.values(Host.save.chars).filter(c => c.voc && c !== C)
+        .sort((a, b) => on.has(b.name) - on.has(a.name) || b.level - a.level);
+      h += '<h3>Party <small>· every character in this save</small></h3><p class="hint">As the host, click anyone\'s item to put it in the shared bag, even when they are offline.</p><div class="pgear">' +
+        (all.length ? all.map(c => '<div class="eqmini"><b>' + esc(c.name) + '</b> <small>' + VOCS[c.voc].name + ' ' + c.level + ' · ' + (on.has(c.name) ? '<span class="glow">online</span>' : 'offline') + '</small><div>' +
+          SLOTS.map(s => c.equip[s] ? '<img class="click" data-a="unequipFor" data-c="' + esc(c.name) + '" data-v="' + s + '" title="' + esc(ITEMS[c.equip[s]].name + ' (' + SLOT_NAMES[s] + ') — click to put it in the shared bag') + '" src="' + ICON[c.equip[s]] + '">' : '').join('') + '</div></div>').join('')
+          : '<i class="dim">nobody else yet</i>') + '</div></div></div>';
+      return h;
+    }
     h += '<h3>Party</h3>' + Object.values(V.meta.chars).filter(c => [...V.ps.values()].some(p => p.n === c.name) && c.voc).map(c =>
       '<div class="eqmini"><b>' + esc(c.name) + '</b> <small>' + VOCS[c.voc].name + ' ' + c.level + '</small><div>' + SLOTS.map(s => c.equip[s] ? '<img title="' + esc(ITEMS[c.equip[s]].name) + '" src="' + ICON[c.equip[s]] + '">' : '').join('') + '</div></div>').join('') + '</div></div>';
     return h;

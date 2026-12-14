@@ -32,7 +32,7 @@
   - `Host.kick(pid)` (host right-clicks a friend in the party list, then confirms) sends `{t:'kick'}`, then closes the connection; the client shows "You were kicked from the room". They can rejoin with the code (light security by design).
 - **Intents** (handled in `Host.act`):
   - Movement and combat: `dir` (held direction), `target`, `cast`, `pot`, `rune` (`{r, x, y}`; target runes use the current target), `ally` (`{id}` or `id: null`).
-  - Character: `class`, `spend`, `learn`, `upspell`, `bar` (`{t:'bar', v:[spell ids]}`: the spell build, validated by the host), `equip`, `unequip`.
+  - Character: `class`, `spend`, `learn`, `upspell`, `bar` (`{t:'bar', v:[spell ids]}`: the spell build, validated by the host), `equip`, `unequip`, `unequipFor` (`{t:'unequipFor', c: name, s: slot}`, host only: takes an item off any saved character, online or offline, into the shared bag; the host's UI reads `Host.save.chars` directly, nothing extra goes over the network).
   - Shop and lobby: `buy`, `sell`, `sellJunk`, `ready`, `chat`.
   - Host only: `zone`, `tier`, `quest` (select or toggle a quest instead of a zone), `retreat`, `abandon`.
   - Lobby-only actions are rejected during a hunt.

@@ -1284,6 +1284,14 @@ const Host = {
         this.refresh(P); this.markMeta();
         break;
       }
+      case 'unequipFor': { // host only: take an item off any saved character (online or offline) into the shared bag
+        if (pid !== 'host') return;
+        const T = sv.chars[m.c]; if (!T || !T.equip || !T.equip[m.s]) return;
+        const id = T.equip[m.s]; this.bagAdd(id); delete T.equip[m.s];
+        const TP = [...S.players.values()].find(p => p.char === T); if (TP) this.refresh(TP);
+        this.log(P.name + ' put ' + T.name + "'s " + ITEMS[id].name + ' in the shared bag.', '#ffe080'); this.markMeta();
+        break;
+      }
       case 'unequip': if (C.equip[m.s]) { this.bagAdd(C.equip[m.s]); delete C.equip[m.s]; this.refresh(P); this.markMeta(); } break;
       case 'buy': {
         const it = ITEMS[m.i]; const n = clamp(m.n | 0, 1, 100);
