@@ -79,6 +79,7 @@ Derived monster stats (`buildMonsters`):
 
 Serve the repo (`tools/serve.ps1`) and open `http://localhost:8765/sim.html?players=4&hours=6`. Options:
 - `&voc=knight` makes every bot the same class.
+- `&vocs=druid,sorcerer` picks each bot's class in order (with `players=2` for a 2-player party).
 - `&quests=1` lets bots try each open, unfinished quest every 5th lobby; `summary.quests` records open/done minutes, tries and levels.
 - `&keep=1` stores the final state in `localStorage.sim_state`; `&resume=1` continues from it. Use these for long progressions in chunks (each chunk ends in the lobby).
 - `&runes=0` disables runes; `&runeBudget=0.3` sets the share of gold bots spend per rune type (default 0.05). Per-run `rune` and `summary.runeDmgPct` give rune damage as % of the party's damage.
@@ -182,5 +183,6 @@ Wave-1 danger on a fresh character:
 21. **Tried +10% mana per spell level for mages** (owner test, first reverted to 5%, then kept at 10% for the owner to play-test). 40h run: 28 zones, 7 quests (zone 9 at 1226, 18 at 1769, 25 at 2349); levels about 25% lower (sorcerer L1614 vs 2199). At L1614 a level-20 Cataclysm costs 7% of max mana, Inferno 0.9%.
 22. **Annihilation Chamber rooted** (owner: "like the real one, you can't run, just tank"). Players are chained on fixed tiles (knights in the middle), the left of the room is wall; monsters unchanged. 8h run: opened at minute 120, cleared at 162 on the 3rd try (wipes after 12s, win in 28s) at levels 66–74, about the same as before (122–155).
 23. **Catch-up from total exp** (owner: no exploit). The catch-up ratio is now ∛(total exp earned ÷ top total exp) instead of level ÷ top level, so spending exp on skills instead of levels no longer keeps someone at 2× exp. Same curve; for players who spend on levels the numbers barely change.
+24. **2-player class check (owner: can druid + sorcerer beat the game?).** 100h runs, quests on, `?players=2&vocs=…`. **Druid + sorcerer:** beat all 50 zones at 73.6h (zone 9 at 23h, 25 at 50h, 49 at 73.6h after 391 tries), all 10 quests; long walls at zones 8–9 (about 140 tries each) and 44 / 49. **Knight + druid:** 49 of 50 zones in 100h (zone 9 at 37h, 25 at 84h, 30 at 94h), all 10 quests. The two-caster party is clearly faster: area spells clear waves much quicker than a knight. Mages still lack a mid/late single-target spell (no change yet).
 
 Re-run the simulator after any change to costs, monster stats, waves, loot or spells, and update the tables above.

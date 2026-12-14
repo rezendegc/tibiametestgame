@@ -257,7 +257,7 @@ function runSim(opts) {
   const R = opts.resume && localStorage.sim_state ? JSON.parse(localStorage.sim_state) : null;
   Host.init(R ? R.save : newSave('SIM'));
   if (R) { SIM.quests = R.quests; Bot.policy = R.policy; SIM.clock0 = R.clock; }
-  const vocs = ['knight', 'druid', 'paladin', 'sorcerer'];
+  const vocs = opts.vocs || ['knight', 'druid', 'paladin', 'sorcerer']; // ?vocs=druid,sorcerer picks the party
   for (let i = 0; i < N; i++) { const P = Host.addPlayer('p' + i, vocs[i] + i); Host.act(P.id, { t: 'class', v: opts.voc || vocs[i] }); }
   let clock = R ? R.clock : 0, thinkT = 0, lobbyDone = false; const clockEnd = clock + hours * 3600;
   Host.hooks = {
@@ -320,6 +320,6 @@ function summarize(N) {
 }
 addEventListener('load', () => {
   const q = new URLSearchParams(location.search);
-  if (q.get('auto') !== '0') runSim({ players: +(q.get('players') || 4), hours: +(q.get('hours') || 6), voc: q.get('voc') || null,
+  if (q.get('auto') !== '0') runSim({ players: +(q.get('players') || 4), hours: +(q.get('hours') || 6), voc: q.get('voc') || null, vocs: q.get('vocs') ? q.get('vocs').split(',') : null,
     quests: q.get('quests') === '1', noRunes: q.get('runes') === '0', noDodge: q.get('dodge') === '0', react: +(q.get('react') || 0.3), runeBudget: +(q.get('runeBudget') || 0.05), resume: q.get('resume') === '1', keep: q.get('keep') === '1' });
 });
