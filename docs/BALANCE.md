@@ -40,7 +40,8 @@ Sources: Eric Guan, *Idle Game Design Principles*; Game Developer, *The Math of 
 | `BAL.runePow` | 0.3 | Rune power +30% per hunting ground opened up to zone 9, then × monster HP growth^0.6 (`runeMul`) |
 | `lateMul` / `lateHeal` | weapon atk ÷ tier-10 atk / √(level/450) | Late-game multiplier on damage spells and attack runes (weapon tier 11+) / on healing spells |
 | `RUNE_EXHAUST` / `RUNE_RANGE` | 2 s / 7 | Shared rune cooldown and range |
-| `SPELL_MAX` | 20 | Spell levels: +15% power each, cooldown −5% each up to level 10 |
+| `SPELL_MAX` | 20 | Spell levels: +15% power each, cooldown −5% each up to level 11 (half the base) |
+| `STARTER_CD` | 3s | Mend and each class's first attack: 3s, 1.5s at spell level 11, so the shared 2s group cooldown is what limits a maxed one |
 | `BAL.speedBase/speedLv/speedCapLvl` | 2.6, 0.008, 200 | Player speed 2.6 → 4.2 tiles/s at level 201, then flat |
 | `BAL.monSpeedZone/monSpeedCap` | 0.025, 16 | Monster speed +2.5% per zone, up to +40% |
 | `BAL.teleReact/teleTile` | 0.45 s, 0.34 s | Telegraph windup = react + tile × tiles to escape (−15% by zone 10) |

@@ -435,6 +435,11 @@ for (const id in SPELL_CD) {
   if (s.mul && ATTACK_KINDS.includes(s.kind)) s.mul = s.mul.map(v => +(v * BAL.spellAtkMul).toFixed(2)); // the group cooldown stops spell chaining, so each cast hits harder
   s.cd = SPELL_CD[id];
 }
+// starter spells (Mend and each class's first attack) start at 3s and reach 1.5s at spell level 11, where the shared 2s
+// attack / heal cooldown (SPELL_GROUP_CD) takes over: early levels feel the cut, a maxed one casts every 2s. Set after the
+// loop above on purpose: no damage boost for the longer cooldown.
+const STARTER_CD = 3;
+for (const id of ['mend', 'crush', 'holyshot', 'firebolt', 'iceshard']) SPELLS[id].cd = STARTER_CD;
 // self-healing is weaker (x BAL.healMul, applied in Host.cast); healing friends is full strength
 // Knight spells cost a share of max mana (with the old flat cost as the minimum), so they stay a real choice at high level.
 const SPELL_MANA_PCT = { crush: 0.03, whirl: 0.05, challenge: 0.04, berserk: 0.08, ironskin: 0.1, guardian: 0.08, annihilate: 0.1, groundslam: 0.12, executioner: 0.15, warcry: 0.1, bladestorm: 0.12, unyielding: 0.1, worldsplitter: 0.16 };
@@ -449,7 +454,7 @@ function spellMana(id, maxMp, C) {
 }
 const SPELL_GROUP_CD = { attack: 2, heal: 2, support: 1 }; // heal 2s: no self-heal + friend heal in the same moment
 function spellGroup(id) { const k = SPELLS[id].kind; return ATTACK_KINDS.includes(k) ? 'attack' : ['heal', 'healAlly', 'massHeal', 'hotAlly', 'shieldAlly'].includes(k) ? 'heal' : 'support'; }
-// Spells level to 20: every level is +15% power; the cooldown shrinks 5% per level up to level 10.
+// Spells level to 20: every level is +15% power; the cooldown shrinks 5% per level up to level 11 (half the base cooldown).
 const SPELL_MAX = 20;
 // Taunt radius: Challenge grows +1 sqm at spell level 5 and 10
 const tauntR = (sp, lv) => sp.r + (sp.rGrow ? (lv >= 5) + (lv >= 10) : 0);
@@ -463,7 +468,7 @@ function spellBar(C) {
   return Object.keys(SPELLS).filter(id => C.spells[id]).sort((a, b) => SPELLS[a].lvl - SPELLS[b].lvl).slice(0, BAR_MAX);
 }
 function spellUpCost(id, lv) { const s = SPELLS[id]; return Math.round(Math.max(s.price, 100) * 0.6 * Math.pow(lv, 1.6)); }
-function spellCd(id, lv) { return SPELLS[id].cd * (1 - 0.05 * Math.min(9, lv - 1)); }
+function spellCd(id, lv) { return SPELLS[id].cd * (1 - 0.05 * Math.min(10, lv - 1)); } // -5% per level, down to 50% at level 11
 
 // ===================== Progression formulas =====================
 function levelCost(L) { const [a, b, c] = BAL.lvl; return Math.round(a + b * Math.pow(L, c)); }

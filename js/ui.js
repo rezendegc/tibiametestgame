@@ -294,7 +294,7 @@ const UI = {
       const el = $('cd_' + id); if (!el) continue;
       const own = V.priv.cd[id] || 0, grp = V.priv.cd['g_' + spellGroup(id)] || 0, rem = Math.max(own, grp), max = own >= grp ? spellCd(id, C.spells[id] || 1) : SPELL_GROUP_CD[spellGroup(id)];
       el.style.height = (rem > 0 ? clamp(rem / max, 0, 1) * 100 : 0) + '%';
-      const t = $('cdt_' + id); if (t) t.textContent = rem > 0.05 ? (rem >= 10 ? Math.ceil(rem) : rem.toFixed(1)) : ''; // seconds left
+      const t = $('cdt_' + id); if (t) t.textContent = rem > 0.05 ? Math.ceil(rem) : ''; // whole seconds: 3, 2, 1 // seconds left
       el.parentElement.classList.toggle('nomana', P.mp < spellMana(id, P.mm || cstats(C).maxMp, C));
     }
     for (const id of ['health_potion', 'mana_potion']) { const el = $('cd_' + id); if (el) el.style.height = (V.priv.pc > 0 ? V.priv.pc * 100 : 0) + '%'; }
@@ -350,7 +350,7 @@ const UI = {
   pSpells(C, lobby) {
     const gold = V.meta.gold;
     const ids = Object.keys(SPELLS).filter(id => spellAllowed(id, C.voc)).sort((a, b) => SPELLS[a].lvl - SPELLS[b].lvl);
-    return '<p class="hint">Spells are bought and upgraded with <b>party gold</b> up to level ' + SPELL_MAX + '. Each level: +15% power; −5% cooldown per level up to level 10. ' +
+    return '<p class="hint">Spells are bought and upgraded with <b>party gold</b> up to level ' + SPELL_MAX + '. Each level: +15% power; −5% cooldown per level up to level 11 (half the cooldown). ' +
       '<b>Right-click any slot below to change its hotkey</b> (not movement, chat or menu keys). Hotkeys follow your <b>build</b> (up to ' + BAR_MAX + ' spells, change it any time): click a learned spell below to add it, click it in the build to remove it, drag to reorder. Only spells in your build can be cast. <b>Click a friend</b> on the map (or in the party list) to make them your ally: support spells and healing runes <b>always</b> go to them. Right-click yourself to clear. Without an ally they go to the most wounded friend.</p>' + this.buildRow(C) +
       ids.map(id => {
         const s = SPELLS[id], lv = C.spells[id] || 0, rng2 = spellRange(id, C, Math.max(1, lv));
