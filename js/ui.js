@@ -280,18 +280,21 @@ const UI = {
     // runes the party owns that this character can use, in RUNES order (Shift+1..9)
     this.runebar = Object.keys(RUNES).filter(id => bag[id] && runeAllowed(id, C.voc) && effML(C) >= RUNES[id].ml && C.level >= RUNES[id].lvl).slice(0, 10);
     $('hotbar').innerHTML = this.hotbar.map((id, i) => '<div class="hk" data-a="cast" data-v="' + id + '" title="' + esc(SPELLS[id].name + ' (lv ' + C.spells[id] + ') — ' + spellMana(id, cstats(C).maxMp, C) + ' mana — ' + SPELLS[id].desc) + '">' +
-      '<img src="' + SPELL_ICON[id] + '"><i class="cd" id="cd_' + id + '"></i><b>' + keyLabel(this.binds.spell[i]) + '</b></div>').join('') +
+      '<img src="' + SPELL_ICON[id] + '"><i class="cd" id="cd_' + id + '"></i><s class="cdt" id="cdt_' + id + '"></s><b>' + keyLabel(this.binds.spell[i]) + '</b></div>').join('') +
       '<div class="sep"></div>' +
       ['health_potion', 'mana_potion'].map((id, i) => '<div class="hk" data-a="pot" data-v="' + id + '" title="' + ITEMS[id].name + ' (shared bag)"><img src="' + ICON[id] + '"><i class="cd" id="cd_' + id + '"></i><b>' + keyLabel(this.binds.pot[i]) + '</b><em>' + (bag[id] || 0) + '</em></div>').join('') +
       (this.runebar.length ? '<div class="sep"></div>' + this.runebar.map((id, i) => '<div class="hk rn' + (this.aim === id ? ' on' : '') + '" data-a="rune" data-v="' + id + '" title="' +
         esc(RUNES[id].name + ' — ' + RUNES[id].desc + (this.binds.rune[i] ? ' Hotkey ' + keyLabel(this.binds.rune[i]) + ' uses it on the tile under the mouse.' : '')) + '"><img src="' + ICON[id] + '"><i class="cd rcd"></i><b>' + keyLabel(this.binds.rune[i]) + '</b><em>' + bag[id] + '</em></div>').join('') : '');
+    this.updateHotbarCd();
   },
+  // (renderHotbar rebuilds the bar, so it re-applies the cooldowns at once: no frame where everything looks ready)
   updateHotbarCd() {
     const P = me(), C = myChar(); if (!P || !C) return;
     for (const id of this.hotbar) {
       const el = $('cd_' + id); if (!el) continue;
       const own = V.priv.cd[id] || 0, grp = V.priv.cd['g_' + spellGroup(id)] || 0, rem = Math.max(own, grp), max = own >= grp ? spellCd(id, C.spells[id] || 1) : SPELL_GROUP_CD[spellGroup(id)];
       el.style.height = (rem > 0 ? clamp(rem / max, 0, 1) * 100 : 0) + '%';
+      const t = $('cdt_' + id); if (t) t.textContent = rem > 0.05 ? (rem >= 10 ? Math.ceil(rem) : rem.toFixed(1)) : ''; // seconds left
       el.parentElement.classList.toggle('nomana', P.mp < spellMana(id, P.mm || cstats(C).maxMp, C));
     }
     for (const id of ['health_potion', 'mana_potion']) { const el = $('cd_' + id); if (el) el.style.height = (V.priv.pc > 0 ? V.priv.pc * 100 : 0) + '%'; }

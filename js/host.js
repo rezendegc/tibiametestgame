@@ -709,7 +709,7 @@ const Host = {
         const pool = alive.filter(P => P.id !== M.target && !P.caged);
         if (alive.length < 2 || !pool.length) return;
         const P = pool[Math.floor(Math.random() * pool.length)], doom = st.doom && S.players.size >= 3;
-        const C = this.addObject('boss_cage', P.x, P.y, Math.max(1, Math.round(M.mhp * BAL.cageHp)), { owner: M.id, pid: P.id, noOcc: true, doomAt: doom ? S.time + st.doom : 0 });
+        const C = this.addObject('boss_cage', P.x, P.y, Math.max(1, Math.round(M.mhp * BAL.cageHp)), { owner: M.id, pid: P.id, noOcc: true, doomAt: doom ? S.time + st.doom : 0, freeAt: doom ? 0 : S.time + BAL.cageMax });
         P.caged = C.id; P.inDir = [0, 0];
         this.fx({ k: 'say', mid: M.id, s: doom ? 'Your end is sealed!' : 'Stay put!', c: '#c0c0ff' });
         this.log(P.name + ' is caged! Hit the cage to free them' + (doom ? ' — within ' + st.doom + 's or they die!' : '.'), '#c0c0ff');
@@ -750,6 +750,12 @@ const Host = {
         const P = S.players.get(M.pid);
         if (!P || P.dead || P.caged !== M.id) { this.removeObject(M); continue; }
         M.x = P.x; M.y = P.y;
+        // nobody left who can break it (everyone else dead or caged), or a plain cage held too long: it crumbles, so a fight can't stall forever
+        const helpers = this.alivePlayers().filter(o => o !== P && !o.caged);
+        if (!helpers.length || (M.freeAt && S.time >= M.freeAt)) {
+          this.log('The cage around ' + P.name + ' crumbles!', '#c0c0ff'); this.fx({ k: 'area', x: P.x, y: P.y, r: 0, c: '#c0c0ff' });
+          this.removeObject(M); continue;
+        }
         if (M.doomAt && S.time >= M.doomAt) {
           this.log(P.name + ' was not freed in time and is crushed by the cage!', '#ff4040');
           this.fx({ k: 'area', x: P.x, y: P.y, r: 1, c: '#ff2020' }); this.removeObject(M); this.killPlayer(P);

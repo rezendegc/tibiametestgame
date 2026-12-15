@@ -153,3 +153,4 @@ table.tr tr[title] { cursor: help; }
 .bindmsg { margin: 4px 0 8px; color: #ffe080; } .bindmsg b { color: #ff9090; }
 .build + .build { top: 46px; }
 .pgear { max-height: 260px; overflow-y: auto; padding-right: 4px; } .eqmini img.click { cursor: pointer; } .eqmini img.click:hover { outline: 1px solid #ffd040; }
+.hk .cdt { position: absolute; left: 0; right: 0; top: 10px; text-align: center; text-decoration: none; font-size: 12px; font-weight: bold; color: #fff; text-shadow: 1px 1px 0 #000, -1px -1px 0 #000, 1px -1px 0 #000, -1px 1px 0 #000; pointer-events: none; }

@@ -47,6 +47,7 @@ const BAL = {
   // so anyone below the leader keeps gaining on them and catches up eventually; 1x once level with the leader
   catchUp: r => r >= 1 ? 1 : Math.min(2, Math.max(1.1, 1 + 2.5 * (1 - r) * (1 - r))),
   // extra boss mechanics: totem blast and stack/spread as a share of max HP, totem/cage HP as a share of the boss's, sweep warning time
+  cageMax: 20, // seconds a plain (not doom) boss cage holds at most; any cage breaks when nobody else is left to free the prisoner
   tauntLock: 3, // seconds a taunted monster stays on the knight (broken if it has no path to them, see Host.updateMonster)
   manaPerLv: 0.02, manaPerLvMage: 0.10, manaLv: 120, manaExp: 0.45, // spell mana: +2% per spell level (sorcerers and druids +10%); x (level / 120)^0.45 past level 120 (mages; paladins at half the mana growth)
   totemPct: 0.6, stackPct: 1.4, spreadPct: 0.25, totemHp: 0.008, cageHp: 0.035, sweepLead: 0.9,
@@ -331,7 +332,7 @@ function itemCat(it) { return it.junk ? 'loot' : it.rune || it.use || !it.slot ?
 function itemDesc(it) {
   const p = [];
   if (it.rune) { const r = RUNES[it.id]; return r.desc + ' Needs magic level ' + r.ml + (r.lvl > 1 ? ', level ' + r.lvl : '') + (r.vocs ? ', ' + r.vocs.map(v => VOCS[v].name).join('/') : '') + '.'; }
-  if (it.rarity) p.push(RARITY.find(R => R.key === it.rarity).name + ' (better than the shop version)');
+  if (it.rarity) p.push(RARITY.find(R => R.key === it.rarity).name);
   else if (it.quest) p.push('Unique quest reward (always the same item, not a random rarity)');
   else if (it.rare) p.push('Unique boss drop');
   if (it.tier != null) p.push('tier ' + it.tier);

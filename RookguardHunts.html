@@ -160,6 +160,7 @@ table.tr tr[title] { cursor: help; }
 .bindmsg { margin: 4px 0 8px; color: #ffe080; } .bindmsg b { color: #ff9090; }
 .build + .build { top: 46px; }
 .pgear { max-height: 260px; overflow-y: auto; padding-right: 4px; } .eqmini img.click { cursor: pointer; } .eqmini img.click:hover { outline: 1px solid #ffd040; }
+.hk .cdt { position: absolute; left: 0; right: 0; top: 10px; text-align: center; text-decoration: none; font-size: 12px; font-weight: bold; color: #fff; text-shadow: 1px 1px 0 #000, -1px -1px 0 #000, 1px -1px 0 #000, -1px 1px 0 #000; pointer-events: none; }
 
 </style>
 <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
@@ -262,6 +263,7 @@ const BAL = {
   // so anyone below the leader keeps gaining on them and catches up eventually; 1x once level with the leader
   catchUp: r => r >= 1 ? 1 : Math.min(2, Math.max(1.1, 1 + 2.5 * (1 - r) * (1 - r))),
   // extra boss mechanics: totem blast and stack/spread as a share of max HP, totem/cage HP as a share of the boss's, sweep warning time
+  cageMax: 20, // seconds a plain (not doom) boss cage holds at most; any cage breaks when nobody else is left to free the prisoner
   tauntLock: 3, // seconds a taunted monster stays on the knight (broken if it has no path to them, see Host.updateMonster)
   manaPerLv: 0.02, manaPerLvMage: 0.10, manaLv: 120, manaExp: 0.45, // spell mana: +2% per spell level (sorcerers and druids +10%); x (level / 120)^0.45 past level 120 (mages; paladins at half the mana growth)
   totemPct: 0.6, stackPct: 1.4, spreadPct: 0.25, totemHp: 0.008, cageHp: 0.035, sweepLead: 0.9,
@@ -546,7 +548,7 @@ function itemCat(it) { return it.junk ? 'loot' : it.rune || it.use || !it.slot ?
 function itemDesc(it) {
   const p = [];
   if (it.rune) { const r = RUNES[it.id]; return r.desc + ' Needs magic level ' + r.ml + (r.lvl > 1 ? ', level ' + r.lvl : '') + (r.vocs ? ', ' + r.vocs.map(v => VOCS[v].name).join('/') : '') + '.'; }
-  if (it.rarity) p.push(RARITY.find(R => R.key === it.rarity).name + ' (better than the shop version)');
+  if (it.rarity) p.push(RARITY.find(R => R.key === it.rarity).name);
   else if (it.quest) p.push('Unique quest reward (always the same item, not a random rarity)');
   else if (it.rare) p.push('Unique boss drop');
   if (it.tier != null) p.push('tier ' + it.tier);
@@ -2506,7 +2508,7 @@ const Host = {
         const pool = alive.filter(P => P.id !== M.target && !P.caged);
         if (alive.length < 2 || !pool.length) return;
         const P = pool[Math.floor(Math.random() * pool.length)], doom = st.doom && S.players.size >= 3;
-        const C = this.addObject('boss_cage', P.x, P.y, Math.max(1, Math.round(M.mhp * BAL.cageHp)), { owner: M.id, pid: P.id, noOcc: true, doomAt: doom ? S.time + st.doom : 0 });
+        const C = this.addObject('boss_cage', P.x, P.y, Math.max(1, Math.round(M.mhp * BAL.cageHp)), { owner: M.id, pid: P.id, noOcc: true, doomAt: doom ? S.time + st.doom : 0, freeAt: doom ? 0 : S.time + BAL.cageMax });
         P.caged = C.id; P.inDir = [0, 0];
         this.fx({ k: 'say', mid: M.id, s: doom ? 'Your end is sealed!' : 'Stay put!', c: '#c0c0ff' });
         this.log(P.name + ' is caged! Hit the cage to free them' + (doom ? ' — within ' + st.doom + 's or they die!' : '.'), '#c0c0ff');
@@ -2547,6 +2549,12 @@ const Host = {
         const P = S.players.get(M.pid);
         if (!P || P.dead || P.caged !== M.id) { this.removeObject(M); continue; }
         M.x = P.x; M.y = P.y;
+        // nobody left who can break it (everyone else dead or caged), or a plain cage held too long: it crumbles, so a fight can't stall forever
+        const helpers = this.alivePlayers().filter(o => o !== P && !o.caged);
+        if (!helpers.length || (M.freeAt && S.time >= M.freeAt)) {
+          this.log('The cage around ' + P.name + ' crumbles!', '#c0c0ff'); this.fx({ k: 'area', x: P.x, y: P.y, r: 0, c: '#c0c0ff' });
+          this.removeObject(M); continue;
+        }
         if (M.doomAt && S.time >= M.doomAt) {
           this.log(P.name + ' was not freed in time and is crushed by the cage!', '#ff4040');
           this.fx({ k: 'area', x: P.x, y: P.y, r: 1, c: '#ff2020' }); this.removeObject(M); this.killPlayer(P);
@@ -3919,18 +3927,21 @@ const UI = {
     // runes the party owns that this character can use, in RUNES order (Shift+1..9)
     this.runebar = Object.keys(RUNES).filter(id => bag[id] && runeAllowed(id, C.voc) && effML(C) >= RUNES[id].ml && C.level >= RUNES[id].lvl).slice(0, 10);
     $('hotbar').innerHTML = this.hotbar.map((id, i) => '<div class="hk" data-a="cast" data-v="' + id + '" title="' + esc(SPELLS[id].name + ' (lv ' + C.spells[id] + ') — ' + spellMana(id, cstats(C).maxMp, C) + ' mana — ' + SPELLS[id].desc) + '">' +
-      '<img src="' + SPELL_ICON[id] + '"><i class="cd" id="cd_' + id + '"></i><b>' + keyLabel(this.binds.spell[i]) + '</b></div>').join('') +
+      '<img src="' + SPELL_ICON[id] + '"><i class="cd" id="cd_' + id + '"></i><s class="cdt" id="cdt_' + id + '"></s><b>' + keyLabel(this.binds.spell[i]) + '</b></div>').join('') +
       '<div class="sep"></div>' +
       ['health_potion', 'mana_potion'].map((id, i) => '<div class="hk" data-a="pot" data-v="' + id + '" title="' + ITEMS[id].name + ' (shared bag)"><img src="' + ICON[id] + '"><i class="cd" id="cd_' + id + '"></i><b>' + keyLabel(this.binds.pot[i]) + '</b><em>' + (bag[id] || 0) + '</em></div>').join('') +
       (this.runebar.length ? '<div class="sep"></div>' + this.runebar.map((id, i) => '<div class="hk rn' + (this.aim === id ? ' on' : '') + '" data-a="rune" data-v="' + id + '" title="' +
         esc(RUNES[id].name + ' — ' + RUNES[id].desc + (this.binds.rune[i] ? ' Hotkey ' + keyLabel(this.binds.rune[i]) + ' uses it on the tile under the mouse.' : '')) + '"><img src="' + ICON[id] + '"><i class="cd rcd"></i><b>' + keyLabel(this.binds.rune[i]) + '</b><em>' + bag[id] + '</em></div>').join('') : '');
+    this.updateHotbarCd();
   },
+  // (renderHotbar rebuilds the bar, so it re-applies the cooldowns at once: no frame where everything looks ready)
   updateHotbarCd() {
     const P = me(), C = myChar(); if (!P || !C) return;
     for (const id of this.hotbar) {
       const el = $('cd_' + id); if (!el) continue;
       const own = V.priv.cd[id] || 0, grp = V.priv.cd['g_' + spellGroup(id)] || 0, rem = Math.max(own, grp), max = own >= grp ? spellCd(id, C.spells[id] || 1) : SPELL_GROUP_CD[spellGroup(id)];
       el.style.height = (rem > 0 ? clamp(rem / max, 0, 1) * 100 : 0) + '%';
+      const t = $('cdt_' + id); if (t) t.textContent = rem > 0.05 ? (rem >= 10 ? Math.ceil(rem) : rem.toFixed(1)) : ''; // seconds left
       el.parentElement.classList.toggle('nomana', P.mp < spellMana(id, P.mm || cstats(C).maxMp, C));
     }
     for (const id of ['health_potion', 'mana_potion']) { const el = $('cd_' + id); if (el) el.style.height = (V.priv.pc > 0 ? V.priv.pc * 100 : 0) + '%'; }
